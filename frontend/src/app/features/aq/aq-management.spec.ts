@@ -168,6 +168,7 @@ describe('AqManagement workspace navigation', () => {
     const campaign = { id: 'campaign-later', eventId: 'event', formDefinitionId: 'form', versionNo: 2 };
     const target = { id: 'target-later', campaignId: campaign.id, presentationId: 'talk-later', versionNo: 3 };
     const firstTarget = { ...target, id: 'target-first', presentationId: 'talk-first' };
+    let failedTargetRefresh = false;
     read.mockImplementation((path, params) => {
       switch (path) {
         case 'events/event/survey-campaigns':
@@ -179,7 +180,8 @@ describe('AqManagement workspace navigation', () => {
         case 'survey-campaigns/campaign-later/targets':
           return params?.['cursor'] ? of({ items: [target] }) : of({ items: [firstTarget], nextCursor: 'target-next' });
         case 'survey-targets/target-later':
-          return of({ ...target, versionNo: 4 });
+          return failedTargetRefresh ? throwError(() => new HttpErrorResponse({ status: 500 }))
+            : of({ ...target, versionNo: 4 });
         default:
           return readDefault(path);
       }
@@ -209,6 +211,12 @@ describe('AqManagement workspace navigation', () => {
     expect(root.querySelectorAll('[data-testid="aq-target"] option[value="target-later"]')).toHaveLength(1);
     select(harness, 'aq-target', firstTarget.id);
     expect(root.querySelector('a[href="/aq/surveys/rotated-reference"]')).toBeNull();
+
+    select(harness, 'aq-target', target.id);
+    failedTargetRefresh = true;
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-refresh-management"]')!.click();
+    harness.detectChanges();
+    expect(root.querySelector('[role="alert"]')).not.toBeNull();
   });
 
   it('retries an unavailable approval page and clears loaded rows if access is denied', async () => {

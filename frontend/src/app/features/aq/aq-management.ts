@@ -41,6 +41,11 @@ interface Preview {
   expectedSourceVersions?: { sourceRef: string; versionNo: number }[];
 }
 
+function isAccessLost(error: unknown): boolean {
+  const { httpStatus } = normalizeApiError(error);
+  return httpStatus === 401 || httpStatus === 403 || httpStatus === 404;
+}
+
 class ManagementList<T> {
   readonly items = signal<T[]>([]);
   readonly nextCursor = signal('');
@@ -78,8 +83,7 @@ class ManagementList<T> {
       },
       error: error => {
         if (revision !== this.revision) return;
-        const { httpStatus } = normalizeApiError(error);
-        if (httpStatus === 401 || httpStatus === 403 || httpStatus === 404) {
+        if (isAccessLost(error)) {
           this.reset();
           this.accessLost?.();
         }
@@ -389,7 +393,10 @@ export class AqManagement {
       if (!selected || page.items.some(item => item.id === selected)) return of(page);
       return this.api.read<T>(resourcePath + aqSegment(selected)).pipe(
         map(item => item.id === selected && belongsToScope(item) ? { ...page, items: [...page.items, item] } : page),
-        catchError(() => of(page)),
+        catchError(error => {
+          if (isAccessLost(error)) return of(page);
+          throw error;
+        }),
       );
     }));
   }
