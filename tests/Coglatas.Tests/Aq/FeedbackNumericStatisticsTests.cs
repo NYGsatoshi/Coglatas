@@ -12,15 +12,15 @@ public class FeedbackNumericStatisticsTests
         Assert.Equal(9, question.Denominator);
         Assert.Equal(3m, question.Mean);
         var statistics = Assert.IsType<FeedbackNumericStatistics>(question.Statistics);
-        Assert.Equal(3m, statistics.Median);
-        Assert.Equal(1m, statistics.LowerQuartile);
-        Assert.Equal(5m, statistics.UpperQuartile);
+        Assert.Equal("3", statistics.Median);
+        Assert.Equal("1", statistics.LowerQuartile);
+        Assert.Equal("5", statistics.UpperQuartile);
         Assert.Equal(Math.Sqrt(32d / 9), statistics.PopulationStandardDeviation, 12);
-        Assert.Equal([1m, 5m], statistics.Modes);
+        Assert.Equal(["1", "5"], statistics.Modes);
         Assert.Equal([
-            new FeedbackNumericFrequency(1m, 4),
-            new FeedbackNumericFrequency(3m, 1),
-            new FeedbackNumericFrequency(5m, 4)
+            new FeedbackNumericFrequency("1", 4),
+            new FeedbackNumericFrequency("3", 1),
+            new FeedbackNumericFrequency("5", 4)
         ], statistics.Frequencies);
     }
 
@@ -28,9 +28,9 @@ public class FeedbackNumericStatisticsTests
     public void QuartilesInterpolateAndAnEmptyNumericProjectionHasNoStatistics()
     {
         var statistics = Assert.IsType<FeedbackNumericStatistics>(Summarize("4", "2", "1", "3").Statistics);
-        Assert.Equal(2.5m, statistics.Median);
-        Assert.Equal(1.75m, statistics.LowerQuartile);
-        Assert.Equal(3.25m, statistics.UpperQuartile);
+        Assert.Equal("2.5", statistics.Median);
+        Assert.Equal("1.75", statistics.LowerQuartile);
+        Assert.Equal("3.25", statistics.UpperQuartile);
 
         var empty = Summarize("null", "\"invalid\"");
         Assert.Equal(0, empty.Denominator);
@@ -47,11 +47,11 @@ public class FeedbackNumericStatisticsTests
         var statistics = Assert.IsType<FeedbackNumericStatistics>(question.Statistics);
         Assert.Equal(count, question.Denominator);
         Assert.Equal(decimal.MaxValue, question.Mean);
-        Assert.Equal(decimal.MaxValue, statistics.Median);
-        Assert.Equal(decimal.MaxValue, statistics.LowerQuartile);
-        Assert.Equal(decimal.MaxValue, statistics.UpperQuartile);
+        Assert.Equal("79228162514264337593543950335", statistics.Median);
+        Assert.Equal("79228162514264337593543950335", statistics.LowerQuartile);
+        Assert.Equal("79228162514264337593543950335", statistics.UpperQuartile);
         Assert.Equal(0d, statistics.PopulationStandardDeviation);
-        Assert.Equal(new FeedbackNumericFrequency(decimal.MaxValue, count), Assert.Single(statistics.Frequencies));
+        Assert.Equal(new FeedbackNumericFrequency("79228162514264337593543950335", count), Assert.Single(statistics.Frequencies));
     }
 
     [Fact]
@@ -60,8 +60,27 @@ public class FeedbackNumericStatisticsTests
         var question = Summarize("-79228162514264337593543950335", "79228162514264337593543950335");
         var statistics = Assert.IsType<FeedbackNumericStatistics>(question.Statistics);
         Assert.Equal(0m, question.Mean);
-        Assert.Equal(0m, statistics.Median);
+        Assert.Equal("0", statistics.Median);
         Assert.Equal((double)decimal.MaxValue, statistics.PopulationStandardDeviation);
+    }
+
+    [Fact]
+    public void DecimalWireValuesRemainDistinctBeyondTheBrowserIntegerRange()
+    {
+        var statistics = Assert.IsType<FeedbackNumericStatistics>(
+            Summarize("9007199254740992", "9007199254740993").Statistics);
+        Assert.Equal("9007199254740992.5", statistics.Mean);
+        Assert.Equal("9007199254740992.5", statistics.Median);
+        Assert.Equal(["9007199254740992", "9007199254740993"], statistics.Modes);
+        Assert.Equal(statistics.Modes, statistics.Frequencies.Select(item => item.Value));
+    }
+
+    [Fact]
+    public void OppositeExtremesPreserveARepresentableFractionalMedian()
+    {
+        var statistics = Assert.IsType<FeedbackNumericStatistics>(
+            Summarize("-79228162514264337593543950334", "79228162514264337593543950335").Statistics);
+        Assert.Equal("0.5", statistics.Median);
     }
 
     private static FeedbackQuestionSummary Summarize(params string[] values) =>

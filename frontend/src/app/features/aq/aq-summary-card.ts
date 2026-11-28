@@ -8,12 +8,13 @@ export interface QuestionSummary {
   denominator: number;
   mean?: number;
   statistics?: {
-    median: number;
-    lowerQuartile: number;
-    upperQuartile: number;
+    mean: string;
+    median: string;
+    lowerQuartile: string;
+    upperQuartile: string;
     populationStandardDeviation: number;
-    modes: number[];
-    frequencies: { value: number; responses: number }[];
+    modes: string[];
+    frequencies: { value: string; responses: number }[];
   };
   distribution?: { optionKey: string; responses: number; labels?: string[] }[];
 }
@@ -24,22 +25,22 @@ export interface QuestionSummary {
   template: `
     <h3>{{ question().labels?.join(' / ') || copy.unavailableQuestionLabel }}</h3>
     <p>{{ copy.validAnswers }} {{ question().denominator }}
-      @if (question().mean !== undefined) { · {{ copy.mean }} {{ question().mean }} }
+      @if (question().mean !== undefined) { · {{ copy.mean }} {{ question().statistics?.mean ?? question().mean }} }
     </p>
     @if (question().statistics; as stats) {
       <dl class="aq-numeric-statistics">
-        <dt>{{ copy.median }}</dt><dd>{{ stats.median | number:'1.0-6' }}</dd>
+        <dt>{{ copy.median }}</dt><dd>{{ stats.median }}</dd>
         <dt>{{ copy.mode }}</dt><dd>{{ stats.modes.join(', ') }}</dd>
         <dt>{{ copy.populationDeviation }}</dt><dd>{{ stats.populationStandardDeviation | number:'1.0-6' }}</dd>
-        <dt>{{ copy.lowerQuartile }}</dt><dd>{{ stats.lowerQuartile | number:'1.0-6' }}</dd>
-        <dt>{{ copy.upperQuartile }}</dt><dd>{{ stats.upperQuartile | number:'1.0-6' }}</dd>
+        <dt>{{ copy.lowerQuartile }}</dt><dd>{{ stats.lowerQuartile }}</dd>
+        <dt>{{ copy.upperQuartile }}</dt><dd>{{ stats.upperQuartile }}</dd>
       </dl>
       <details>
         <summary>{{ copy.numericFrequency }}</summary>
         <table>
           <thead><tr><th scope="col">{{ copy.numericValue }}</th><th scope="col">{{ copy.validAnswers }}</th></tr></thead>
           <tbody>
-            @for (item of stats.frequencies; track $index) {
+            @for (item of stats.frequencies; track item.value) {
               <tr><td>{{ item.value }}</td><td>{{ item.responses }}</td></tr>
             }
           </tbody>

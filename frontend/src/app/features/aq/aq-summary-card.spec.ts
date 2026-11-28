@@ -44,8 +44,8 @@ describe('AqQuestionSummaryCard', () => {
     const root = render({
       fieldKey: 'scale', labels: ['Rating'], denominator: 9, mean: 3,
       statistics: {
-        median: 3, lowerQuartile: 1, upperQuartile: 5, populationStandardDeviation: Math.sqrt(32 / 9),
-        modes: [1, 5], frequencies: [{ value: 1, responses: 4 }, { value: 3, responses: 1 }, { value: 5, responses: 4 }],
+        mean: '3', median: '3', lowerQuartile: '1', upperQuartile: '5', populationStandardDeviation: Math.sqrt(32 / 9),
+        modes: ['1', '5'], frequencies: [{ value: '1', responses: 4 }, { value: '3', responses: 1 }, { value: '5', responses: 4 }],
       },
     });
     expect(root.querySelector('dl')?.textContent).toContain('第1四分位数1');
