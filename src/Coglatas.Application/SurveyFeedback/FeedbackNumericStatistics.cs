@@ -17,7 +17,7 @@ public sealed record FeedbackNumericStatistics(
     {
         values.Sort();
         var frequencies = values.GroupBy(value => value)
-            .Select(group => new { Value = Format(group.Key), Responses = group.Count() })
+            .Select(group => new FeedbackNumericFrequency(Format(group.Key), group.Count()))
             .ToArray();
         var highestFrequency = frequencies.Max(item => item.Responses);
         var modes = frequencies.Where(item => item.Responses == highestFrequency)
@@ -26,8 +26,7 @@ public sealed record FeedbackNumericStatistics(
         var mean = MeanOf(values);
         return (mean, new FeedbackNumericStatistics(
             Format(mean), Format(Quantile(values, 0.5m)), Format(Quantile(values, 0.25m)),
-            Format(Quantile(values, 0.75m)), PopulationDeviation(values), modes,
-            frequencies.Select(item => new FeedbackNumericFrequency(item.Value, item.Responses)).ToArray()));
+            Format(Quantile(values, 0.75m)), PopulationDeviation(values), modes, frequencies));
     }
 
     private static decimal MeanOf(List<decimal> values)
