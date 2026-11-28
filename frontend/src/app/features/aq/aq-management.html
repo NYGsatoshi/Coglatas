@@ -45,10 +45,14 @@
     <section class="aq-management-section" aria-labelledby="aq-management-presentations">
       <h2 id="aq-management-presentations" #presentationsHeading tabindex="-1">{{ copy.presentations }}</h2>
       <ul class="aq-list">
-        @for (row of presentations(); track row.presentation.id) {
+        @for (row of presentations.items(); track row.presentation.id) {
           <li><a [routerLink]="['/aq/feedback', row.presentation.id]">{{ row.presentation.title }}</a></li>
         } @empty { <li>発表はまだ登録されていません。</li> }
       </ul>
+      @if (presentations.nextCursor()) {
+        <button type="button" data-testid="aq-more-presentations" [disabled]="busy() || presentations.loading()"
+          (click)="loadMore(presentations, eventPath() + '/presentations')">{{ copy.morePresentations }}</button>
+      }
       <form (submit)="createPresentation($event)">
         <label>発表名 <input type="text" required [value]="title()" (input)="title.set($any($event.target).value)"></label>
         <label>会場 <input type="text" [value]="venue()" (input)="venue.set($any($event.target).value)"></label>
@@ -111,23 +115,31 @@
       <label>共通フォーム
         <select data-testid="aq-common-form" [value]="formId()" (change)="selectForm($any($event.target).value)">
           <option value="">選択してください</option>
-          @for (form of forms(); track form.id) { <option [value]="form.id">{{ form.title }}</option> }
+          @for (form of forms.items(); track form.id) { <option [value]="form.id">{{ form.title }}</option> }
         </select>
       </label>
+      @if (forms.nextCursor()) {
+        <button type="button" data-testid="aq-more-forms" [disabled]="busy() || forms.loading()"
+          (click)="loadMoreForms()">{{ copy.moreForms }}</button>
+      }
       @if (formId() || editingKind() === 'target') {
         <h3>{{ editingKind() === 'common' ? '共通設問の編集' : '発表の追加設問の編集' }}</h3>
         @if (editingKind() === 'target') {
           <button type="button" [disabled]="busy()" (click)="editQuestions('common')">共通設問の編集に戻る</button>
         }
-        @if (versions().length && editingKind() === 'common') {
+        @if (versions.items().length && editingKind() === 'common') {
           <label>編集用に読み込む公開版
             <select data-testid="aq-form-version" (change)="loadVersion($any($event.target).value)">
               <option value="">選択してください</option>
-              @for (version of versions(); track version.id) {
+              @for (version of versions.items(); track version.id) {
                 <option [value]="version.id">第 {{ version.versionNo }} 版</option>
               }
             </select>
           </label>
+          @if (versions.nextCursor()) {
+            <button type="button" data-testid="aq-more-versions" [disabled]="busy() || versions.loading()"
+              (click)="loadMore(versions, versionsPath(formId()))">{{ copy.moreVersions }}</button>
+          }
         }
         <ul class="aq-list">
           @for (field of fields(); track field.fieldKey; let i = $index) {
@@ -184,42 +196,58 @@
     <section class="aq-management-section" aria-labelledby="aq-management-distribution">
       <h2 id="aq-management-distribution" #distributionHeading tabindex="-1">{{ copy.distribution }}</h2>
       <label>アンケート
-        <select [value]="campaignId()" (change)="selectCampaign($any($event.target).value)">
+        <select data-testid="aq-campaign" [value]="campaignId()" (change)="selectCampaign($any($event.target).value)">
           <option value="">選択してください</option>
-          @for (campaign of campaigns(); track campaign.id; let i = $index) {
+          @for (campaign of campaigns.items(); track campaign.id; let i = $index) {
             <option [value]="campaign.id">アンケート {{ i + 1 }} · {{ campaign.published ? '公開中' : '未公開' }}</option>
           }
         </select>
       </label>
+      @if (campaigns.nextCursor()) {
+        <button type="button" data-testid="aq-more-campaigns" [disabled]="busy() || campaigns.loading()"
+          (click)="loadMore(campaigns, eventPath() + '/survey-campaigns')">{{ copy.moreCampaigns }}</button>
+      }
       @if (campaignId()) {
         <button type="button" [disabled]="busy()" (click)="publishCampaign()">アンケートを公開</button>
         <div class="aq-panel aq-grid">
           <label>割り当て先の発表
             <select [value]="targetPresentation()" (change)="targetPresentation.set($any($event.target).value)">
               <option value="">選択してください</option>
-              @for (row of presentations(); track row.presentation.id) {
+              @for (row of presentations.items(); track row.presentation.id) {
                 <option [value]="row.presentation.id">{{ row.presentation.title }}</option>
               }
             </select>
           </label>
+          @if (presentations.nextCursor()) {
+            <button type="button" [disabled]="busy() || presentations.loading()"
+              (click)="loadMore(presentations, eventPath() + '/presentations')">{{ copy.morePresentations }}</button>
+          }
           <label>共通フォーム公開版
             <select [value]="commonVersion()" (change)="commonVersion.set($any($event.target).value)">
               <option value="">選択してください</option>
-              @for (version of versions(); track version.id) {
+              @for (version of versions.items(); track version.id) {
                 <option [value]="version.id">第 {{ version.versionNo }} 版</option>
               }
             </select>
           </label>
+          @if (versions.nextCursor()) {
+            <button type="button" [disabled]="busy() || versions.loading()"
+              (click)="loadMore(versions, versionsPath(formId()))">{{ copy.moreVersions }}</button>
+          }
           <button type="button" [disabled]="busy() || !targetPresentation() || !commonVersion()" (click)="createTarget()">発表に割り当てる</button>
         </div>
         <label>発表
-          <select [value]="targetId()" (change)="targetId.set($any($event.target).value)">
+          <select data-testid="aq-target" [value]="targetId()" (change)="targetId.set($any($event.target).value)">
             <option value="">選択してください</option>
-            @for (target of targets(); track target.id) {
+            @for (target of targets.items(); track target.id) {
               <option [value]="target.id">{{ presentationTitle(target.presentationId) }}</option>
             }
           </select>
         </label>
+        @if (targets.nextCursor()) {
+          <button type="button" data-testid="aq-more-targets" [disabled]="busy() || targets.loading()"
+            (click)="loadMore(targets, targetsPath(campaignId()))">{{ copy.moreTargets }}</button>
+        }
         @if (targetId()) {
           <div class="aq-panel aq-grid">
             <p>追加設問を使わない場合は、空の版を公開してください。</p>
@@ -245,13 +273,17 @@
         <button type="submit" [disabled]="busy()">閲覧招待の設定を保存</button>
       </form>
       <ul class="aq-list">
-        @for (approval of approvals(); track approval.invitation.id) {
+        @for (approval of approvals.items(); track approval.invitation.id) {
           <li>
             <p>{{ approval.presentationLabel }} · {{ approval.inviterLabel }} → {{ approval.recipientLabel }}</p>
             <button type="button" [disabled]="busy()" (click)="approve(approval)">承認する</button>
           </li>
         } @empty { <li>承認待ちの招待はありません。</li> }
       </ul>
+      @if (approvals.nextCursor()) {
+        <button type="button" data-testid="aq-more-approvals" [disabled]="busy() || approvals.loading()"
+          (click)="loadMore(approvals, eventPath() + '/feedback-invitations/approval-queue')">{{ copy.moreApprovals }}</button>
+      }
     </section>
   }
 </section>

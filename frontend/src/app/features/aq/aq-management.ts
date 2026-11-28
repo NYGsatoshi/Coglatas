@@ -4,6 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, distinctUntilChanged, forkJoin, map, Observable, of } from 'rxjs';
 import { AqApi, ManageableEventCandidate, Page, SurveyField, aqSegment } from './aq-api';
+import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 
@@ -40,6 +41,51 @@ interface Preview {
   expectedSourceVersions?: { sourceRef: string; versionNo: number }[];
 }
 
+class ManagementList<T> {
+  readonly items = signal<T[]>([]);
+  readonly nextCursor = signal('');
+  readonly loading = signal(false);
+  private revision = 0;
+
+  constructor(private readonly accessLost?: () => void) {}
+
+  reset(): void {
+    ++this.revision;
+    this.replace({ items: [] });
+    this.loading.set(false);
+  }
+
+  replace(page: Page<T>): void {
+    this.items.set(page.items);
+    this.nextCursor.set(page.nextCursor ?? '');
+  }
+
+  loadMore(read: (cursor: string) => Observable<Page<T>>, destroyRef: DestroyRef, onError: () => void): void {
+    const cursor = this.nextCursor();
+    if (!cursor || this.loading()) return;
+    const revision = this.revision;
+    this.loading.set(true);
+    read(cursor).pipe(takeUntilDestroyed(destroyRef)).subscribe({
+      next: page => {
+        if (revision !== this.revision) return;
+        this.items.update(items => [...items, ...page.items]);
+        this.nextCursor.set(page.nextCursor ?? '');
+        this.loading.set(false);
+      },
+      error: error => {
+        if (revision !== this.revision) return;
+        const { httpStatus } = normalizeApiError(error);
+        if (httpStatus === 401 || httpStatus === 403 || httpStatus === 404) {
+          this.reset();
+          this.accessLost?.();
+        }
+        this.loading.set(false);
+        onError();
+      },
+    });
+  }
+}
+
 @Component({
   imports: [RouterLink],
   styleUrl: './aq-page.css',
@@ -50,10 +96,14 @@ export class AqManagement {
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly data = signal<EventManagement | null>(null);
-  protected readonly presentations = signal<Presentation[]>([]);
-  protected readonly campaigns = signal<Campaign[]>([]);
-  protected readonly targets = signal<Target[]>([]);
-  protected readonly approvals = signal<Approval[]>([]);
+  protected readonly presentations = new ManagementList<Presentation>(() => this.clearEventAccess());
+  protected readonly campaigns = new ManagementList<Campaign>(() => this.clearEventAccess());
+  protected readonly targets = new ManagementList<Target>(() => {
+    this.targetId.set('');
+    this.publicEntry.set('');
+    this.editQuestions('common');
+  });
+  protected readonly approvals = new ManagementList<Approval>();
   protected readonly preview = signal<Preview | null>(null);
   protected readonly programCode = signal('');
   protected readonly campaignId = signal('');
@@ -67,11 +117,11 @@ export class AqManagement {
   protected readonly end = signal('');
   protected readonly projectId = signal('');
   protected readonly formTitle = signal('');
-  protected readonly forms = signal<FormSummary[]>([]);
+  protected readonly forms = new ManagementList<FormSummary>(() => this.clearEventAccess());
   protected readonly formId = signal('');
   protected readonly targetPresentation = signal('');
   protected readonly commonVersion = signal('');
-  protected readonly versions = signal<QuestionVersion[]>([]);
+  protected readonly versions = new ManagementList<QuestionVersion>(() => this.selectForm(''));
   protected readonly fields = signal<SurveyField[]>([]);
   protected readonly editingKind = signal<'common' | 'target'>('common');
   protected readonly previousFieldKeys = signal<string[]>([]);
@@ -88,6 +138,7 @@ export class AqManagement {
   private id = '';
   private generation = 0;
   private targetGeneration = 0;
+  private formGeneration = 0;
   private previewKey = '';
 
   constructor() {
@@ -97,16 +148,11 @@ export class AqManagement {
       takeUntilDestroyed(),
     ).subscribe(id => {
       this.id = id;
-      ++this.targetGeneration;
       this.projectId.set('');
-      this.formId.set('');
-      this.versions.set([]);
-      this.fields.set([]);
-      this.publicEntry.set('');
+      this.selectForm('');
       this.preview.set(null);
       this.programCode.set('');
-      this.campaignId.set('');
-      this.targetId.set('');
+      this.selectCampaign('');
       this.load();
     });
   }
@@ -117,9 +163,7 @@ export class AqManagement {
     this.busy.set(true);
     this.failed.set(false);
     this.data.set(null);
-    this.presentations.set([]);
-    this.campaigns.set([]);
-    this.approvals.set([]);
+    this.resetEventLists();
     forkJoin({
       data: this.api.read<EventManagement>(root + '/feedback-settings').pipe(
         catchError((error: { httpStatus?: number }) => {
@@ -137,8 +181,8 @@ export class AqManagement {
         this.invitesEnabled.set(invitations?.enabled ?? false);
         this.decisionDays.set(invitations ? String(invitations.decisionWindowSeconds / 86400) : '7');
         this.durationDays.set(invitations ? String(invitations.maximumActiveSeconds / 86400) : '30');
-        this.presentations.set(result.presentations.items);
-        this.campaigns.set(result.campaigns.items);
+        this.presentations.replace(result.presentations);
+        this.campaigns.replace(result.campaigns);
         if (this.campaignId()) this.reloadTargets(this.campaignId());
         this.busy.set(false);
       },
@@ -158,21 +202,54 @@ export class AqManagement {
     });
     this.api.read<Page<FormSummary>>('forms', { eventId: this.id }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: page => {
-        if (generation === this.generation) this.forms.set(page.items);
+        if (generation === this.generation) this.forms.replace(page);
       },
       error: () => {
-        if (generation === this.generation) this.forms.set([]);
+        if (generation === this.generation) this.forms.reset();
       },
     });
     this.api.read<Page<Approval>>(root + '/feedback-invitations/approval-queue')
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: page => {
-          if (generation === this.generation) this.approvals.set(page.items);
+          if (generation === this.generation) this.approvals.replace(page);
         },
         error: () => {
-          if (generation === this.generation) this.approvals.set([]);
+          if (generation === this.generation) this.approvals.reset();
         },
       });
+  }
+
+  protected loadMore<T>(list: ManagementList<T>, path: string, params: Record<string, string> = {}): void {
+    if (this.busy()) return;
+    this.failed.set(false);
+    list.loadMore(cursor => this.api.read<Page<T>>(path, { ...params, cursor }), this.destroyRef, () => {
+      this.failed.set(true);
+    });
+  }
+
+  protected loadMoreForms(): void {
+    this.loadMore(this.forms, 'forms', { eventId: this.id });
+  }
+
+  private resetEventLists(): void {
+    this.presentations.reset();
+    this.campaigns.reset();
+    this.approvals.reset();
+    this.forms.reset();
+    this.targets.reset();
+    ++this.targetGeneration;
+  }
+
+  private clearEventAccess(): void {
+    ++this.generation;
+    this.data.set(null);
+    this.busy.set(false);
+    this.projectId.set('');
+    this.preview.set(null);
+    this.programCode.set('');
+    this.selectForm('');
+    this.selectCampaign('');
+    this.resetEventLists();
   }
 
   protected initializeReception(event: Event): void {
@@ -261,26 +338,35 @@ export class AqManagement {
     this.publicEntry.set('');
     this.targetPresentation.set('');
     this.commonVersion.set('');
-    const campaign = this.campaigns().find(item => item.id === id);
+    const campaign = this.campaigns.items().find(item => item.id === id);
     if (campaign) this.selectForm(campaign.formDefinitionId);
     this.reloadTargets(id);
   }
 
   private reloadTargets(id: string): void {
     const generation = ++this.targetGeneration;
-    this.targets.set([]);
+    const selected = this.targetId();
+    this.targets.reset();
+    this.targetId.set('');
     if (!id) return;
-    this.api.read<Page<Target>>('survey-campaigns/' + aqSegment(id) + '/targets')
+    this.api.read<Page<Target>>(this.targetsPath(id))
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: page => {
           if (generation !== this.targetGeneration) return;
-          this.targets.set(page.items);
-          if (!page.items.some(target => target.id === this.targetId())) this.targetId.set('');
+          this.targets.replace(page);
+          if (page.items.some(target => target.id === selected)) this.targetId.set(selected);
+          else this.publicEntry.set('');
         },
         error: () => {
-          if (generation === this.targetGeneration) this.failed.set(true);
+          if (generation !== this.targetGeneration) return;
+          this.publicEntry.set('');
+          this.failed.set(true);
         },
       });
+  }
+
+  protected targetsPath(id: string): string {
+    return 'survey-campaigns/' + aqSegment(id) + '/targets';
   }
 
   protected download(format: 'pdf' | 'png' | 'svg'): void {
@@ -345,21 +431,27 @@ export class AqManagement {
   }
 
   protected selectForm(id: string): void {
+    const generation = ++this.formGeneration;
+    if (id !== this.formId()) this.commonVersion.set('');
     this.formId.set(id);
-    this.versions.set([]);
+    this.versions.reset();
     this.fields.set([]);
     this.previousFieldKeys.set([]);
     this.editingKind.set('common');
     if (!id) return;
-    this.api.read<Page<QuestionVersion>>('forms/' + aqSegment(id) + '/versions', { pageSize: '100' })
+    this.api.read<Page<QuestionVersion>>(this.versionsPath(id))
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: page => {
-          if (this.formId() === id) this.versions.set(page.items);
+          if (generation === this.formGeneration) this.versions.replace(page);
         },
         error: () => {
-          if (this.formId() === id) this.failed.set(true);
+          if (generation === this.formGeneration) this.failed.set(true);
         },
       });
+  }
+
+  protected versionsPath(id: string): string {
+    return 'forms/' + aqSegment(id) + '/versions';
   }
 
   protected loadVersion(id: string): void {
@@ -443,8 +535,8 @@ export class AqManagement {
 
   protected publishQuestions(kind: 'common' | 'target'): void {
     if (kind !== this.editingKind()) return;
-    const form = this.forms().find(item => item.id === this.formId());
-    const target = this.targets().find(item => item.id === this.targetId());
+    const form = this.forms.items().find(item => item.id === this.formId());
+    const target = this.targets.items().find(item => item.id === this.targetId());
     const version = kind === 'common' ? form?.versionNo : target?.versionNo;
     if (!version || this.fields().some(field => !field.label.trim())) return;
     const path = kind === 'common' ? 'forms/' + aqSegment(form!.id) + '/versions'
@@ -471,7 +563,7 @@ export class AqManagement {
   }
 
   protected publishCampaign(): void {
-    const campaign = this.campaigns().find(item => item.id === this.campaignId());
+    const campaign = this.campaigns.items().find(item => item.id === this.campaignId());
     if (!campaign) return;
     this.act(this.api.command('PATCH', 'survey-campaigns/' + aqSegment(campaign.id), {
       expectedVersionNo: campaign.versionNo, enabled: true, published: true,
@@ -487,7 +579,7 @@ export class AqManagement {
   }
 
   protected rotateTarget(): void {
-    const target = this.targets().find(item => item.id === this.targetId());
+    const target = this.targets.items().find(item => item.id === this.targetId());
     if (!target) return;
     this.act(this.api.command<{ entryRef: string }>('POST', 'survey-targets/' + aqSegment(target.id) + '/public-code/rotate', {
       expectedVersionNo: target.versionNo,
@@ -495,7 +587,7 @@ export class AqManagement {
   }
 
   protected addProgramTarget(): void {
-    const target = this.targets().find(item => item.id === this.targetId());
+    const target = this.targets.items().find(item => item.id === this.targetId());
     const event = this.data();
     if (!target || !event) return;
     const programTargets = [
@@ -508,10 +600,10 @@ export class AqManagement {
   }
 
   protected presentationTitle(id: string): string {
-    return this.presentations().find(row => row.presentation.id === id)?.presentation.title ?? '発表';
+    return this.presentations.items().find(row => row.presentation.id === id)?.presentation.title ?? '発表';
   }
 
-  private eventPath(): string {
+  protected eventPath(): string {
     return 'events/' + aqSegment(this.id);
   }
 
