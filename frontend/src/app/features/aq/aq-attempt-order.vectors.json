@@ -1,0 +1,65 @@
+[
+  {
+    "name": "questions with reserved positions",
+    "version": 1,
+    "seed": "attempt-14",
+    "kind": "questions",
+    "groupKey": "common/page-2",
+    "slots": [{"key": "a", "isFixed": false}, {"key": "fixed", "isFixed": true}, {"key": "b", "isFixed": false}, {"key": "c", "isFixed": false}, {"key": "d", "isFixed": false}, {"key": "scale", "isFixed": true}, {"key": "e", "isFixed": false}],
+    "expected": ["e", "fixed", "c", "b", "a", "scale", "d"]
+  },
+  {
+    "name": "same group on another attempt",
+    "version": 1,
+    "seed": "attempt-15",
+    "kind": "questions",
+    "groupKey": "common/page-2",
+    "slots": [{"key": "a", "isFixed": false}, {"key": "fixed", "isFixed": true}, {"key": "b", "isFixed": false}, {"key": "c", "isFixed": false}, {"key": "d", "isFixed": false}, {"key": "scale", "isFixed": true}, {"key": "e", "isFixed": false}],
+    "expected": ["e", "fixed", "a", "c", "d", "scale", "b"]
+  },
+  {
+    "name": "localized stable keys",
+    "version": 1,
+    "seed": "試行-1-📱",
+    "kind": "choices",
+    "groupKey": "選択肢",
+    "slots": [{"key": "北", "isFixed": false}, {"key": "南", "isFixed": false}, {"key": "東", "isFixed": false}, {"key": "西", "isFixed": false}, {"key": "その他", "isFixed": false}, {"key": "é", "isFixed": false}, {"key": "é", "isFixed": false}],
+    "expected": ["é", "北", "é", "西", "東", "南", "その他"]
+  },
+  {
+    "name": "group kind is part of the digest",
+    "version": 1,
+    "seed": "試行-1-📱",
+    "kind": "questions",
+    "groupKey": "選択肢",
+    "slots": [{"key": "北", "isFixed": false}, {"key": "南", "isFixed": false}, {"key": "東", "isFixed": false}, {"key": "西", "isFixed": false}, {"key": "その他", "isFixed": false}, {"key": "é", "isFixed": false}, {"key": "é", "isFixed": false}],
+    "expected": ["é", "北", "その他", "西", "é", "南", "東"]
+  },
+  {
+    "name": "group identity is part of the digest",
+    "version": 1,
+    "seed": "attempt-14",
+    "kind": "questions",
+    "groupKey": "target/page-2",
+    "slots": [{"key": "a", "isFixed": false}, {"key": "fixed", "isFixed": true}, {"key": "b", "isFixed": false}, {"key": "c", "isFixed": false}, {"key": "d", "isFixed": false}, {"key": "scale", "isFixed": true}, {"key": "e", "isFixed": false}],
+    "expected": ["b", "fixed", "d", "e", "c", "scale", "a"]
+  },
+  {
+    "name": "empty group",
+    "version": 1,
+    "seed": "attempt-14",
+    "kind": "questions",
+    "groupKey": "empty",
+    "slots": [],
+    "expected": []
+  },
+  {
+    "name": "all positions fixed",
+    "version": 1,
+    "seed": "attempt-14",
+    "kind": "questions",
+    "groupKey": "fixed",
+    "slots": [{"key": "second", "isFixed": true}, {"key": "first", "isFixed": true}],
+    "expected": ["second", "first"]
+  }
+]
