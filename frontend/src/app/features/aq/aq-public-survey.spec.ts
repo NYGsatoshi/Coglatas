@@ -125,4 +125,25 @@ describe('AqPublicSurvey', () => {
     expect(second.request.body).toEqual(first.request.body);
     second.flush({ data: { accepted: true } }, { status: 201, statusText: 'Created' });
   });
+
+  it('explains exhausted capacity after another respondent takes the last slot', () => {
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: survey });
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const answer = root.querySelector('textarea')!;
+    answer.value = '合成データ';
+    answer.dispatchEvent(new Event('input'));
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    http.expectOne('/api/security/csrf-token').flush({ token: 'test-token', headerName: 'X-CSRF-Token' });
+    http.expectOne('/api/v1/public/surveys/survey-code/submissions').flush({
+      error: { code: 'InvalidStateTransition', target: 'responseCapacityExhausted' },
+    }, { status: 409, statusText: 'Conflict' });
+    fixture.detectChanges();
+
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('回答数が上限に達した');
+    expect(root.querySelector('form')).toBeNull();
+    expect(localStorage.getItem('coglatas.aq.submitted.fixture-marker')).toBeNull();
+  });
 });

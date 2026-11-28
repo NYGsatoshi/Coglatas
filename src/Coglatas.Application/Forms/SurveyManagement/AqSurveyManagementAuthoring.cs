@@ -451,8 +451,8 @@ public sealed partial class AqSurveyManagementService
     {
         if (change?.Limit is not { } limit)
             return null;
-        if (limit < 0)
-            return Invalid<T>("The response limit must be nonnegative.");
+        if (limit is < 0 or > SurveyResponseLimitChange.MaximumLimit)
+            return Invalid<T>("The response limit must be a nonnegative integer supported by the client.");
         return historyReconciled ? null : Conflict<T>("The acceptance history must be reconciled before setting a response limit.");
     }
 

@@ -25,6 +25,12 @@ describe('AqManagement workspace navigation', () => {
         return of({ items: [{ id: 'version', versionNo: 1, state: 'published' }] });
       case 'forms/form/versions/version':
         return of({ fields });
+      case 'events/event/survey-campaigns':
+        return of({ items: [{ id: 'campaign', formDefinitionId: 'form', enabled: true, published: true, versionNo: 2,
+          responseCapacity: { limit: 5, historyReconciled: true } }] });
+      case 'survey-campaigns/campaign/targets':
+        return of({ items: [{ id: 'target', presentationId: 'presentation', versionNo: 3,
+          settings: { enabled: true, resultsStopped: false }, responseCapacity: { limit: null, historyReconciled: false } }] });
       default:
         return of({ items: [] });
     }
@@ -78,5 +84,29 @@ describe('AqManagement workspace navigation', () => {
     expect(root.textContent).toContain('Option B');
     expect(fields.map(field => field.fieldKey)).toEqual(['first', 'second']);
     expect(command).not.toHaveBeenCalled();
+  });
+
+  it('sends an explicit uncapped campaign setting and withholds the editor for unresolved target history', async () => {
+    command.mockReturnValue(of({}));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement as HTMLElement;
+    function select(value: string) {
+      const selectElement = root.querySelector(`option[value="${value}"]`)!.parentElement as HTMLSelectElement;
+      selectElement.value = value;
+      selectElement.dispatchEvent(new Event('change'));
+      harness.detectChanges();
+    }
+    select('campaign');
+    select('target');
+    const limitControls = root.querySelectorAll<HTMLInputElement>('form input[min="0"]');
+    expect(limitControls).toHaveLength(1);
+    expect(limitControls[0].value).toBe('5');
+    expect(root.textContent).toContain('過去の受付件数の確認が完了するまで');
+
+    limitControls[0].value = '';
+    limitControls[0].form!.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'survey-campaigns/campaign', {
+      expectedVersionNo: 2, responseCapacity: { limit: null },
+    });
   });
 });

@@ -193,6 +193,21 @@
       </label>
       @if (campaignId()) {
         <button type="button" [disabled]="busy()" (click)="publishCampaign()">アンケートを公開</button>
+        @for (campaign of campaigns(); track campaign.id) {
+          @if (campaign.id === campaignId() && campaign.responseCapacity; as capacity) {
+            @if (capacity.historyReconciled) {
+              <form class="aq-panel aq-grid" (submit)="saveResponseLimit($event, 'survey-campaigns', campaign, campaignLimit.value)">
+                <label>{{ copy.campaignResponseLimit }}
+                  <input #campaignLimit type="number" min="0" step="1" [value]="capacity.limit ?? ''">
+                </label>
+                <p>{{ copy.responseLimitHint }}</p>
+                <button type="submit" [disabled]="busy()">{{ copy.saveResponseLimit }}</button>
+              </form>
+            } @else {
+              <p>{{ copy.campaignResponseLimit }} · {{ copy.responseLimitUnresolved }}</p>
+            }
+          }
+        }
         <div class="aq-panel aq-grid">
           <label>割り当て先の発表
             <select [value]="targetPresentation()" (change)="targetPresentation.set($any($event.target).value)">
@@ -221,6 +236,21 @@
           </select>
         </label>
         @if (targetId()) {
+          @for (target of targets(); track target.id) {
+            @if (target.id === targetId() && target.responseCapacity; as capacity) {
+              @if (capacity.historyReconciled) {
+                <form class="aq-panel aq-grid" (submit)="saveResponseLimit($event, 'survey-targets', target, targetLimit.value)">
+                  <label>{{ copy.targetResponseLimit }}
+                    <input #targetLimit type="number" min="0" step="1" [value]="capacity.limit ?? ''">
+                  </label>
+                  <p>{{ copy.responseLimitHint }}</p>
+                  <button type="submit" [disabled]="busy()">{{ copy.saveResponseLimit }}</button>
+                </form>
+              } @else {
+                <p>{{ copy.targetResponseLimit }} · {{ copy.responseLimitUnresolved }}</p>
+              }
+            }
+          }
           <div class="aq-panel aq-grid">
             <p>追加設問を使わない場合は、空の版を公開してください。</p>
             <button type="button" [disabled]="busy()" (click)="editQuestions('target'); focusSection(questionsHeading)">この発表の追加設問を編集</button>

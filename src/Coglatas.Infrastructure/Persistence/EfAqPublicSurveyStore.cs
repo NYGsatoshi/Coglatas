@@ -368,12 +368,14 @@ public sealed class EfAqPublicSurveyStore(
 
     private async Task ConsumeResponseCapacityAsync(AqPublicSurveyTarget survey, CancellationToken token)
     {
-        await context.Set<SurveyCampaign>().Where(row => row.Id == survey.Campaign.Id)
+        var campaignRows = await context.Set<SurveyCampaign>().Where(row => row.Id == survey.Campaign.Id)
             .ExecuteUpdateAsync(updates => updates.SetProperty(row => row.AcceptedResponseCount,
                 row => row.AcceptedResponseCount + 1), token);
-        await context.Set<SurveyTarget>().Where(row => row.Id == survey.Target.Id)
+        var targetRows = await context.Set<SurveyTarget>().Where(row => row.Id == survey.Target.Id)
             .ExecuteUpdateAsync(updates => updates.SetProperty(row => row.AcceptedResponseCount,
                 row => row.AcceptedResponseCount + 1), token);
+        if (campaignRows != 1 || targetRows != 1)
+            throw new InvalidOperationException("A survey acceptance requires its campaign and target capacity rows.");
     }
 
     private async Task LockSubmissionAuthorityAsync(PublicCodeBinding code, CancellationToken token)

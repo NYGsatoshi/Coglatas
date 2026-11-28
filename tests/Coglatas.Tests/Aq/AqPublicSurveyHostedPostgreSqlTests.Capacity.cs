@@ -4,6 +4,8 @@ using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Domain.Entities;
 using Coglatas.Tests.PostgreSql;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 
 namespace Coglatas.Tests.Aq;
@@ -60,6 +62,89 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             Assert.Equal(2, firstTarget.AcceptedResponseCount + secondTarget.AcceptedResponseCount);
             Assert.Equal(2, await db.Set<FormSubmission>().CountAsync(row => row.SurveyTargetId == first.TargetId || row.SurveyTargetId == second.TargetId));
             Assert.Equal(2, await db.Set<SubmissionIdempotency>().CountAsync(row => row.SurveyTargetId == first.TargetId || row.SurveyTargetId == second.TargetId));
+        });
+
+    [PostgreSqlFact]
+    public Task HostedCapacityRollsBackOnRequiredAuditFailure() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var target = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == survey.TargetId);
+            var campaign = await db.Set<SurveyCampaign>().SingleAsync(row => row.Id == target.CampaignId);
+            campaign.SetPublication(campaign.VersionNo, true, true, new(1));
+            await db.SaveChangesAsync();
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            using (var invalid = await SubmitAsync(guest, survey.TargetCode, "synthetic-invalid-answer",
+                       Payload(survey) with { Answers = [] }))
+                await AssertErrorAsync(invalid, HttpStatusCode.BadRequest, "ValidationFailed");
+
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                ALTER TABLE audit_logs ADD CONSTRAINT test_aq_capacity_audit_failure
+                CHECK ("Action" <> 'AqPublicSurveySubmitted') NOT VALID
+                """);
+            const string key = "synthetic-retry-after-audit-rollback";
+            try
+            {
+                using var failed = await SubmitAsync(guest, survey.TargetCode, key, Payload(survey));
+                Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+                await db.Entry(campaign).ReloadAsync();
+                await db.Entry(target).ReloadAsync();
+                Assert.Equal(0, campaign.AcceptedResponseCount);
+                Assert.Equal(0, target.AcceptedResponseCount);
+                Assert.False(await db.Set<FormSubmission>().AnyAsync(row => row.SurveyTargetId == survey.TargetId));
+                Assert.False(await db.Set<SubmissionIdempotency>().AnyAsync(row => row.SurveyTargetId == survey.TargetId));
+            }
+            finally
+            {
+                await PostgreSqlMigrationTestDatabase.ExecuteAsync(database,
+                    "ALTER TABLE audit_logs DROP CONSTRAINT test_aq_capacity_audit_failure");
+            }
+
+            using var retried = await SubmitAsync(guest, survey.TargetCode, key, Payload(survey));
+            await ReadMinimalReceiptAsync(retried);
+            await db.Entry(campaign).ReloadAsync();
+            await db.Entry(target).ReloadAsync();
+            Assert.Equal(1, campaign.AcceptedResponseCount);
+            Assert.Equal(1, target.AcceptedResponseCount);
+            Assert.Equal(1, await db.Set<SubmissionIdempotency>().CountAsync(row => row.SurveyTargetId == survey.TargetId));
+        });
+
+    [PostgreSqlFact]
+    public Task CapacityMigrationKeepsExistingHistoryUnresolvedAndReceptionCompatible() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            using (var legacy = await SubmitAsync(guest, survey.TargetCode, "synthetic-before-capacity-migration", Payload(survey)))
+                await ReadMinimalReceiptAsync(legacy);
+
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var migrator = db.GetService<IMigrator>();
+            await migrator.MigrateAsync("20261124091631_TrackCompatiblePublishedSurveyFields");
+            await migrator.MigrateAsync(null);
+            await migrator.MigrateAsync(null);
+
+            var target = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == survey.TargetId);
+            var campaign = await db.Set<SurveyCampaign>().SingleAsync(row => row.Id == target.CampaignId);
+            Assert.False(target.ResponseCapacityHistoryReconciled);
+            Assert.False(campaign.ResponseCapacityHistoryReconciled);
+            Assert.Null(target.ResponseLimit);
+            Assert.Null(campaign.ResponseLimit);
+            Assert.Throws<ArgumentException>(() => campaign.SetPublication(campaign.VersionNo, true, true, new(1)));
+            Assert.Equal(1, await db.Set<FormSubmission>().CountAsync(row => row.SurveyTargetId == survey.TargetId));
+            Assert.Equal(0, campaign.AcceptedResponseCount);
+            Assert.Equal(0, target.AcceptedResponseCount);
+
+            using var after = await SubmitAsync(guest, survey.TargetCode, "synthetic-after-capacity-migration", Payload(survey));
+            await ReadMinimalReceiptAsync(after);
+            await db.Entry(campaign).ReloadAsync();
+            await db.Entry(target).ReloadAsync();
+            Assert.False(campaign.ResponseCapacityHistoryReconciled);
+            Assert.False(target.ResponseCapacityHistoryReconciled);
+            Assert.Equal(1, campaign.AcceptedResponseCount);
+            Assert.Equal(1, target.AcceptedResponseCount);
+            Assert.Equal(2, await db.Set<FormSubmission>().CountAsync(row => row.SurveyTargetId == survey.TargetId));
         });
 
     private static async Task<(string Key, string Receipt)> AssertOneCapacityWinnerAsync(
