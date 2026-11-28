@@ -61,7 +61,7 @@ public static class SurveyFeedbackAggregation
 
             var summary = numeric is { Count: > 0 } ? FeedbackNumericStatistics.Calculate(numeric) : default;
             // Preserve compatibility and counts while deriving display metadata from visible responses.
-            var visible = group.Where(value => !value.IsHidden);
+            var visible = group.Where(value => !value.IsHidden).ToArray();
             var optionCounts = distribution is null ? null : SummarizeOptions(visible, distribution);
             questions.Add(new FeedbackQuestionSummary(group.Key, count, optionCounts,
                 summary.Statistics is not null ? summary.Mean : null,
