@@ -56,31 +56,50 @@ public sealed class SecurityArchitectureSignalREventTests
             await SubscribeAllAsync(beta, betaScope);
             var observations = new List<object>();
             Assert.Equal(15, PreAqEventTargets.Count);
-            foreach (var route in CatalogueRoutes())
+            // Independent resource routes have stable authority and distinct
+            // event IDs. Keep every user route serial (including invalidation
+            // and subscription changes), and record observations in catalogue
+            // order only after all positive controls in a batch have completed.
+            var initialRoutes = CatalogueRoutes();
+            for (var offset = 0; offset < initialRoutes.Length;)
             {
-                var eventType = route.EventType;
-                var positive = await EnqueueAsync(database, alphaScope, SecurityCiFixtureSeed.TenantAMemberUserId, eventType, targetOverride: route.Override);
-                await member.WaitEventAsync(positive);
-                await app.WaitDeliveredAsync(positive);
-                var foreign = await EnqueueAsync(database, betaScope, SecurityCiFixtureSeed.TenantBOwnerUserId, eventType, targetOverride: route.Override);
-                await beta.WaitEventAsync(foreign);
-                await app.WaitDeliveredAsync(foreign);
-                Assert.False(member.Received(foreign));
-                Assert.False(beta.Received(positive));
-                controls.ObserveIsolation(eventType, route.Target, "CROSS_TENANT", beta, foreign, member, foreign);
-                observations.Add(new { eventType, subscriptionType = route.Target.ToString(), control = "LIVE_POSITIVE_AND_CROSS_TENANT_NON_DELIVERY", runtimeOutcome = "PASS" });
-                if (route.Target == RealtimeSubscriptionType.User)
+                var count = 1;
+                if (initialRoutes[offset].Target != RealtimeSubscriptionType.User)
                 {
-                    // User routes are recipient-specific even when both users have
-                    // the same Tenant and all resource subscriptions.
-                    Assert.True(await member.SubscribeAsync("SubscribeUser"));
-                    Assert.True(await owner.SubscribeAsync("SubscribeUser"));
-                    var ownerPositive = await EnqueueAsync(database, alphaScope, SecurityCiFixtureSeed.TenantAOwnerUserId, eventType, targetOverride: route.Override);
-                    await owner.WaitEventAsync(ownerPositive);
-                    await app.WaitDeliveredAsync(ownerPositive);
-                    controls.ObserveIsolation(eventType, RealtimeSubscriptionType.User, "SAME_TENANT_RECIPIENT", owner, ownerPositive, member, ownerPositive);
-                    Assert.False(owner.Received(positive));
+                    while (count < 4 && offset + count < initialRoutes.Length &&
+                           initialRoutes[offset + count].Target != RealtimeSubscriptionType.User)
+                        count++;
                 }
+
+                var pending = new Task<(Guid Positive, Guid Foreign)>[count];
+                for (var index = 0; index < count; index++)
+                    pending[index] = DeliverInitialCrossTenantPairAsync(database, app, alphaScope, betaScope,
+                        member, beta, initialRoutes[offset + index]);
+                var delivered = await Task.WhenAll(pending);
+
+                for (var index = 0; index < count; index++)
+                {
+                    var route = initialRoutes[offset + index];
+                    var eventType = route.EventType;
+                    var (positive, foreign) = delivered[index];
+                    Assert.False(member.Received(foreign));
+                    Assert.False(beta.Received(positive));
+                    controls.ObserveIsolation(eventType, route.Target, "CROSS_TENANT", beta, foreign, member, foreign);
+                    observations.Add(new { eventType, subscriptionType = route.Target.ToString(), control = "LIVE_POSITIVE_AND_CROSS_TENANT_NON_DELIVERY", runtimeOutcome = "PASS" });
+                    if (route.Target == RealtimeSubscriptionType.User)
+                    {
+                        // User routes are recipient-specific even when both users have
+                        // the same Tenant and all resource subscriptions.
+                        Assert.True(await member.SubscribeAsync("SubscribeUser"));
+                        Assert.True(await owner.SubscribeAsync("SubscribeUser"));
+                        var ownerPositive = await EnqueueAsync(database, alphaScope, SecurityCiFixtureSeed.TenantAOwnerUserId, eventType, targetOverride: route.Override);
+                        await owner.WaitEventAsync(ownerPositive);
+                        await app.WaitDeliveredAsync(ownerPositive);
+                        controls.ObserveIsolation(eventType, RealtimeSubscriptionType.User, "SAME_TENANT_RECIPIENT", owner, ownerPositive, member, ownerPositive);
+                        Assert.False(owner.Received(positive));
+                    }
+                }
+                offset += count;
             }
             // The metadata-only invalidation event deliberately removes subscriptions.
             // Restore legitimate subscriptions before checking other current-state controls.
@@ -165,6 +184,23 @@ public sealed class SecurityArchitectureSignalREventTests
                     "Persisted target references are synthetic; no operational deployment or product RLS is qualified." }
             });
         });
+    }
+
+    private static async Task<(Guid Positive, Guid Foreign)> DeliverInitialCrossTenantPairAsync(
+        string database, SecurityArchitectureSignalRFixture app, Scope alphaScope, Scope betaScope,
+        RealtimeSocket member, RealtimeSocket beta, EventRoute route)
+    {
+        // Preserve the original per-event alpha-before-beta delivery fence.
+        // Each enqueue and terminal-state check uses its own DbContext.
+        var positive = await EnqueueAsync(database, alphaScope, SecurityCiFixtureSeed.TenantAMemberUserId,
+            route.EventType, targetOverride: route.Override);
+        await member.WaitEventAsync(positive);
+        await app.WaitDeliveredAsync(positive);
+        var foreign = await EnqueueAsync(database, betaScope, SecurityCiFixtureSeed.TenantBOwnerUserId,
+            route.EventType, targetOverride: route.Override);
+        await beta.WaitEventAsync(foreign);
+        await app.WaitDeliveredAsync(foreign);
+        return (positive, foreign);
     }
 
     internal static async Task SubscribeAllAsync(RealtimeSocket socket, Scope scope, SecurityArchitectureSignalRControlRecorder? controls = null)
