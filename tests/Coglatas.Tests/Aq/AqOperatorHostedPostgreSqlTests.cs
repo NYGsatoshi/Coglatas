@@ -268,7 +268,7 @@ public sealed class AqOperatorHostedPostgreSqlTests
         return document.RootElement.GetProperty("data").Clone();
     }
 
-    private static async Task GrantOperatorAsync(string database, AdmissionHost host, Project project)
+    internal static async Task GrantOperatorAsync(string database, AdmissionHost host, Project project)
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         foreach (var capability in new[] { "survey.manage", "survey.questions.edit", "presentation.assign", "survey.retention.manage" })

@@ -163,6 +163,64 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             Assert.Equal(2, await db.Set<FormSubmission>().CountAsync(row => row.SurveyTargetId == survey.TargetId));
         });
 
+    [PostgreSqlFact]
+    public Task HostedCapacityAndRotationAcquireCodeBeforeTargetAndCommitOneAcceptance() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, host, project);
+            await host.LoginAsync();
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var target = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == survey.TargetId);
+            var campaign = await db.Set<SurveyCampaign>().SingleAsync(row => row.Id == target.CampaignId);
+            campaign.SetPublication(campaign.VersionNo, true, true, new(1));
+            await db.SaveChangesAsync();
+
+            await using var blocker = new NpgsqlConnection(database);
+            await blocker.OpenAsync();
+            await using var transaction = await blocker.BeginTransactionAsync();
+            await using var codeLock = new NpgsqlCommand("""
+                SELECT "Id" FROM survey_public_codes WHERE "SurveyTargetId" = @target AND "RevokedAtUtc" IS NULL FOR UPDATE
+                """, blocker, transaction);
+            codeLock.Parameters.AddWithValue("target", target.Id);
+            Assert.IsType<Guid>(await codeLock.ExecuteScalarAsync());
+
+            var rotateTask = host.PostAsync($"/api/v1/core/survey-targets/{survey.TargetId:D}/public-code/rotate",
+                new { expectedVersionNo = target.VersionNo });
+            Assert.True(await ObservePostgreSqlWaitersAsync(database, blocker.ProcessID, rotateTask, minimumWaiters: 1));
+            const string key = "synthetic-submit-while-rotating";
+            var submitTask = SubmitAsync(guest, survey.TargetCode, key, Payload(survey));
+            var requests = Task.WhenAll(rotateTask, submitTask);
+            Assert.True(await ObservePostgreSqlWaitersAsync(database, blocker.ProcessID, requests));
+
+            // A submission waiting on the code must not hold the target lock needed by rotation.
+            await using var targetProbe = new NpgsqlCommand("""
+                SELECT "Id" FROM survey_targets WHERE "Id" = @target FOR NO KEY UPDATE NOWAIT
+                """, blocker, transaction);
+            targetProbe.Parameters.AddWithValue("target", target.Id);
+            Assert.Equal(target.Id, Assert.IsType<Guid>(await targetProbe.ExecuteScalarAsync()));
+            await transaction.CommitAsync();
+
+            var outcomes = await requests;
+            using var rotated = outcomes[0];
+            using var original = outcomes[1];
+            Assert.Equal(HttpStatusCode.OK, rotated.StatusCode);
+            await AssertErrorAsync(original, HttpStatusCode.NotFound, "NotFound");
+            using var rotation = JsonDocument.Parse(await rotated.Content.ReadAsStringAsync());
+            var replacement = rotation.RootElement.GetProperty("data").GetProperty("entryRef").GetString()!;
+            using var accepted = await SubmitAsync(guest, replacement, key, Payload(survey));
+            var receipt = await ReadMinimalReceiptAsync(accepted);
+            using var replay = await SubmitAsync(guest, replacement, key, Payload(survey));
+            Assert.Equal(receipt, await ReadMinimalReceiptAsync(replay));
+            await db.Entry(campaign).ReloadAsync();
+            await db.Entry(target).ReloadAsync();
+            Assert.Equal(1, campaign.AcceptedResponseCount);
+            Assert.Equal(1, target.AcceptedResponseCount);
+            Assert.Equal(1, await db.Set<SurveyPublicCode>().CountAsync(row => row.SurveyTargetId == target.Id && row.RevokedAtUtc == null));
+            Assert.Equal(1, await db.Set<SubmissionIdempotency>().CountAsync(row => row.SurveyTargetId == target.Id));
+        });
+
     private static async Task<(string Key, string Receipt)> AssertOneCapacityWinnerAsync(
         string database, Guid campaignId, HttpClient firstClient, HttpClient secondClient,
         SeededSurvey first, SeededSurvey second, string race)

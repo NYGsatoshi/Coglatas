@@ -468,7 +468,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         return (await requests, observed);
     }
 
-    private static async Task<bool> ObservePostgreSqlWaitersAsync(string database, int blockerId, Task requests)
+    private static async Task<bool> ObservePostgreSqlWaitersAsync(string database, int blockerId, Task requests, int minimumWaiters = 2)
     {
         var started = TimeProvider.System.GetTimestamp();
         while (!requests.IsCompleted && TimeProvider.System.GetElapsedTime(started) < TimeSpan.FromSeconds(10))
@@ -485,7 +485,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 )
                 SELECT count(*) FROM blocked
                 """, ("blocker", blockerId));
-            if (waiting >= 2)
+            if (waiting >= minimumWaiters)
             {
                 return true;
             }

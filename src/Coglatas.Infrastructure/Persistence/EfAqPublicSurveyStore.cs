@@ -145,11 +145,11 @@ public sealed class EfAqPublicSurveyStore(
         {
             var result = await InPublicScopeAsync<AqPublicCommandResult>(codeDigest, isProgram: false, async (code, token) =>
             {
-                // Serialize capacity writers in campaign-before-target order.
-                // Hold the other admission rows through the submission commit.
+                // Rotation updates the code before the target. Take the shared
+                // code authority before serializing campaign and target capacity.
                 await using var transaction = await context.Database.BeginTransactionAsync(token);
-                await LockResponseCapacityAsync(code, token);
                 await LockSubmissionAuthorityAsync(code, token);
+                await LockResponseCapacityAsync(code, token);
                 var target = await FindTargetAsync(code, session, lockIdentity: true, token);
                 if (target is null)
                 {
