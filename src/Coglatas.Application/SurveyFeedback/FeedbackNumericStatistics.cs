@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 
 namespace Coglatas.Application.SurveyFeedback;
 
@@ -13,6 +14,11 @@ public sealed record FeedbackNumericStatistics(
     IReadOnlyList<string> Modes,
     IReadOnlyList<FeedbackNumericFrequency> Frequencies)
 {
+    private const int MaximumDecimalScale = 28;
+    private static readonly BigInteger MaximumCoefficient = (BigInteger.One << 96) - 1;
+    private static readonly BigInteger[] ScaleFactors = Enumerable.Range(0, MaximumDecimalScale + 1)
+        .Select(power => BigInteger.Pow(10, power)).ToArray();
+
     internal static (decimal Mean, FeedbackNumericStatistics Statistics) Calculate(List<decimal> values)
     {
         values.Sort();
@@ -25,46 +31,69 @@ public sealed record FeedbackNumericStatistics(
 
         var mean = MeanOf(values);
         return (mean, new FeedbackNumericStatistics(
-            Format(mean), Format(Quantile(values, 0.5m)), Format(Quantile(values, 0.25m)),
-            Format(Quantile(values, 0.75m)), PopulationDeviation(values), modes, frequencies));
+            Format(mean), Format(Quantile(values, 2)), Format(Quantile(values, 1)),
+            Format(Quantile(values, 3)), PopulationDeviation(values), modes, frequencies));
     }
 
     private static decimal MeanOf(List<decimal> values)
     {
-        try
-        {
-            return values.Average();
-        }
-        catch (OverflowException)
-        {
-            var mean = values[0];
-            for (var index = 1; index < values.Count; index++)
-                mean = SurveyFeedbackAggregation.AppendToAverage(mean, values[index], index + 1);
-            return mean;
-        }
+        var sum = BigInteger.Zero;
+        foreach (var value in values)
+            sum += ToScaledInteger(value);
+
+        return RoundedRatio(sum, values.Count);
     }
 
-    private static decimal Quantile(List<decimal> values, decimal fraction)
+    private static decimal Quantile(List<decimal> values, int quarters)
     {
-        var rank = (values.Count - 1) * fraction;
-        var lowerIndex = (int)rank;
-        var weight = rank - lowerIndex;
-        if (weight == 0)
+        var rank = (long)(values.Count - 1) * quarters;
+        var lowerIndex = (int)(rank / 4);
+        var remainder = (int)(rank % 4);
+        if (remainder == 0)
             return values[lowerIndex];
 
-        var lower = values[lowerIndex];
-        var upper = values[lowerIndex + 1];
-        var midpoint = Midpoint(lower, upper);
-        return weight switch
-        {
-            0.25m => Midpoint(lower, midpoint),
-            0.5m => midpoint,
-            _ => Midpoint(midpoint, upper)
-        };
+        var lower = ToScaledInteger(values[lowerIndex]);
+        var upper = ToScaledInteger(values[lowerIndex + 1]);
+        return RoundedRatio(lower * (4 - remainder) + upper * remainder, 4);
     }
 
-    private static decimal Midpoint(decimal lower, decimal upper) =>
-        lower < 0 && upper > 0 ? (lower + upper) / 2 : lower + (upper - lower) / 2;
+    private static BigInteger ToScaledInteger(decimal value)
+    {
+        Span<int> bits = stackalloc int[4];
+        decimal.GetBits(value, bits);
+        var coefficient = ((BigInteger)(uint)bits[2] << 64) | ((BigInteger)(uint)bits[1] << 32) | (uint)bits[0];
+        var scale = (bits[3] >> 16) & 0xFF;
+        var magnitude = coefficient * ScaleFactors[MaximumDecimalScale - scale];
+        return bits[3] < 0 ? -magnitude : magnitude;
+    }
+
+    private static decimal RoundedRatio(BigInteger numerator, int denominator)
+    {
+        var magnitude = BigInteger.Abs(numerator);
+        BigInteger divisor = denominator;
+        // Round from the original ratio at each scale so there is no intermediate rounding.
+        for (var scale = MaximumDecimalScale; scale >= 0; scale--)
+        {
+            var coefficient = BigInteger.DivRem(magnitude, divisor, out var remainder);
+            var comparison = (2 * remainder).CompareTo(divisor);
+            if (comparison > 0 || comparison == 0 && !coefficient.IsEven)
+                coefficient++;
+
+            if (coefficient <= MaximumCoefficient)
+            {
+                return new decimal(
+                    unchecked((int)(uint)(coefficient & uint.MaxValue)),
+                    unchecked((int)(uint)((coefficient >> 32) & uint.MaxValue)),
+                    unchecked((int)(uint)(coefficient >> 64)),
+                    numerator.Sign < 0,
+                    (byte)scale);
+            }
+
+            divisor *= 10;
+        }
+
+        throw new OverflowException("The numeric summary is outside the decimal range.");
+    }
 
     private static string Format(decimal value) => value.ToString("G29", CultureInfo.InvariantCulture);
 

@@ -81,6 +81,18 @@ public class FeedbackNumericStatisticsTests
         var statistics = Assert.IsType<FeedbackNumericStatistics>(
             Summarize("-79228162514264337593543950334", "79228162514264337593543950335").Statistics);
         Assert.Equal("0.5", statistics.Median);
+        var negative = Assert.IsType<FeedbackNumericStatistics>(
+            Summarize("-79228162514264337593543950335", "79228162514264337593543950334").Statistics);
+        Assert.Equal("-0.5", negative.Median);
+    }
+
+    [Fact]
+    public void MeanPreservesSmallResidualsAfterExtremeValuesCancel()
+    {
+        var statistics = Assert.IsType<FeedbackNumericStatistics>(Summarize(
+            "-79228162514264337593543950335", "-79228162514264337593543950335", "1",
+            "79228162514264337593543950335", "79228162514264337593543950335").Statistics);
+        Assert.Equal("0.2", statistics.Mean);
     }
 
     private static FeedbackQuestionSummary Summarize(params string[] values) =>
