@@ -211,8 +211,8 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
         Assert.Single(form.GetProperty("fields").EnumerateArray(),
             field => field.GetProperty("fieldKey").GetString() == fieldKey);
 
-    private static string?[] Labels(JsonElement item, string property) =>
-        item.GetProperty(property).EnumerateArray().Select(label => label.GetString()).ToArray();
+    private static IEnumerable<string?> Labels(JsonElement item, string property) =>
+        item.GetProperty(property).EnumerateArray().Select(label => label.GetString());
 
     private static async Task<JsonElement> GetDataAsync(HttpClient client, string route)
     {
