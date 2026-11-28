@@ -340,18 +340,23 @@ describe('AqQrShare', () => {
     read.mockReturnValue(of(share('a')));
     const root = await mount();
     const dialog = root.querySelector('dialog')!;
+    const surface = dialog.querySelector<HTMLElement>('.qr-projection-surface')!;
     const showModal = vi.fn(() => { dialog.open = true; });
     const close = vi.fn(() => { dialog.open = false; });
     const requestFullscreen = vi.fn().mockRejectedValue(new Error('denied'));
+    const dialogFullscreen = vi.fn();
     Object.defineProperties(dialog, {
       showModal: { configurable: true, value: showModal },
       close: { configurable: true, value: close },
-      requestFullscreen: { configurable: true, value: requestFullscreen },
+      requestFullscreen: { configurable: true, value: dialogFullscreen },
     });
+    Object.defineProperty(surface, 'requestFullscreen', { configurable: true, value: requestFullscreen });
     button(root, '全画面QR表示').click();
     await settle();
     expect(showModal).toHaveBeenCalledOnce();
     expect(requestFullscreen).toHaveBeenCalledOnce();
+    expect(dialogFullscreen).not.toHaveBeenCalled();
+    expect(surface.contains(button(root, '全画面表示を終了'))).toBe(true);
     expect(dialog.open).toBe(true);
     button(root, '全画面QR表示').click();
     expect(showModal).toHaveBeenCalledOnce();
@@ -367,6 +372,7 @@ describe('AqQrShare', () => {
     read.mockReturnValue(of(share('a')));
     const root = await mount();
     const dialog = root.querySelector('dialog')!;
+    const surface = dialog.querySelector<HTMLElement>('.qr-projection-surface')!;
     const showModal = vi.fn().mockImplementationOnce(() => { throw new Error('unavailable'); })
       .mockImplementationOnce(() => { dialog.open = true; });
     const close = vi.fn(() => { dialog.open = false; });
@@ -374,8 +380,8 @@ describe('AqQrShare', () => {
     Object.defineProperties(dialog, {
       showModal: { configurable: true, value: showModal },
       close: { configurable: true, value: close },
-      requestFullscreen: { configurable: true, value: requestFullscreen },
     });
+    Object.defineProperty(surface, 'requestFullscreen', { configurable: true, value: requestFullscreen });
     button(root, '全画面QR表示').click();
     await settle();
     expect(root.textContent).toContain('投影表示を開始できませんでした');
@@ -388,6 +394,55 @@ describe('AqQrShare', () => {
     await settle();
     expect(close).toHaveBeenCalledOnce();
     expect(dialog.open).toBe(false);
+  });
+
+  it('exits only the projection surface, including native fullscreen that resolves after closing', async () => {
+    read.mockReturnValue(of(share('a')));
+    const root = await mount();
+    const dialog = root.querySelector('dialog')!;
+    const surface = dialog.querySelector<HTMLElement>('.qr-projection-surface')!;
+    let resolveFullscreen!: () => void;
+    const enter = new Promise<void>(resolve => { resolveFullscreen = resolve; });
+    const originalFullscreen = Object.getOwnPropertyDescriptor(document, 'fullscreenElement');
+    const originalExit = Object.getOwnPropertyDescriptor(document, 'exitFullscreen');
+    let fullscreen: Element | null = document.body;
+    const exitFullscreen = vi.fn(async () => { fullscreen = null; });
+    Object.defineProperties(document, {
+      fullscreenElement: { configurable: true, get: () => fullscreen },
+      exitFullscreen: { configurable: true, value: exitFullscreen },
+    });
+    Object.defineProperties(dialog, {
+      showModal: { configurable: true, value: () => { dialog.open = true; } },
+      close: { configurable: true, value: () => { dialog.open = false; } },
+    });
+    Object.defineProperty(surface, 'requestFullscreen', {
+      configurable: true,
+      value: vi.fn().mockReturnValueOnce(enter).mockResolvedValue(undefined),
+    });
+
+    try {
+      button(root, '全画面QR表示').click();
+      button(root, '全画面表示を終了').click();
+      expect(exitFullscreen).not.toHaveBeenCalled();
+      expect(fullscreen).toBe(document.body);
+
+      fullscreen = surface;
+      resolveFullscreen();
+      await settle();
+      expect(exitFullscreen).toHaveBeenCalledOnce();
+      expect(dialog.open).toBe(false);
+
+      button(root, '全画面QR表示').click();
+      fullscreen = surface;
+      button(root, '全画面表示を終了').click();
+      expect(exitFullscreen).toHaveBeenCalledTimes(2);
+      expect(dialog.open).toBe(false);
+    } finally {
+      if (originalFullscreen) Object.defineProperty(document, 'fullscreenElement', originalFullscreen);
+      else Reflect.deleteProperty(document, 'fullscreenElement');
+      if (originalExit) Object.defineProperty(document, 'exitFullscreen', originalExit);
+      else Reflect.deleteProperty(document, 'exitFullscreen');
+    }
   });
 
   it('rejects malformed share responses, unsafe origins and invalid image encodings', async () => {
