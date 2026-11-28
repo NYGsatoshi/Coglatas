@@ -55,8 +55,9 @@ public sealed class AqResponseOpenApiTests
         AssertOptionalFields(schemas, "FeedbackInvitationSummary", "status", "expiresAt");
         AssertOptionalFields(schemas, "FeedbackInvitationDto", "status", "expiresAt");
         AssertOptionalFields(schemas, "FeedbackReportDetail", "reason", "visibility", "dispositionReason", "disposedAtUtc");
-        AssertOptionalFields(schemas, "FeedbackAnswer", "visibility", "value", "visibilityVersionNo", "label");
-        AssertOptionalFields(schemas, "FeedbackQuestionSummary", "denominator", "distribution", "mean");
+        AssertOptionalFields(schemas, "FeedbackAnswer", "visibility", "value", "visibilityVersionNo", "label", "choiceLabels");
+        AssertOptionalFields(schemas, "FeedbackQuestionSummary", "denominator", "distribution", "mean", "labels");
+        AssertOptionalFields(schemas, "FeedbackOptionCount", "optionKey", "labels");
 
         Assert.Equal(["items", "unreadCount"], schemas.GetProperty("FeedbackInboxPage")
             .GetProperty("required").EnumerateArray().Select(name => name.GetString()).Order(StringComparer.Ordinal));

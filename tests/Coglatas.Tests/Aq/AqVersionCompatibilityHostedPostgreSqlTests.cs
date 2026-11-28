@@ -30,7 +30,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             await host.LoginAsync();
 
             var initialForm = await GetDataAsync(guest, publicRoute);
-            Assert.Equal("Raiting", Assert.Single(initialForm.GetProperty("fields").EnumerateArray()).GetProperty("label").GetString());
+            Assert.Equal("Raiting", Field(initialForm, "rating").GetProperty("label").GetString());
             var first = await SubmitAsync(guest, publicRoute, initialForm, "correction-intent-one", 2, HttpStatusCode.Created);
 
             using (var denied = await SendAsync(host.Client, HttpMethod.Post, commonRoute, Correction(survey.Definition.VersionNo)))
@@ -51,11 +51,11 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             var publication = (await ReadAsync(published, HttpStatusCode.Created)).GetProperty("data");
             var newCommonId = publication.GetProperty("id").GetGuid();
             var priorVersion = await GetDataAsync(host.Client, $"{commonRoute}/{survey.Common.Id:D}");
-            Assert.Equal("Raiting", Assert.Single(priorVersion.GetProperty("fields").EnumerateArray()).GetProperty("label").GetString());
+            Assert.Equal("Raiting", Field(priorVersion, "rating").GetProperty("label").GetString());
             var nextVersion = await GetDataAsync(host.Client, $"{commonRoute}/{newCommonId:D}");
             Assert.Equal("Correct a typo", nextVersion.GetProperty("changeReason").GetString());
-            Assert.Equal("rating", Assert.Single(nextVersion.GetProperty("compatibility").EnumerateArray())
-                .GetProperty("previousFieldKey").GetString());
+            Assert.Equal(["rating", "color"], nextVersion.GetProperty("compatibility").EnumerateArray()
+                .Select(field => field.GetProperty("previousFieldKey").GetString()));
 
             using var selected = await SendAsync(host.Client, HttpMethod.Patch, targetRoute,
                 new { expectedVersionNo = survey.Target.VersionNo, commonVersionId = newCommonId });
@@ -64,7 +64,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             Assert.Equal(survey.Target.VersionNo + 1, selectedTarget.GetProperty("versionNo").GetInt64());
 
             var currentForm = await GetDataAsync(guest, publicRoute);
-            Assert.Equal("Rating", Assert.Single(currentForm.GetProperty("fields").EnumerateArray()).GetProperty("label").GetString());
+            Assert.Equal("Rating", Field(currentForm, "rating").GetProperty("label").GetString());
             Assert.NotEqual(initialForm.GetProperty("schemaDigest").GetString(), currentForm.GetProperty("schemaDigest").GetString());
             Assert.Equal(initialForm.GetProperty("localMarkerKey").GetString(), currentForm.GetProperty("localMarkerKey").GetString());
             var replay = await SubmitAsync(guest, publicRoute, initialForm, "correction-intent-one", 2, HttpStatusCode.Created);
@@ -74,18 +74,32 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
 
             var feedback = await GetDataAsync(host.Client, feedbackRoute);
             var answers = feedback.GetProperty("items").EnumerateArray()
-                .Select(row => Assert.Single(row.GetProperty("answers").EnumerateArray()))
-                .ToDictionary(answer => answer.GetProperty("value").GetInt32(), answer => answer.GetProperty("label").GetString());
-            Assert.Equal("Raiting", answers[2]);
-            Assert.Equal("Rating", answers[4]);
+                .Select(row => row.GetProperty("answers").EnumerateArray()
+                    .ToDictionary(answer => answer.GetProperty("fieldKey").GetString()!))
+                .ToDictionary(row => row["rating"].GetProperty("value").GetInt32());
+            Assert.Equal("Raiting", answers[2]["rating"].GetProperty("label").GetString());
+            Assert.Equal("Rating", answers[4]["rating"].GetProperty("label").GetString());
+            Assert.Equal("Favourite color", answers[2]["color"].GetProperty("label").GetString());
+            Assert.Equal("Favorite color", answers[4]["color"].GetProperty("label").GetString());
+            Assert.Equal("blue-key", answers[2]["color"].GetProperty("value").GetString());
+            Assert.Equal(["Dark blue"], Labels(answers[2]["color"], "choiceLabels"));
+            Assert.Equal(["Navy"], Labels(answers[4]["color"], "choiceLabels"));
+            Assert.False(answers[4]["rating"].TryGetProperty("choiceLabels", out _));
             var summary = await GetDataAsync(host.Client, feedbackRoute + "-summary");
-            var rating = Assert.Single(summary.GetProperty("questions").EnumerateArray());
-            Assert.Equal(2, rating.GetProperty("denominator").GetInt64());
-            Assert.Equal(3m, rating.GetProperty("mean").GetDecimal());
+            var questions = summary.GetProperty("questions").EnumerateArray()
+                .ToDictionary(question => question.GetProperty("fieldKey").GetString()!);
+            Assert.Equal(2, questions["rating"].GetProperty("denominator").GetInt64());
+            Assert.Equal(3m, questions["rating"].GetProperty("mean").GetDecimal());
+            Assert.Equal(["Raiting", "Rating"], Labels(questions["rating"], "labels"));
+            Assert.Equal(["Favorite color", "Favourite color"], Labels(questions["color"], "labels"));
+            var blue = Assert.Single(questions["color"].GetProperty("distribution").EnumerateArray());
+            Assert.Equal("blue-key", blue.GetProperty("optionKey").GetString());
+            Assert.Equal(2, blue.GetProperty("responses").GetInt64());
+            Assert.Equal(["Dark blue", "Navy"], Labels(blue, "labels"));
 
             await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
-            var priorField = await db.Set<FormFieldDefinition>().SingleAsync(x => x.FormVersionId == survey.Common.Id);
-            var nextField = await db.Set<FormFieldDefinition>().SingleAsync(x => x.FormVersionId == newCommonId);
+            var priorField = await db.Set<FormFieldDefinition>().SingleAsync(x => x.FormVersionId == survey.Common.Id && x.FieldKey == "rating");
+            var nextField = await db.Set<FormFieldDefinition>().SingleAsync(x => x.FormVersionId == newCommonId && x.FieldKey == "rating");
             Assert.Equal(priorField.Id, nextField.CompatiblePreviousFieldId);
             Assert.Equal(priorField.Id, nextField.CompatibilityRootFieldId);
             Assert.Equal(2, await db.Set<PublishedSurveySchema>().CountAsync(x => x.SurveyTargetId == survey.Target.Id));
@@ -96,9 +110,21 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
     {
         expectedVersionNo,
         action = "publish",
-        fields = new[] { new { fieldKey = "rating", label = "Rating", type = "number", required = true, constraints } },
+        fields = new object[]
+        {
+            new { fieldKey = "rating", label = "Rating", type = "number", required = true, constraints },
+            new
+            {
+                fieldKey = "color", label = "Favorite color", type = "singleChoice", required = true,
+                options = new[] { new { optionKey = "blue-key", label = "Navy" } }
+            }
+        },
         changeReason = "Correct a typo",
-        compatibility = new[] { new { previousFieldKey = "rating", fieldKey = "rating" } }
+        compatibility = new[]
+        {
+            new { previousFieldKey = "rating", fieldKey = "rating" },
+            new { previousFieldKey = "color", fieldKey = "color" }
+        }
     };
 
     private static async Task SeedAssignmentsAsync(AdmissionHost host, Project project, Presentation presentation,
@@ -117,7 +143,11 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             FormPurpose.Survey, "Synthetic versioned survey");
         var now = DateTimeOffset.UtcNow.AddMinutes(-5);
         var common = FormVersion.Publish(definition, 1,
-            [new SurveyField("rating", "Raiting", SurveyFieldType.Number, true, [])], now);
+            [
+                new SurveyField("rating", "Raiting", SurveyFieldType.Number, true, []),
+                new SurveyField("color", "Favourite color", SurveyFieldType.SingleChoice, true,
+                    [new SurveyOption("blue-key", "Dark blue")])
+            ], now);
         definition.AdvancePublicationVersion(definition.VersionNo);
         var presentation = Presentation.Create(activity, "Synthetic presentation", null, activity.StartsAt, activity.EndsAt);
         var campaign = SurveyCampaign.Create(activity, project, definition);
@@ -168,10 +198,21 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
         {
             versionRef = form.GetProperty("versionRef").GetString(),
             schemaDigest = form.GetProperty("schemaDigest").GetString(),
-            answers = new[] { new { fieldKey = "rating", value = answer } }
+            answers = new object[]
+            {
+                new { fieldKey = "rating", value = answer },
+                new { fieldKey = "color", value = "blue-key" }
+            }
         }, key);
         return await ReadAsync(response, expected);
     }
+
+    private static JsonElement Field(JsonElement form, string fieldKey) =>
+        Assert.Single(form.GetProperty("fields").EnumerateArray(),
+            field => field.GetProperty("fieldKey").GetString() == fieldKey);
+
+    private static string?[] Labels(JsonElement item, string property) =>
+        item.GetProperty(property).EnumerateArray().Select(label => label.GetString()).ToArray();
 
     private static async Task<JsonElement> GetDataAsync(HttpClient client, string route)
     {

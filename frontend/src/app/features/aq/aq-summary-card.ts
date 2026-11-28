@@ -3,22 +3,22 @@ import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 
 export interface QuestionSummary {
   fieldKey: string;
-  label?: string;
+  labels?: string[];
   denominator: number;
   mean?: number;
-  distribution?: { optionKey: string; responses: number }[];
+  distribution?: { optionKey: string; responses: number; labels?: string[] }[];
 }
 
 @Component({
   selector: 'app-aq-question-summary-card',
   template: `
-    <h3>{{ question().label ?? question().fieldKey }}</h3>
+    <h3>{{ question().labels?.join(' / ') || copy.unavailableQuestionLabel }}</h3>
     <p>{{ copy.validAnswers }} {{ question().denominator }}
       @if (question().mean !== undefined) { · {{ copy.mean }} {{ question().mean }} }
     </p>
     @for (option of question().distribution ?? []; track option.optionKey) {
       <div class="aq-distribution">
-        <p><span>{{ option.optionKey }}</span><strong>{{ option.responses }}{{ copy.countSuffix }}</strong></p>
+        <p><span>{{ option.labels?.join(' / ') || copy.unavailableChoiceLabel }}</span><strong>{{ option.responses }}{{ copy.countSuffix }}</strong></p>
         @if (canShowBar(option.responses, question().denominator)) {
           <meter aria-hidden="true" min="0" [attr.max]="question().denominator"
             [attr.value]="option.responses"></meter>

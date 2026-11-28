@@ -148,6 +148,7 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
             CompatibilityRootFieldId = field.CompatibilityRootFieldId ?? field.Id,
             FieldKey = field.FieldKey,
             Label = field.Label,
+            OptionsJson = field.OptionsJson,
             FieldType = field.FieldType,
             ValueJson = hidden ? "true" : answer.ValueJson,
             SortOrder = field.SortOrder,
@@ -156,7 +157,7 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
         };
 
     private static FeedbackValueSnapshot ToValue(AnswerProjection answer) =>
-        new(answer.Id, answer.FieldKey, answer.FieldType.ToString(), answer.CompatibilityRootFieldId.ToString("D"), answer.ValueJson, answer.IsHidden, answer.VisibilityVersionNo, Label: answer.Label);
+        new(answer.Id, answer.FieldKey, answer.FieldType.ToString(), answer.CompatibilityRootFieldId.ToString("D"), answer.ValueJson, answer.IsHidden, answer.VisibilityVersionNo, Label: answer.Label, OptionsJson: answer.OptionsJson);
 
     private sealed class AnswerProjection
     {
@@ -165,6 +166,7 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
         public Guid CompatibilityRootFieldId { get; init; }
         public required string FieldKey { get; init; }
         public required string Label { get; init; }
+        public required string OptionsJson { get; init; }
         public SurveyFieldType FieldType { get; init; }
         public required string ValueJson { get; init; }
         public int SortOrder { get; init; }
