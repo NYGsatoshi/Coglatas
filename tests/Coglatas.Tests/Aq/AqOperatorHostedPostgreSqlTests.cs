@@ -91,12 +91,14 @@ public sealed class AqOperatorHostedPostgreSqlTests
             {
                 Assert.Equal(HttpStatusCode.Conflict, deniedRetention.StatusCode);
             }
-            await WriteAsync(host.Client, HttpMethod.Patch, campaignRoute, new
+            var publishedCampaign = await WriteAsync(host.Client, HttpMethod.Patch, campaignRoute, new
             {
                 expectedVersionNo = campaign.GetProperty("versionNo").GetInt64(),
                 enabled = true,
-                published = true
+                published = true,
+                responseCapacity = new { limit = 2L }
             });
+            Assert.Equal(2L, publishedCampaign.GetProperty("responseCapacity").GetProperty("limit").GetInt64());
             var target = await WriteAsync(host.Client, HttpMethod.Post, campaignRoute + "/targets", new
             {
                 presentationId,
@@ -144,9 +146,24 @@ public sealed class AqOperatorHostedPostgreSqlTests
 
             var previousForm = await GetAsync(guest, "/api/v1/public/surveys/" + code);
             var targetRoute = $"{core}/survey-targets/{targetId:D}";
+            var limited = await WriteAsync(host.Client, HttpMethod.Patch, targetRoute, new
+            {
+                expectedVersionNo = target.GetProperty("versionNo").GetInt64(),
+                responseCapacity = new { limit = 0L }
+            });
+            Assert.Equal(0L, limited.GetProperty("responseCapacity").GetProperty("limit").GetInt64());
+            var fullForm = await GetAsync(guest, "/api/v1/public/surveys/" + code);
+            Assert.Equal("closed", fullForm.GetProperty("receptionState").GetString());
+            Assert.Equal("responseCapacityExhausted", fullForm.GetProperty("receptionReason").GetString());
+            var unlimited = await WriteAsync(host.Client, HttpMethod.Patch, targetRoute, new
+            {
+                expectedVersionNo = limited.GetProperty("versionNo").GetInt64(),
+                responseCapacity = new { limit = (long?)null }
+            });
+            Assert.Equal(JsonValueKind.Null, unlimited.GetProperty("responseCapacity").GetProperty("limit").ValueKind);
             var rotation = await WriteAsync(host.Client, HttpMethod.Post, targetRoute + "/public-code/rotate", new
             {
-                expectedVersionNo = target.GetProperty("versionNo").GetInt64()
+                expectedVersionNo = unlimited.GetProperty("versionNo").GetInt64()
             });
             var newCode = rotation.GetProperty("entryRef").GetString();
             Assert.NotEqual(code, newCode);

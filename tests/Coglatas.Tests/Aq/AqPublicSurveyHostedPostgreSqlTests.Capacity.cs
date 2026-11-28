@@ -62,6 +62,22 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             Assert.Equal(2, firstTarget.AcceptedResponseCount + secondTarget.AcceptedResponseCount);
             Assert.Equal(2, await db.Set<FormSubmission>().CountAsync(row => row.SurveyTargetId == first.TargetId || row.SurveyTargetId == second.TargetId));
             Assert.Equal(2, await db.Set<SubmissionIdempotency>().CountAsync(row => row.SurveyTargetId == first.TargetId || row.SurveyTargetId == second.TargetId));
+
+            campaign.SetPublication(campaign.VersionNo, true, true, new(3));
+            await db.SaveChangesAsync();
+            using var reopened = await GetDataAsync(guestA, SurveyRoute + second.TargetCode);
+            Assert.Equal("open", reopened.RootElement.GetProperty("data").GetProperty("receptionState").GetString());
+            campaign.SetPublication(campaign.VersionNo, true, true, new(1));
+            await db.SaveChangesAsync();
+            using var lowered = await SubmitAsync(guestA, second.TargetCode, "synthetic-after-lower", Payload(second));
+            await AssertCapacityExhaustedAsync(lowered);
+            Assert.Equal(2, campaign.AcceptedResponseCount);
+
+            var replacement = await StopAndRotateAsync(database, host, first);
+            using var revoked = await SubmitAsync(guestA, first.TargetCode, firstKey.Key, Payload(first));
+            await AssertErrorAsync(revoked, HttpStatusCode.NotFound, "NotFound");
+            using var replayAfterRotation = await SubmitAsync(guestA, replacement, firstKey.Key, Payload(first));
+            Assert.Equal(firstKey.Receipt, await ReadMinimalReceiptAsync(replayAfterRotation));
         });
 
     [PostgreSqlFact]
