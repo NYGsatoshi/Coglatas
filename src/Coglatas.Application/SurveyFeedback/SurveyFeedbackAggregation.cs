@@ -57,7 +57,7 @@ public static class SurveyFeedbackAggregation
 
             var average = count > 0 && first.FieldType is ("Number" or "Scale") ? mean : (decimal?)null;
             // Preserve compatibility and counts while deriving display metadata from visible responses.
-            var visible = group.Where(value => !value.IsHidden);
+            var visible = group.Where(value => !value.IsHidden).ToArray();
             var optionCounts = distribution is null ? null : SummarizeOptions(visible, distribution);
             questions.Add(new FeedbackQuestionSummary(group.Key, count, optionCounts, average,
                 FeedbackHistoricalLabels.DistinctLabels(visible.Select(value => value.Label))));
