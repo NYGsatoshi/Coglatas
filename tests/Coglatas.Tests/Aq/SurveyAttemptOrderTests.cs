@@ -36,7 +36,7 @@ public class SurveyAttemptOrderTests
     {
         var kind = SurveyShuffleGroupKind.Questions;
         Assert.Throws<ArgumentException>(() => SurveyAttemptOrder.Order(1, "seed", kind, "group", [new("a"), new("a")]));
-        Assert.Throws<ArgumentException>(() => SurveyAttemptOrder.Order(1, "invalid\0seed", kind, "group", []));
+        Assert.Throws<ArgumentException>(() => SurveyAttemptOrder.Order(1, "", kind, "group", []));
         Assert.Throws<EncoderFallbackException>(() => SurveyAttemptOrder.Order(1, "seed", kind, "group", [new("\uD800")]));
     }
 

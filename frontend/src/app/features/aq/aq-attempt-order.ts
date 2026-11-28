@@ -35,11 +35,11 @@ export async function orderSurveyShuffleGroup<T extends SurveyShuffleSlot>(
     keys.add(slot.key);
   }
 
-  const prefix = [String(algorithmVersion), seed, kind, groupKey].join('\0') + '\0';
+  const prefix = [String(algorithmVersion), seed, kind, groupKey];
   const movable = await Promise.all(canonicalSlots.filter(slot => !slot.isFixed).map(async slot => {
     const subtle = globalThis.crypto?.subtle;
     if (!subtle) throw new Error('Survey shuffling requires Web Crypto in a secure context.');
-    const hash = await subtle.digest('SHA-256', encoder.encode(prefix + slot.key));
+    const hash = await subtle.digest('SHA-256', encodeFramed([...prefix, slot.key]));
     const digest = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
     return { slot, digest };
   }));
@@ -49,9 +49,24 @@ export async function orderSurveyShuffleGroup<T extends SurveyShuffleSlot>(
   return canonicalSlots.map(slot => slot.isFixed ? slot : movable[next++].slot);
 }
 
+function encodeFramed(parts: readonly string[]): Uint8Array<ArrayBuffer> {
+  const encoded = parts.map(part => encoder.encode(part));
+  const input = new ArrayBuffer(encoded.reduce((size, part) => size + 8 + part.byteLength, 0));
+  const bytes = new Uint8Array(input);
+  const lengths = new DataView(input);
+  let offset = 0;
+  for (const part of encoded) {
+    lengths.setBigUint64(offset, BigInt(part.byteLength), false);
+    offset += 8;
+    bytes.set(part, offset);
+    offset += part.byteLength;
+  }
+  return bytes;
+}
+
 function validatePart(part: string): void {
-  if (!part || part.includes('\0') || decoder.decode(encoder.encode(part)) !== part) {
-    throw new Error('Shuffle inputs require nonempty Unicode text without NUL separators.');
+  if (!part || decoder.decode(encoder.encode(part)) !== part) {
+    throw new Error('Shuffle inputs require nonempty Unicode text.');
   }
 }
 

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -37,7 +38,7 @@ public static class SurveyAttemptOrder
             SurveyShuffleGroupKind.Choices => "choices",
             _ => throw new ArgumentOutOfRangeException(nameof(groupKind))
         };
-        var prefix = string.Join('\0', algorithmVersion.ToString(CultureInfo.InvariantCulture), seed, kind, groupKey) + '\0';
+        var version = algorithmVersion.ToString(CultureInfo.InvariantCulture);
         var keys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var slot in canonicalSlots)
         {
@@ -47,7 +48,7 @@ public static class SurveyAttemptOrder
         }
 
         var movable = canonicalSlots.Where(slot => !slot.IsFixed)
-            .OrderBy(slot => Convert.ToHexStringLower(SHA256.HashData(Utf8.GetBytes(prefix + slot.Key))), StringComparer.Ordinal)
+            .OrderBy(slot => SortKey(version, seed, kind, groupKey, slot.Key), StringComparer.Ordinal)
             .ThenBy(slot => slot.Key, StringComparer.Ordinal)
             .ToArray();
 
@@ -55,11 +56,24 @@ public static class SurveyAttemptOrder
         return Array.AsReadOnly(canonicalSlots.Select(slot => slot.IsFixed ? slot : movable[next++]).ToArray());
     }
 
+    private static string SortKey(params string[] parts)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        Span<byte> length = stackalloc byte[sizeof(ulong)];
+        foreach (var part in parts)
+        {
+            var bytes = Utf8.GetBytes(part);
+            BinaryPrimitives.WriteUInt64BigEndian(length, (ulong)bytes.LongLength);
+            hash.AppendData(length);
+            hash.AppendData(bytes);
+        }
+
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
     private static void ValidatePart(string part)
     {
         ArgumentException.ThrowIfNullOrEmpty(part);
-        if (part.Contains('\0'))
-            throw new ArgumentException("Shuffle inputs must not contain a NUL separator.");
         _ = Utf8.GetByteCount(part);
     }
 }

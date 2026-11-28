@@ -21,8 +21,8 @@ describe('Published survey attempt order', () => {
   it('rejects duplicate keys and fields that cannot be encoded unambiguously', async () => {
     await expect(orderSurveyShuffleGroup(1, 'seed', 'questions', 'group', [{ key: 'a' }, { key: 'a' }]))
       .rejects.toThrow('distinct keys');
-    await expect(orderSurveyShuffleGroup(1, 'invalid\0seed', 'questions', 'group', []))
-      .rejects.toThrow('NUL separators');
+    await expect(orderSurveyShuffleGroup(1, '', 'questions', 'group', []))
+      .rejects.toThrow('nonempty');
     await expect(orderSurveyShuffleGroup(1, 'seed', 'questions', 'group', [{ key: '\uD800' }]))
       .rejects.toThrow('Unicode');
   });
