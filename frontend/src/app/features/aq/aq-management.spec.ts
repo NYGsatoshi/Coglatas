@@ -34,7 +34,7 @@ describe('AqManagement workspace navigation', () => {
   const read = vi.fn((path: string, _params?: Record<string, string>) => readDefault(path));
 
   beforeEach(() => {
-    command.mockClear();
+    command.mockReset();
     read.mockReset();
     TestBed.configureTestingModule({
       providers: [
@@ -162,6 +162,53 @@ describe('AqManagement workspace navigation', () => {
     harness.detectChanges();
     expect(harness.routeNativeElement!.textContent).not.toContain('event talk');
     expect(more(harness, 'presentations')).toBeNull();
+  });
+
+  it('keeps a later campaign and target after link rotation and clears the link when the target changes', async () => {
+    const campaign = { id: 'campaign-later', eventId: 'event', formDefinitionId: 'form', versionNo: 2 };
+    const target = { id: 'target-later', campaignId: campaign.id, presentationId: 'talk-later', versionNo: 3 };
+    const firstTarget = { ...target, id: 'target-first', presentationId: 'talk-first' };
+    read.mockImplementation((path, params) => {
+      switch (path) {
+        case 'events/event/survey-campaigns':
+          return params?.['cursor'] ? of({ items: [campaign] }) : of({
+            items: [{ ...campaign, id: 'campaign-first' }], nextCursor: 'campaign-next',
+          });
+        case 'survey-campaigns/campaign-later':
+          return of(campaign);
+        case 'survey-campaigns/campaign-later/targets':
+          return params?.['cursor'] ? of({ items: [target] }) : of({ items: [firstTarget], nextCursor: 'target-next' });
+        case 'survey-targets/target-later':
+          return of({ ...target, versionNo: 4 });
+        default:
+          return readDefault(path);
+      }
+    });
+    command.mockReturnValue(of({ entryRef: 'rotated-reference' }));
+
+    const harness = await RouterTestingHarness.create('/manage/event');
+    more(harness, 'campaigns')!.click();
+    harness.detectChanges();
+    select(harness, 'aq-campaign', campaign.id);
+    more(harness, 'targets')!.click();
+    harness.detectChanges();
+    select(harness, 'aq-target', target.id);
+    const root = harness.routeNativeElement!;
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-rotate-target"]')!.click();
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+
+    expect(command).toHaveBeenCalledWith('POST', 'survey-targets/target-later/public-code/rotate', { expectedVersionNo: 3 });
+    expect(read).toHaveBeenCalledWith('survey-campaigns/campaign-later');
+    expect(read).toHaveBeenCalledWith('survey-targets/target-later');
+    expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-target"]')?.value).toBe(target.id);
+    expect(root.querySelector('a[href="/aq/surveys/rotated-reference"]')).not.toBeNull();
+
+    more(harness, 'targets')!.click();
+    harness.detectChanges();
+    expect(root.querySelectorAll('[data-testid="aq-target"] option[value="target-later"]')).toHaveLength(1);
+    select(harness, 'aq-target', firstTarget.id);
+    expect(root.querySelector('a[href="/aq/surveys/rotated-reference"]')).toBeNull();
   });
 
   it('retries an unavailable approval page and clears loaded rows if access is denied', async () => {
