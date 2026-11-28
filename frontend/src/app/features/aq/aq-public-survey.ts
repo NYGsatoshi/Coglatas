@@ -7,7 +7,7 @@ import { AnswerValue, AqApi, PublicSurvey, Submission, SurveyField } from './aq-
 import { AQ_PUBLIC_COPY } from './aq-public-copy';
 import { createCryptographicUuid } from '../../core/security/client-id';
 
-type SubmissionState = 'ready' | 'sending' | 'pending' | 'expired' | 'accepted' | 'rejected';
+type SubmissionState = 'ready' | 'sending' | 'pending' | 'expired' | 'accepted' | 'rejected' | 'capacityExhausted';
 interface Attempt { key: string; body: Submission; startedAt: number; outcomeUnknown: boolean }
 const REPLAY_DURATION_MS = 24 * 60 * 60 * 1000;
 
@@ -164,7 +164,12 @@ export class AqPublicSurvey {
           return;
         }
         this.attempt = undefined;
-        this.showOutcome('rejected');
+        if (error.error?.error?.code === 'InvalidStateTransition' &&
+            error.error?.error?.target === 'responseCapacityExhausted') {
+          this.showOutcome('capacityExhausted');
+        } else {
+          this.showOutcome('rejected');
+        }
       },
     });
   }

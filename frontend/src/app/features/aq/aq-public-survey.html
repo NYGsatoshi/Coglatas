@@ -20,11 +20,12 @@
         <button type="button" (click)="retry()">{{ copy.retrySubmit }}</button>
       }
       @case ('expired') { <p #outcome tabindex="-1" role="alert">{{ copy.expired }}</p> }
+      @case ('capacityExhausted') { <p #outcome tabindex="-1" role="alert">{{ copy.capacityExhausted }}</p> }
     }
     @if (state() === 'ready' || state() === 'sending' || state() === 'rejected') {
       @if (state() === 'rejected') { <p #outcome tabindex="-1" role="alert">{{ copy.rejected }}</p> }
       @if (form.receptionState === 'closed') {
-        <p role="status">{{ copy.closed }}</p>
+        <p role="status">{{ form.receptionReason === 'responseCapacityExhausted' ? copy.capacityExhausted : copy.closed }}</p>
       } @else if (marked()) {
         <p role="status">{{ copy.alreadyAccepted }}</p>
       } @else {

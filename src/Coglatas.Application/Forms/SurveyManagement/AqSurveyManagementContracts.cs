@@ -73,16 +73,22 @@ public sealed record AqVersionDetail(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<AqFieldCompatibility>? Compatibility = null);
 
 public sealed record AqCreateCampaignRequest(Guid FormDefinitionId, Guid? PolicyRef);
-public sealed record AqUpdateCampaignRequest(long ExpectedVersionNo, bool? Enabled, bool? Published, AqRetentionPolicyRequest? Retention);
+public sealed record AqUpdateCampaignRequest(long ExpectedVersionNo, bool? Enabled, bool? Published,
+    AqRetentionPolicyRequest? Retention, AqResponseCapacityChange? ResponseCapacity = null);
 public sealed record AqRetentionPolicyRequest(Guid PolicyRef, string Reason);
+public sealed record AqResponseCapacityChange([property: JsonRequired] long? Limit);
+public sealed record AqResponseCapacitySettings(long? Limit, bool HistoryReconciled);
 public sealed record AqCampaignSummary(
-    Guid Id, Guid EventId, Guid FormDefinitionId, long VersionNo, bool Enabled, bool Published, Guid? RetentionPolicyRef);
+    Guid Id, Guid EventId, Guid FormDefinitionId, long VersionNo, bool Enabled, bool Published, Guid? RetentionPolicyRef,
+    AqResponseCapacitySettings? ResponseCapacity = null);
 public sealed record AqTargetSettings(bool Enabled, bool ResultsStopped, DateTimeOffset? StartAt, DateTimeOffset? EndAt);
 public sealed record AqCreateTargetRequest(Guid PresentationId, Guid CommonVersionId, AqTargetSettings? Settings);
 public sealed record AqUpdateTargetRequest(
     long ExpectedVersionNo, bool? Enabled, bool? ResultsStopped,
-    System.Text.Json.JsonElement StartAt, System.Text.Json.JsonElement EndAt, Guid? CommonVersionId = null);
+    System.Text.Json.JsonElement StartAt, System.Text.Json.JsonElement EndAt, Guid? CommonVersionId = null,
+    AqResponseCapacityChange? ResponseCapacity = null);
 public sealed record AqTargetSummary(
     Guid Id, Guid CampaignId, Guid PresentationId, Guid CommonVersionId, long VersionNo,
     AqTargetSettings Settings, DateTimeOffset? EffectiveStartsAt, DateTimeOffset? EffectiveEndsAt,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SurveyEntryRef = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SurveyEntryRef = null,
+    AqResponseCapacitySettings? ResponseCapacity = null);

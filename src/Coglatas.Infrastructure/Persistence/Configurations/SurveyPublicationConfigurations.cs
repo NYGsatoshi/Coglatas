@@ -8,7 +8,11 @@ public sealed class SurveyCampaignConfiguration : IEntityTypeConfiguration<Surve
 {
     public void Configure(EntityTypeBuilder<SurveyCampaign> builder)
     {
-        builder.ToTable("survey_campaigns");
+        builder.ToTable("survey_campaigns", table =>
+            table.HasCheckConstraint("CK_survey_campaigns_response_capacity", """
+                "AcceptedResponseCount" >= 0 AND
+                ("ResponseLimit" IS NULL OR ("ResponseLimit" >= 0 AND "ResponseCapacityHistoryReconciled"))
+                """));
         builder.ConfigureEntity();
         builder.Property(campaign => campaign.VersionNo).IsConcurrencyToken();
         builder.HasAlternateKey(campaign => new { campaign.Id, campaign.TenantId, campaign.EventId, campaign.FormDefinitionId });
@@ -24,7 +28,13 @@ public sealed class SurveyTargetConfiguration : IEntityTypeConfiguration<SurveyT
     public void Configure(EntityTypeBuilder<SurveyTarget> builder)
     {
         builder.ToTable("survey_targets", table =>
-            table.HasCheckConstraint("CK_survey_targets_window", "\"StartsAtUtc\" IS NULL OR \"EndsAtUtc\" IS NULL OR \"StartsAtUtc\" < \"EndsAtUtc\""));
+        {
+            table.HasCheckConstraint("CK_survey_targets_window", "\"StartsAtUtc\" IS NULL OR \"EndsAtUtc\" IS NULL OR \"StartsAtUtc\" < \"EndsAtUtc\"");
+            table.HasCheckConstraint("CK_survey_targets_response_capacity", """
+                "AcceptedResponseCount" >= 0 AND
+                ("ResponseLimit" IS NULL OR ("ResponseLimit" >= 0 AND "ResponseCapacityHistoryReconciled"))
+                """);
+        });
         builder.ConfigureEntity();
         builder.Property(target => target.VersionNo).IsConcurrencyToken();
         builder.Property(target => target.LocalMarkerKey).HasMaxLength(128).IsRequired();

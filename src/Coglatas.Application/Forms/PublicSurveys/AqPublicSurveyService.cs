@@ -12,6 +12,7 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
 {
     public const int DefaultPageSize = 25;
     public const int MaximumPageSize = 100;
+    public const string ResponseCapacityExhausted = "responseCapacityExhausted";
     private const int MaximumRespondentNameLength = 120;
     private static readonly JsonSerializerOptions PublicFieldOptions = new(JsonSerializerDefaults.Web)
     {
@@ -29,6 +30,8 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
             return null;
         }
         var fields = survey.Fields.Select(ToPublicField).ToArray();
+        var receptionOpen = IsOpen(survey, clock.UtcNow);
+        var capacityExhausted = receptionOpen && IsCapacityExhausted(survey);
         return new AqPublicForm(
             survey.Definition.Title, survey.Schema.VersionRef, survey.Schema.SchemaDigest, fields,
             survey.Settings.NameMode switch
@@ -39,11 +42,12 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
                 _ => throw new InvalidOperationException("Unknown name mode.")
             },
             CanOptIn(survey),
-            IsOpen(survey, clock.UtcNow) ? "open" : "closed",
+            receptionOpen && !capacityExhausted ? "open" : "closed",
             survey.Target.LocalMarkerKey,
             survey.Settings.NameMode == SurveyNameMode.Anonymous
                 ? "回答は、閲覧権限のある発表者や審査員などに表示されます。自由記述には個人情報を書かないでください。"
-                : "回答は、閲覧権限のある発表者や審査員などに表示されます。入力した氏名や連携したアカウントの情報は、本人情報の閲覧権限を持つ担当者にのみ表示されます。自由記述には個人情報を書かないでください。");
+                : "回答は、閲覧権限のある発表者や審査員などに表示されます。入力した氏名や連携したアカウントの情報は、本人情報の閲覧権限を持つ担当者にのみ表示されます。自由記述には個人情報を書かないでください。",
+            capacityExhausted ? ResponseCapacityExhausted : null);
     }
 
     public Task<AqPublicCommandResult> SubmitAsync(
@@ -125,6 +129,10 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
         {
             return Reject("InvalidStateTransition");
         }
+        if (IsCapacityExhausted(survey))
+        {
+            return new AqPublicWriteDecision(AqPublicCommandResult.Reject("InvalidStateTransition", ResponseCapacityExhausted));
+        }
         var plan = new AqPublicWritePlan(
             intentDigest, requestId, input.Name, linkedAccount, answers, acceptedAt);
         return new AqPublicWriteDecision(AqPublicCommandResult.Accept(new AqPublicReceipt(requestId)), plan);
@@ -141,6 +149,9 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
         survey.Settings.StartsAtUtc <= now && now < survey.Settings.EndsAtUtc &&
         (survey.Target.StartsAtUtc is not { } start || start <= now) &&
         (survey.Target.EndsAtUtc is not { } end || now < end);
+
+    private static bool IsCapacityExhausted(AqPublicSurveyTarget survey) =>
+        survey.Campaign.IsResponseCapacityExhausted || survey.Target.IsResponseCapacityExhausted;
 
     private AqPublicSession? GetSession() =>
         currentUser is { IsAuthenticated: true, UserId: { } userId, SessionId: { } sessionId }

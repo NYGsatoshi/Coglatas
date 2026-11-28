@@ -30,6 +30,7 @@ export interface PublicSurvey {
   nameMode: 'anonymous' | 'optionalName' | 'requiredName';
   accountOptInAvailable: boolean;
   receptionState: 'open' | 'closed';
+  receptionReason?: 'responseCapacityExhausted';
   localMarkerKey: string;
   notice: string;
 }

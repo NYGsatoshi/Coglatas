@@ -330,6 +330,10 @@ public sealed class SurveyCampaign : AuditableEntity, ITenantEntity
     public bool IsEnabled { get; private set; }
     public bool IsPublished { get; private set; }
     public Guid? RetentionPolicyId { get; private set; }
+    public long? ResponseLimit { get; private set; }
+    public long AcceptedResponseCount { get; private set; }
+    public bool ResponseCapacityHistoryReconciled { get; private init; }
+    public bool IsResponseCapacityExhausted => ResponseLimit is { } limit && AcceptedResponseCount >= limit;
     public long VersionNo { get; private set; } = 1;
 
     public static SurveyCampaign Create(
@@ -351,13 +355,17 @@ public sealed class SurveyCampaign : AuditableEntity, ITenantEntity
             TenantId = owningProject.TenantId,
             EventId = activityEvent.Id,
             FormDefinitionId = definition.Id,
-            RetentionPolicyId = retentionPolicyId
+            RetentionPolicyId = retentionPolicyId,
+            ResponseCapacityHistoryReconciled = true
         };
     }
 
-    public void SetPublication(long expectedVersionNo, bool enabled, bool published)
+    public void SetPublication(long expectedVersionNo, bool enabled, bool published,
+        SurveyResponseLimitChange? capacity = null)
     {
         var nextVersion = SurveyVersion.Next(VersionNo, expectedVersionNo);
+        if (capacity is not null)
+            ResponseLimit = capacity.Validate(ResponseCapacityHistoryReconciled);
         IsEnabled = enabled;
         IsPublished = published;
         VersionNo = nextVersion;
@@ -411,6 +419,10 @@ public sealed class SurveyTarget : AuditableEntity, ITenantEntity
     public DateTimeOffset? EndsAtUtc { get; private set; }
     public bool IsEnabled { get; private set; }
     public bool ResultsStopped { get; private set; }
+    public long? ResponseLimit { get; private set; }
+    public long AcceptedResponseCount { get; private set; }
+    public bool ResponseCapacityHistoryReconciled { get; private init; }
+    public bool IsResponseCapacityExhausted => ResponseLimit is { } limit && AcceptedResponseCount >= limit;
     public string LocalMarkerKey { get; private set; } = string.Empty;
     public long VersionNo { get; private set; } = 1;
 
@@ -430,18 +442,22 @@ public sealed class SurveyTarget : AuditableEntity, ITenantEntity
             CampaignId = campaign.Id,
             PresentationId = presentation.Id,
             FormDefinitionId = campaign.FormDefinitionId,
-            LocalMarkerKey = localMarkerKey
+            LocalMarkerKey = localMarkerKey,
+            ResponseCapacityHistoryReconciled = true
         };
     }
 
     public void Configure(long expectedVersionNo, EventFeedbackSettings settings,
-        DateTimeOffset? startsAt, DateTimeOffset? endsAt, bool enabled, bool resultsStopped)
+        DateTimeOffset? startsAt, DateTimeOffset? endsAt, bool enabled, bool resultsStopped,
+        SurveyResponseLimitChange? capacity = null)
     {
         var nextVersion = SurveyVersion.Next(VersionNo, expectedVersionNo);
         if (settings.TenantId != TenantId || settings.EventId != EventId)
             throw new ArgumentException("The reception window must come from the owning Event.", nameof(settings));
 
         _ = SurveyReceptionWindow.Intersect(settings.StartsAtUtc, settings.EndsAtUtc, startsAt, endsAt);
+        if (capacity is not null)
+            ResponseLimit = capacity.Validate(ResponseCapacityHistoryReconciled);
         StartsAtUtc = startsAt?.ToUniversalTime();
         EndsAtUtc = endsAt?.ToUniversalTime();
         IsEnabled = enabled;
@@ -457,6 +473,16 @@ public sealed class SurveyTarget : AuditableEntity, ITenantEntity
 
         PublishedSchemaId = schema.Id;
         VersionNo = nextVersion;
+    }
+}
+
+public sealed record SurveyResponseLimitChange(long? Limit)
+{
+    internal long? Validate(bool historyReconciled)
+    {
+        if (Limit < 0 || Limit is not null && !historyReconciled)
+            throw new ArgumentException("A response limit must be nonnegative and requires reconciled acceptance history.", nameof(Limit));
+        return Limit;
     }
 }
 
