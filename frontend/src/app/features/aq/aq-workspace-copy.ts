@@ -14,6 +14,13 @@ export const AQ_WORKSPACE_COPY = {
   unavailableChoiceLabel: '選択肢名を確認できません',
   validAnswers: '有効回答',
   mean: '平均',
+  median: '中央値',
+  mode: '最頻値',
+  populationDeviation: '母標準偏差',
+  lowerQuartile: '第1四分位数',
+  upperQuartile: '第3四分位数',
+  numericFrequency: '度数分布',
+  numericValue: '値',
   countSuffix: '件',
   fieldTypes: {
     text: '自由記述',

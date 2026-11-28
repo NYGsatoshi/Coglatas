@@ -1,3 +1,4 @@
+import { DecimalPipe } from '@angular/common';
 import { Component, input } from '@angular/core';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 
@@ -6,16 +7,45 @@ export interface QuestionSummary {
   labels?: string[];
   denominator: number;
   mean?: number;
+  statistics?: {
+    median: number;
+    lowerQuartile: number;
+    upperQuartile: number;
+    populationStandardDeviation: number;
+    modes: number[];
+    frequencies: { value: number; responses: number }[];
+  };
   distribution?: { optionKey: string; responses: number; labels?: string[] }[];
 }
 
 @Component({
   selector: 'app-aq-question-summary-card',
+  imports: [DecimalPipe],
   template: `
     <h3>{{ question().labels?.join(' / ') || copy.unavailableQuestionLabel }}</h3>
     <p>{{ copy.validAnswers }} {{ question().denominator }}
       @if (question().mean !== undefined) { · {{ copy.mean }} {{ question().mean }} }
     </p>
+    @if (question().statistics; as stats) {
+      <dl class="aq-numeric-statistics">
+        <dt>{{ copy.median }}</dt><dd>{{ stats.median | number:'1.0-6' }}</dd>
+        <dt>{{ copy.mode }}</dt><dd>{{ stats.modes.join(', ') }}</dd>
+        <dt>{{ copy.populationDeviation }}</dt><dd>{{ stats.populationStandardDeviation | number:'1.0-6' }}</dd>
+        <dt>{{ copy.lowerQuartile }}</dt><dd>{{ stats.lowerQuartile | number:'1.0-6' }}</dd>
+        <dt>{{ copy.upperQuartile }}</dt><dd>{{ stats.upperQuartile | number:'1.0-6' }}</dd>
+      </dl>
+      <details>
+        <summary>{{ copy.numericFrequency }}</summary>
+        <table>
+          <thead><tr><th scope="col">{{ copy.numericValue }}</th><th scope="col">{{ copy.validAnswers }}</th></tr></thead>
+          <tbody>
+            @for (item of stats.frequencies; track $index) {
+              <tr><td>{{ item.value }}</td><td>{{ item.responses }}</td></tr>
+            }
+          </tbody>
+        </table>
+      </details>
+    }
     @for (option of question().distribution ?? []; track option.optionKey) {
       <div class="aq-distribution">
         <p><span>{{ option.labels?.join(' / ') || copy.unavailableChoiceLabel }}</span><strong>{{ option.responses }}{{ copy.countSuffix }}</strong></p>
@@ -30,6 +60,9 @@ export interface QuestionSummary {
     :host { display: block; min-inline-size: 0; }
     h3 { color: var(--coglatas-color-text-heading); margin: 0; font-size: 1rem; }
     p { margin: .35rem 0; }
+    .aq-numeric-statistics { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: .25rem .75rem; }
+    .aq-numeric-statistics dd { margin: 0; overflow-wrap: anywhere; }
+    table { margin-block: .5rem; border-spacing: .75rem .25rem; text-align: start; }
     .aq-distribution { margin-block-start: .75rem; }
     .aq-distribution p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
     .aq-distribution meter { display: block; inline-size: 100%; block-size: 1rem; accent-color: var(--coglatas-color-action-primary); }
