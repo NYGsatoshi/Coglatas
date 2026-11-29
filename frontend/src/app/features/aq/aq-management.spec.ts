@@ -112,12 +112,17 @@ describe('AqManagement workspace navigation', () => {
     harness.detectChanges();
     expect(publish.disabled).toBe(false);
     expect(options[0].value).toBe('Option A');
+    const reason = root.querySelector<HTMLInputElement>('[data-testid="aq-version-reason"]')!;
+    reason.value = 'New question';
+    reason.dispatchEvent(new Event('input'));
+    harness.detectChanges();
     publish.click();
 
     const [method, path, request] = command.mock.calls[0];
     expect(method).toBe('POST');
     expect(path).toBe('forms/form/versions');
     expect(request.expectedVersionNo).toBe(1);
+    expect(request.changeReason).toBe('New question');
     expect(request.compatibility).toBeUndefined();
     expect(request.fields).toHaveLength(3);
     const [original, copy] = request.fields.slice(1) as SurveyField[];
@@ -139,7 +144,7 @@ describe('AqManagement workspace navigation', () => {
     expect(addButtons).toHaveLength(1);
     const getButtons = (action: string) =>
       root.querySelectorAll<HTMLButtonElement>(`[data-testid="aq-option-${action}"]`);
-    expect(getButtons('remove')[0].disabled).toBe(true);
+    expect(getButtons('remove')[0].disabled).toBe(false);
     addButtons[0].click();
     harness.detectChanges();
 
@@ -160,6 +165,54 @@ describe('AqManagement workspace navigation', () => {
     ]);
     expect(['a', 'b']).not.toContain(request.fields[1].options[1].optionKey);
     expect(fields[1].options?.map(option => option.optionKey)).toEqual(['a', 'b']);
+  });
+
+  it('requires explicit correction mode before publishing a compatibility mapping', async () => {
+    command.mockReturnValue(of({ id: 'new-version' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+
+    root.querySelector<HTMLInputElement>('[data-testid="aq-compatible-correction"]')!.click();
+    harness.detectChanges();
+    const publish = root.querySelector<HTMLButtonElement>('[data-testid="aq-publish-common"]')!;
+    expect(publish.disabled).toBe(true);
+    const reason = root.querySelector<HTMLInputElement>('[data-testid="aq-version-reason"]')!;
+    reason.value = 'Typographic correction';
+    reason.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    expect(publish.disabled).toBe(false);
+    publish.click();
+    expect(command.mock.calls[0][2].compatibility).toEqual([
+      { previousFieldKey: 'first', fieldKey: 'first' },
+      { previousFieldKey: 'second', fieldKey: 'second' },
+    ]);
+  });
+
+  it('explains why an explicit correction with a changed answer contract cannot publish', async () => {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+
+    const correction = root.querySelector<HTMLInputElement>('[data-testid="aq-compatible-correction"]')!;
+    correction.click();
+    const reason = root.querySelector<HTMLInputElement>('[data-testid="aq-version-reason"]')!;
+    reason.value = 'Changed question';
+    reason.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    const publish = root.querySelector<HTMLButtonElement>('[data-testid="aq-publish-common"]')!;
+    expect(publish.disabled).toBe(false);
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-question-duplicate"]')!.click();
+    harness.detectChanges();
+
+    expect(publish.disabled).toBe(true);
+    expect(root.textContent).toContain('回答条件が変わっています');
+    expect(command).not.toHaveBeenCalled();
+    correction.click();
+    harness.detectChanges();
+    expect(publish.disabled).toBe(false);
   });
 
   it('prevents invalid text constraints from publishing and keeps the question key on a valid edit', async () => {

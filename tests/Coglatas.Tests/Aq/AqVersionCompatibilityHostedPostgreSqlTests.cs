@@ -92,6 +92,43 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             Assert.Equal(2, await db.Set<FormSubmission>().CountAsync(x => x.SurveyTargetId == survey.Target.Id));
         });
 
+    [PostgreSqlFact]
+    public Task UnansweredFormCanPublishNewQuestionIdentitiesWithoutCompatibility() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            await host.LoginAsync();
+            await GrantAuthoringAsync(database, host, project);
+            var versions = $"{Core}/forms/{survey.Definition.Id:D}/versions";
+            using var published = await SendAsync(host.Client, HttpMethod.Post, versions, new
+            {
+                expectedVersionNo = survey.Definition.VersionNo,
+                action = "publish",
+                changeReason = "Add a question",
+                fields = new object[]
+                {
+                    new { fieldKey = "rating", label = "Raiting", type = "number", required = true },
+                    new
+                    {
+                        fieldKey = "rating-copy", label = "Rating follow-up", type = "singleChoice", required = false,
+                        options = new[] { new { optionKey = "choice-copy", label = "Follow-up" } }
+                    }
+                }
+            });
+            var publication = (await ReadAsync(published, HttpStatusCode.Created)).GetProperty("data");
+            var nextId = publication.GetProperty("id").GetGuid();
+            var prior = await GetDataAsync(host.Client, $"{versions}/{survey.Common.Id:D}");
+            Assert.Equal("rating", Assert.Single(prior.GetProperty("fields").EnumerateArray()).GetProperty("fieldKey").GetString());
+
+            var current = await GetDataAsync(host.Client, $"{versions}/{nextId:D}");
+            var fields = current.GetProperty("fields").EnumerateArray().ToArray();
+            Assert.Collection(fields,
+                field => Assert.Equal("rating", field.GetProperty("fieldKey").GetString()),
+                field => Assert.Equal("rating-copy", field.GetProperty("fieldKey").GetString()));
+            Assert.Equal("choice-copy", Assert.Single(fields[1].GetProperty("options").EnumerateArray()).GetProperty("optionKey").GetString());
+            Assert.True(!current.TryGetProperty("compatibility", out var compatibility) || compatibility.ValueKind == JsonValueKind.Null);
+        });
+
     private static object Correction(long expectedVersionNo, object? constraints = null) => new
     {
         expectedVersionNo,
