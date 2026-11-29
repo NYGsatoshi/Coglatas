@@ -115,9 +115,14 @@ describe('AqManagement workspace navigation', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     const harness = await RouterTestingHarness.create('/manage/event');
     const root = harness.routeNativeElement as HTMLElement;
-    const layout = Array.from(root.querySelectorAll('select')).find(select =>
+    const distribution = root.querySelector('#aq-management-distribution')!.closest('section')!;
+    const campaign = distribution.querySelector('select')!;
+    campaign.value = 'campaign';
+    campaign.dispatchEvent(new Event('change'));
+    harness.detectChanges();
+    const layout = Array.from(distribution.querySelectorAll('select')).find(select =>
       Array.from(select.options).some(option => option.value === 'poster'))!;
-    const batch = Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === '一括印刷用PDF')!;
+    const batch = Array.from(distribution.querySelectorAll('button')).find(button => button.textContent?.trim() === '一括印刷用PDF')!;
     try {
       expect(layout.value).toBe('compact');
       batch.click();
