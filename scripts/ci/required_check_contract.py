@@ -251,13 +251,25 @@ def event_state(text: str, event: str) -> tuple[bool, bool]:
             value = em.group(1).strip()
             if value:
                 return True, value in {"{}", "null", "~"}
+            children = []
             for child in lines[i + 1:]:
                 if not child.strip():
                     continue
                 if _indent(child) <= ei:
                     break
-                return True, False
-            return True, True
+                children.append(child.strip())
+            # The conditional gate covers all normal revision events plus
+            # opt-in/out, draft, and base-edit transitions, without filters.
+            if event == "pull_request" and len(children) == 1:
+                types = re.fullmatch(r"types:\s*\[([a-z_,\s]+)\]", children[0])
+                if types:
+                    names = {value.strip() for value in types.group(1).split(",")}
+                    if names == {
+                        "opened", "reopened", "synchronize", "ready_for_review",
+                        "converted_to_draft", "edited", "auto_merge_enabled", "auto_merge_disabled",
+                    }:
+                        return True, True
+            return True, not children
         return False, False
     return False, False
 
