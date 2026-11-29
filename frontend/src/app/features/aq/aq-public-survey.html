@@ -1,6 +1,7 @@
-<main lang="ja" class="aq-page aq-audience">
+<main [attr.lang]="i18n.localeTag()" class="aq-page aq-audience">
   <header class="aq-header">
     <h1>{{ survey()?.title ?? copy.survey }}</h1>
+    <app-aq-public-language />
     @if (survey(); as form) {
       <p class="aq-meta">{{ form.nameMode === 'anonymous' ? copy.anonymousMode :
         form.nameMode === 'optionalName' ? copy.optionalNameMode : copy.requiredNameMode }}</p>

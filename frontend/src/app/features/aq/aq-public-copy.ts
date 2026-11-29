@@ -1,5 +1,7 @@
-// Japanese is the AQ-P0 audience locale. Keep product copy separate from behavior.
-export const AQ_PUBLIC_COPY = {
+import type { AppLocale } from '../../core/i18n/i18n.service';
+
+const JAPANESE = {
+  language: '表示言語',
   program: '発表一覧',
   programError: '発表一覧を読み込めませんでした。',
   programEmpty: '公開中の発表はありません。',
@@ -29,3 +31,39 @@ export const AQ_PUBLIC_COPY = {
   yes: 'はい',
   no: 'いいえ',
 } as const;
+
+type AudienceCopy = { readonly [Key in keyof typeof JAPANESE]: string };
+
+const ENGLISH: AudienceCopy = {
+  language: 'Display language',
+  program: 'Presentations',
+  programError: 'Could not load the presentation list.',
+  programEmpty: 'No presentations are currently published.',
+  programEntry: 'Answer this presentation survey',
+  survey: 'Presentation survey',
+  surveyError: 'Could not load the survey. Check the QR code or link.',
+  loading: 'Loading…',
+  more: 'Show more',
+  retryLoad: 'Reload',
+  required: 'Required',
+  answeredQuestions: 'Questions answered',
+  anonymousMode: 'Answer anonymously',
+  optionalNameMode: 'Name is optional',
+  requiredNameMode: 'Name is required',
+  name: 'Your name',
+  consent: 'I agree to link my answers to my signed-in account.',
+  submit: 'Submit',
+  submitting: 'Submitting…',
+  accepted: 'Your survey response was received.',
+  alreadyAccepted: 'This browser has already submitted a response to this survey.',
+  closed: 'This survey is currently closed.',
+  invalid: 'Check the required fields and your answers.',
+  rejected: 'Your response could not be accepted. Check the survey status and your answers.',
+  pending: 'We could not confirm receipt. You can retry with the same answers.',
+  expired: 'The confirmation window has ended. Your response may have been received.',
+  retrySubmit: 'Retry with the same answers',
+  yes: 'Yes',
+  no: 'No',
+};
+
+export const AQ_PUBLIC_COPY: Record<AppLocale, AudienceCopy> = { ja: JAPANESE, en: ENGLISH };
