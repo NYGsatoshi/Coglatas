@@ -119,7 +119,16 @@ public sealed partial class AqSurveyManagementService
         code.ProtectedReprintValue is { } protectedValue && codec.UnprotectEntry(protectedValue) is { } value
         && string.Equals(AqPublicSurveyService.Hash(value), code.CodeDigest, StringComparison.Ordinal);
 
-    private static bool HasProgramReceptionWindow(SurveyTarget target, DateTimeOffset start, DateTimeOffset end) =>
-        (target.StartsAtUtc is { } targetStart && targetStart > start ? targetStart : start) <
-        (target.EndsAtUtc is { } targetEnd && targetEnd < end ? targetEnd : end);
+    private static bool HasProgramReceptionWindow(SurveyTarget target, DateTimeOffset start, DateTimeOffset end)
+    {
+        try
+        {
+            _ = SurveyReceptionWindow.Intersect(start, end, target.StartsAtUtc, target.EndsAtUtc);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
 }

@@ -153,6 +153,12 @@ public sealed class AqOperatorHostedPostgreSqlTests
             Assert.Equal(scoped.GetProperty("versionNo").GetInt64(), ready.GetProperty("expectedVersionNo").GetInt64());
             Assert.Contains(ready.GetProperty("issues").EnumerateArray(), issue =>
                 issue.GetProperty("code").GetString() == "ProgramReviewerAssignmentMissing" && !issue.GetProperty("blocking").GetBoolean());
+            using (var denied = await SendAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = ready.GetProperty("expectedVersionNo").GetInt64(), programPublished = true,
+                startAt = activity.EndsAt, endAt = activity.StartsAt,
+            }))
+                Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
             var configuredProgram = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
             {
                 expectedVersionNo = ready.GetProperty("expectedVersionNo").GetInt64(), programPublished = true
