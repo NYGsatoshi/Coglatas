@@ -37,23 +37,23 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
         JsonSerializer.Deserialize<SurveyDraftQuestion[]>(QuestionsJson)
         ?? throw new InvalidOperationException("The saved survey draft has no question payload.");
 
-    public void ReplaceQuestions(IReadOnlyList<SurveyField> fields)
+    public void ReplaceQuestions(IReadOnlyList<SurveyField?> fields)
     {
         ArgumentNullException.ThrowIfNull(fields);
-        if (fields.Count > MaximumQuestions ||
-            fields.Any(field => field is null) ||
-            fields.Select(field => field.FieldKey).Distinct(StringComparer.Ordinal).Count() != fields.Count)
-        {
-            throw new ArgumentException("The draft requires distinct question keys within the supported question count.");
-        }
+        if (fields.Count > MaximumQuestions)
+            throw new ArgumentException("The draft exceeds the supported question count.");
 
+        var keys = new HashSet<string>(StringComparer.Ordinal);
         var previous = ReadQuestions();
         var byKey = previous.Select((question, index) => (question, index))
             .ToDictionary(entry => entry.question.Field.FieldKey, StringComparer.Ordinal);
         var nextRevision = checked(Revision + 1);
         var updated = fields.Select((field, index) =>
         {
+            ArgumentNullException.ThrowIfNull(field);
             Validate(field);
+            if (!keys.Add(field.FieldKey))
+                throw new ArgumentException("The draft requires distinct question keys.");
             if (!byKey.TryGetValue(field.FieldKey, out var existing))
                 return new SurveyDraftQuestion(field, nextRevision);
             return existing.index == index && Equivalent(existing.question.Field, field)
@@ -96,15 +96,21 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
     private static void Validate(SurveyField field)
     {
         // Drafts may contain incomplete labels and constraints while an editor is typing.
-        if (string.IsNullOrWhiteSpace(field.FieldKey) || field.FieldKey.Length > 128 || field.FieldKey.Contains('\0') ||
-            field.Label is null || field.Label.Length > 1000 || field.Label.Contains('\0') || !Enum.IsDefined(field.Type) ||
-            field.Options is null || field.Options.Count > MaximumOptions ||
-            field.Options.Any(option => option is null || string.IsNullOrWhiteSpace(option.OptionKey)
-                || option.OptionKey.Length > 128 || option.OptionKey.Contains('\0') || option.Label is null
-                || option.Label.Length > 1000 || option.Label.Contains('\0')) ||
+        ArgumentNullException.ThrowIfNull(field.Options);
+        if (!ValidKey(field.FieldKey) || !ValidLabel(field.Label) || !Enum.IsDefined(field.Type) ||
+            field.Options.Count > MaximumOptions || field.Options.Any(option => !ValidOption(option)) ||
             field.Options.Select(option => option.OptionKey).Distinct(StringComparer.Ordinal).Count() != field.Options.Count)
         {
             throw new ArgumentException("The draft question exceeds the supported shape or has an invalid key.");
         }
     }
+
+    private static bool ValidOption(SurveyOption? option) =>
+        option is not null && ValidKey(option.OptionKey) && ValidLabel(option.Label);
+
+    private static bool ValidKey(string? key) =>
+        !string.IsNullOrWhiteSpace(key) && key.Length <= 128 && !key.Contains('\0');
+
+    private static bool ValidLabel(string? label) =>
+        label is { Length: <= 1000 } && !label.Contains('\0');
 }
