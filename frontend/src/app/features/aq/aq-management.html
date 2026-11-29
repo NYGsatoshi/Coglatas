@@ -427,7 +427,7 @@
           <button type="submit" [disabled]="busy()">設問を追加</button>
         </form>
         @if (editingKind() === 'common' && formId()) {
-          <app-aq-design-preview [title]="selectedFormTitle()" [fields]="fields()" />
+          <app-aq-design-preview [formId]="formId()" [title]="selectedFormTitle()" [fields]="fields()" />
         }
         <label>{{ copy.versionReason }}
           <input type="text" data-testid="aq-version-reason" [value]="versionReason()"

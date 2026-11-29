@@ -2,6 +2,12 @@
 @if (open()) {
   <section [attr.aria-label]="copy.preview">
     <p>{{ copy.only }}</p>
+    <label>
+      {{ copy.description }}
+      <textarea [maxLength]="descriptionLimit" rows="3" aria-describedby="aq-preview-description-hint"
+        [value]="description()" (input)="description.set($any($event.target).value)"></textarea>
+    </label>
+    <p id="aq-preview-description-hint">{{ copy.descriptionHint }}</p>
     <div class="preview-controls">
       <label>{{ copy.theme }}
         <select [value]="preset()" (change)="setPreset($any($event.target).value)">
@@ -64,6 +70,9 @@
       [style.color]="palette().text" [style.font-family]="fontValue()"
       [style.--aq-preview-radius]="radiusValue()" [style.gap]="gapValue()">
       <h4>{{ title() || copy.title }}</h4>
+      @if (description().trim()) {
+        <app-aq-description [source]="description()" [interactiveLinks]="false" />
+      }
       @for (field of fields(); track field.fieldKey; let i = $index) {
         <fieldset [aqSurveyQuestion]="field" [index]="i" identifierPrefix="aq-preview" [disabled]="true"></fieldset>
       } @empty {

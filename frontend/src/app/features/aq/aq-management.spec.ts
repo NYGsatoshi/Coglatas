@@ -231,11 +231,22 @@ describe('AqManagement workspace navigation', () => {
       preview.querySelector('button')!.click();
       harness.detectChanges();
       expect(preview.querySelector('h4')?.textContent).toBe('Form');
-      expect(preview.querySelector('textarea')?.getAttribute('aria-label')).toBe('First');
+      expect(preview.querySelector('fieldset textarea')?.getAttribute('aria-label')).toBe('First');
       expect(preview.textContent).toContain('設問の翻訳');
       expect(preview.textContent).toContain('選択肢の翻訳');
       expect(Array.from(preview.querySelectorAll('fieldset'), fieldset => fieldset.disabled)).toEqual([true, true]);
       expect(preview.querySelector<HTMLButtonElement>('.preview-submit')?.disabled).toBe(true);
+      const description = preview.querySelector<HTMLTextAreaElement>('textarea[aria-describedby="aq-preview-description-hint"]')!;
+      expect(description.labels?.[0]?.textContent).toContain('説明文（プレビュー用）');
+      expect(description.maxLength).toBe(4_000);
+      description.value = 'Sample **notice**\n[Details](https://example.test)\n<iframe src="https://example.test"></iframe>';
+      description.dispatchEvent(new Event('input'));
+      harness.detectChanges();
+      const rendered = preview.querySelector('app-aq-description')!;
+      expect(rendered.querySelector('strong')?.textContent).toBe('notice');
+      expect(rendered.textContent).toContain('Details');
+      expect(rendered.textContent).toContain('<iframe');
+      expect(rendered.querySelector('a, iframe')).toBeNull();
 
       const [theme, viewport] = preview.querySelectorAll('select');
       theme.value = 'school';
@@ -252,6 +263,8 @@ describe('AqManagement workspace navigation', () => {
       expect(contrastStatus.textContent).toContain('現在 1:1、必要 4.5:1');
       i18n.setLocale('en');
       harness.detectChanges();
+      expect(description.labels?.[0]?.textContent).toContain('Sample description');
+      expect(description.value).toContain('Sample **notice**');
       expect(contrastStatus.textContent).toContain('Text color / Background color');
       expect(contrastStatus.textContent).toContain('Current 1:1, required 4.5:1');
       background.value = '#000000';
@@ -265,7 +278,7 @@ describe('AqManagement workspace navigation', () => {
       label.value = 'Updated draft label';
       label.dispatchEvent(new Event('input'));
       harness.detectChanges();
-      expect(preview.querySelector('textarea')?.getAttribute('aria-label')).toBe('Updated draft label');
+      expect(preview.querySelector('fieldset textarea')?.getAttribute('aria-label')).toBe('Updated draft label');
       expect(read).toHaveBeenCalledTimes(readCount);
       expect(command).not.toHaveBeenCalled();
     } finally {

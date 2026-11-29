@@ -1,6 +1,8 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { I18nService } from '../../core/i18n/i18n.service';
 import type { SurveyField } from './aq-api';
+import { AqDescriptionView } from './aq-description-view';
+import { maximumAqDescriptionLength } from './aq-description';
 import { AqSurveyQuestion } from './aq-survey-question';
 
 type Viewport = 'desktop' | 'phone';
@@ -30,6 +32,8 @@ const spacing = {
 const text = {
   ja: {
     preview: 'フォームの表示をプレビュー', only: '編集中の設問を表示します。プレビューの設定は保存されません。',
+    description: '説明文（プレビュー用）',
+    descriptionHint: '改行、リスト、強調、HTTPS リンクのラベルをプレビューできます。入力した説明文は保存されません。',
     theme: 'テーマ', standard: '標準', school: '学校', event: 'イベント', business: 'ビジネス', dark: 'ダーク',
     width: '表示幅', desktop: 'デスクトップ', phone: 'スマートフォン',
     empty: 'プレビューする設問がありません。', title: 'フォーム', customize: '表示を調整',
@@ -42,6 +46,8 @@ const text = {
   },
   en: {
     preview: 'Preview form appearance', only: 'Preview the current draft questions. Preview settings are temporary.',
+    description: 'Sample description',
+    descriptionHint: 'Preview line breaks, lists, emphasis, and HTTPS link labels. The sample is temporary.',
     theme: 'Theme', standard: 'Standard', school: 'School', event: 'Event', business: 'Business', dark: 'Dark',
     width: 'Width', desktop: 'Desktop', phone: 'Phone',
     empty: 'There are no questions to preview.', title: 'Form', customize: 'Customize appearance',
@@ -70,17 +76,20 @@ function luminance(rgb: string): number {
 
 @Component({
   selector: 'app-aq-design-preview',
-  imports: [AqSurveyQuestion],
+  imports: [AqDescriptionView, AqSurveyQuestion],
   templateUrl: './aq-design-preview.html',
   styleUrl: './aq-design-preview.css',
   host: { '[attr.lang]': 'i18n.localeTag()' },
 })
 export class AqDesignPreview {
+  readonly formId = input.required<string>();
   readonly title = input.required<string>();
   readonly fields = input.required<readonly SurveyField[]>();
   protected readonly i18n = inject(I18nService);
   protected get copy() { return text[this.i18n.locale()]; }
   protected readonly open = signal(false);
+  protected readonly description = linkedSignal({ source: this.formId, computation: () => '' });
+  protected readonly descriptionLimit = maximumAqDescriptionLength;
   protected readonly preset = signal<Preset>('standard');
   protected readonly viewport = signal<Viewport>('desktop');
   protected readonly font = signal<keyof typeof fonts>('coglatas');
