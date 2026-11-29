@@ -17,6 +17,7 @@ const survey: PublicSurvey = {
   localMarkerKey: 'fixture-marker',
   notice: '公開アンケートです。',
 };
+const choiceOrderStorageKey = 'coglatas.aq.order.' + JSON.stringify([survey.localMarkerKey, survey.versionRef]);
 
 describe('AqPublicSurvey', () => {
   beforeEach(() => {
@@ -33,6 +34,7 @@ describe('AqPublicSurvey', () => {
   afterEach(() => {
     TestBed.inject(HttpTestingController).verify();
     localStorage.removeItem('coglatas.aq.submitted.fixture-marker');
+    sessionStorage.removeItem(choiceOrderStorageKey);
     TestBed.resetTestingModule();
   });
 
@@ -60,6 +62,49 @@ describe('AqPublicSurvey', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('視聴者向けフォームの回答を受け付けました');
     expect(localStorage.getItem('coglatas.aq.submitted.fixture-marker')).toBe('1');
+    expect(sessionStorage.getItem(choiceOrderStorageKey)).toBeNull();
+  });
+
+  it('reuses the published choice order across reload and submits the original option key', async () => {
+    sessionStorage.setItem(choiceOrderStorageKey, '00000000-0000-4000-8000-000000000001');
+    const offered: PublicSurvey = {
+      ...survey,
+      fields: [{
+        fieldKey: 'rating-choice', label: 'Choose a view', required: true, type: 'singleChoice',
+        options: [
+          { optionKey: 'river', label: 'River' },
+          { optionKey: 'sky', label: 'Sky' },
+          { optionKey: 'forest', label: 'Forest' },
+        ],
+        constraints: { choiceOrderVersion: 1 },
+      }],
+    };
+    const http = TestBed.inject(HttpTestingController);
+    async function loadPublishedForm() {
+      const fixture = TestBed.createComponent(AqPublicSurvey);
+      http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: offered });
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        const root = fixture.nativeElement as HTMLElement;
+        expect(Array.from(root.querySelectorAll('label:has(input[type=radio])'), label => label.textContent?.trim()))
+          .toEqual(['Sky', 'River', 'Forest']);
+      });
+      return fixture;
+    }
+
+    const first = await loadPublishedForm();
+    first.destroy();
+    const reloaded = await loadPublishedForm();
+    const root = reloaded.nativeElement as HTMLElement;
+    root.querySelector<HTMLInputElement>('input[type=radio]')!.click();
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    http.expectOne('/api/security/csrf-token').flush({ token: 'test-token' });
+    const submitted = http.expectOne('/api/v1/public/surveys/survey-code/submissions');
+    expect(submitted.request.body).toEqual({
+      versionRef: survey.versionRef, schemaDigest: survey.schemaDigest,
+      answers: [{ fieldKey: 'rating-choice', value: 'sky' }],
+    });
+    submitted.flush({ data: { requestId: 'receipt' } }, { status: 201, statusText: 'Created' });
   });
 
   it('counts entered questions without treating false, zero or cleared choices as the same value', () => {

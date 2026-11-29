@@ -147,6 +147,11 @@
               <label>設問 {{ i + 1 }} <input type="text" [value]="field.label" (input)="renameField(field.fieldKey, $any($event.target).value)"></label>
               <p class="aq-meta">{{ copy.fieldTypes[field.type] }} · {{ field.required ? copy.required : copy.optional }}</p>
               @if (isChoiceField(field)) {
+                <label>
+                  <input type="checkbox" data-testid="aq-choice-order" [checked]="!!field.constraints?.choiceOrderVersion"
+                    [disabled]="busy()" (change)="setChoiceOrder(field.fieldKey, $any($event.target).checked)">
+                  {{ copy.shuffleChoices }}
+                </label>
                 <ul>
                   @for (option of field.options; track option.optionKey; let optionIndex = $index) {
                     <li>

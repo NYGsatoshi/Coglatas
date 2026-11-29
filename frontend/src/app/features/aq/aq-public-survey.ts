@@ -5,6 +5,7 @@ import { ActivatedRoute } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
 import { AnswerValue, AqApi, PublicSurvey, Submission, SurveyField } from './aq-api';
 import { AQ_PUBLIC_COPY } from './aq-public-copy';
+import { orderSurveyShuffleGroup } from './aq-attempt-order';
 import { createCryptographicUuid } from '../../core/security/client-id';
 
 type SubmissionState = 'ready' | 'sending' | 'pending' | 'expired' | 'accepted' | 'rejected';
@@ -36,6 +37,7 @@ export class AqPublicSurvey {
   private code = '';
   private generation = 0;
   private attempt?: Attempt;
+  private choiceOrderSeed?: { storageKey: string; value: string };
 
   constructor() {
     inject(ActivatedRoute).paramMap.pipe(
@@ -62,16 +64,69 @@ export class AqPublicSurvey {
     this.api.form(this.code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: survey => {
         if (generation !== this.generation) return;
-        this.survey.set(survey);
-        this.marked.set(this.readMarker(survey.localMarkerKey));
-        this.loading.set(false);
+        if (!survey.fields.some(field => field.constraints?.choiceOrderVersion != null)) {
+          this.finishLoad(survey, generation);
+          return;
+        }
+        void this.orderChoices(survey).then(
+          ordered => this.finishLoad(ordered, generation),
+          () => this.failLoad(generation),
+        );
       },
-      error: () => {
-        if (generation !== this.generation) return;
-        this.loading.set(false);
-        this.loadFailed.set(true);
-      },
+      error: () => this.failLoad(generation),
     });
+  }
+
+  private finishLoad(survey: PublicSurvey, generation: number): void {
+    if (generation !== this.generation) return;
+    this.survey.set(survey);
+    this.marked.set(this.readMarker(survey.localMarkerKey));
+    this.loading.set(false);
+  }
+
+  private failLoad(generation: number): void {
+    if (generation !== this.generation) return;
+    this.loading.set(false);
+    this.loadFailed.set(true);
+  }
+
+  private async orderChoices(survey: PublicSurvey): Promise<PublicSurvey> {
+    const seed = this.seedForChoices(survey);
+    const fields = await Promise.all(survey.fields.map(async field => {
+      const version = field.constraints?.choiceOrderVersion;
+      if (version == null) return field;
+      if (!field.options?.length || (field.type !== 'singleChoice' && field.type !== 'multipleChoice')) {
+        throw new Error('A choice order version requires a published choice question.');
+      }
+
+      const slots = field.options.map(option => ({ key: option.optionKey, option }));
+      const ordered = await orderSurveyShuffleGroup(version, seed, 'choices', field.fieldKey, slots);
+      return { ...field, options: ordered.map(slot => slot.option) };
+    }));
+    return { ...survey, fields };
+  }
+
+  private seedForChoices(survey: PublicSurvey): string {
+    const storageKey = 'coglatas.aq.order.' + JSON.stringify([survey.localMarkerKey, survey.versionRef]);
+    if (this.choiceOrderSeed?.storageKey === storageKey) return this.choiceOrderSeed.value;
+
+    let value: string | null = null;
+    try {
+      value = sessionStorage.getItem(storageKey);
+    } catch {
+      // Sessions without usable storage can still keep a stable order in memory.
+    }
+    if (!value || !/^[0-9a-f-]{36}$/u.test(value)) {
+      value = createCryptographicUuid();
+      try {
+        sessionStorage.setItem(storageKey, value);
+      } catch {
+        // This reference affects display only. Answers remain in memory.
+      }
+    }
+
+    this.choiceOrderSeed = { storageKey, value };
+    return value;
   }
 
   protected setAnswer(key: string, value: AnswerValue): void {
