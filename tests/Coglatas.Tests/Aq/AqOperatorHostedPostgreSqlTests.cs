@@ -1,4 +1,6 @@
+using System.IO.Compression;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Coglatas.Application.Forms.SurveyManagement;
@@ -549,6 +551,120 @@ public sealed class AqOperatorHostedPostgreSqlTests
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"Roster preview: {(int)response.StatusCode} {body}");
         using var document = JsonDocument.Parse(body);
         return document.RootElement.GetProperty("data").Clone();
+    }
+
+    [PostgreSqlFact]
+    public Task WorkbookRosterPreviewAndCommitUseSharedAndInlineText() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            const string core = "/api/v1/core";
+            var eventRoute = $"{core}/events/{activity.Id:D}";
+            await host.LoginAsync();
+            using (var denied = await PreviewWorkbookAsync(host.Client, eventRoute, Guid.NewGuid(), host.Actor.Id))
+                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+
+            await GrantOperatorAsync(database, host, project);
+            var presentation = await CreatePresentationAsync(host.Client, eventRoute, activity, "Synthetic workbook roster target");
+            var presentationId = presentation.GetProperty("presentation").GetProperty("id").GetGuid();
+            var participants = $"{core}/presentations/{presentationId:D}/participants";
+            using (var unsupported = await PreviewWorkbookAsync(host.Client, eventRoute, presentationId, host.Actor.Id, useNumericCell: true))
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, unsupported.StatusCode);
+                using var error = JsonDocument.Parse(await unsupported.Content.ReadAsStringAsync());
+                Assert.Equal("ValidationFailed", error.RootElement.GetProperty("error").GetProperty("code").GetString());
+            }
+
+            using var response = await PreviewWorkbookAsync(host.Client, eventRoute, presentationId, host.Actor.Id);
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"Workbook preview: {(int)response.StatusCode} {body}");
+            using var document = JsonDocument.Parse(body);
+            var preview = document.RootElement.GetProperty("data");
+            Assert.Empty(preview.GetProperty("diagnostics").EnumerateArray());
+            var proposed = Assert.Single(preview.GetProperty("proposedAssignments").EnumerateArray());
+            Assert.Equal(4, proposed.GetProperty("row").GetInt32());
+            Assert.Equal(presentationId, proposed.GetProperty("presentationId").GetGuid());
+            Assert.Equal("reviewer", proposed.GetProperty("role").GetString());
+            Assert.Equal(host.Actor.Id, proposed.GetProperty("personRef").GetGuid());
+            Assert.Empty((await GetAsync(host.Client, participants)).GetProperty("assignments").EnumerateArray());
+
+            var receipt = await WriteAsync(host.Client, HttpMethod.Post, eventRoute + "/presentations/import-commit", new
+            {
+                previewRef = preview.GetProperty("previewRef").GetString(),
+                confirmedAssignments = new[]
+                {
+                    new AqRosterConfirmation(4, new AqParticipantAssignment("reviewer", host.Actor.Id), PendingPresenter: null)
+                },
+                expectedSourceVersions = preview.GetProperty("expectedSourceVersions")
+            }, idempotencyKey: "synthetic-workbook-roster");
+            Assert.Equal(1, receipt.GetProperty("assignmentsApplied").GetInt32());
+            var saved = Assert.Single((await GetAsync(host.Client, participants)).GetProperty("assignments").EnumerateArray());
+            Assert.Equal(host.Actor.Id, saved.GetProperty("personRef").GetGuid());
+        });
+
+    private static async Task<HttpResponseMessage> PreviewWorkbookAsync(
+        HttpClient client, string eventRoute, Guid presentationId, Guid personRef, bool useNumericCell = false)
+    {
+        using var multipart = new MultipartFormDataContent();
+        var file = new ByteArrayContent(CreateRosterWorkbook(presentationId, personRef, useNumericCell));
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        multipart.Add(file, "file", "synthetic-roster.xlsx");
+        using var request = new HttpRequestMessage(HttpMethod.Post, eventRoute + "/presentations/import-preview");
+        request.Content = multipart;
+        request.Headers.Add(SecurityOptions.CsrfHeaderName, await ReadCsrfAsync(client));
+        return await client.SendAsync(request);
+    }
+
+    private static byte[] CreateRosterWorkbook(Guid presentationId, Guid personRef, bool useNumericCell)
+    {
+        const string spreadsheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        const string officeRelationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        const string packageRelationships = "http://schemas.openxmlformats.org/package/2006/relationships";
+        using var output = new MemoryStream();
+        using (var workbook = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            Part("[Content_Types].xml", """
+                <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+                  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+                  <Default Extension="xml" ContentType="application/xml"/>
+                  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+                  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+                  <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
+                </Types>
+                """);
+            Part("_rels/.rels", $"""
+                <Relationships xmlns="{packageRelationships}"><Relationship Id="rId1" Type="{officeRelationships}/officeDocument" Target="xl/workbook.xml"/></Relationships>
+                """);
+            Part("xl/workbook.xml", $"""
+                <workbook xmlns="{spreadsheet}" xmlns:r="{officeRelationships}"><sheets><sheet name="Roster" sheetId="1" r:id="rId1"/></sheets></workbook>
+                """);
+            Part("xl/_rels/workbook.xml.rels", $"""
+                <Relationships xmlns="{packageRelationships}">
+                  <Relationship Id="rId1" Type="{officeRelationships}/worksheet" Target="/xl/worksheets/sheet1.xml"/>
+                  <Relationship Id="rId2" Type="{officeRelationships}/sharedStrings" Target="sharedStrings.xml"/>
+                </Relationships>
+                """);
+            Part("xl/sharedStrings.xml", $"""
+                <sst xmlns="{spreadsheet}"><si><t>reviewer</t></si><si><t>{personRef:D}</t></si></sst>
+                """);
+            var presentation = useNumericCell ? "<c r=\"A4\"><v>42</v></c>"
+                : $"<c r=\"A4\" t=\"inlineStr\"><is><t>{presentationId:D}</t></is></c>";
+            Part("xl/worksheets/sheet1.xml", $"""
+                <worksheet xmlns="{spreadsheet}"><sheetData>
+                  <row r="1">
+                    <c r="A1" t="inlineStr"><is><t>presentationId</t></is></c><c r="B1" t="inlineStr"><is><t>role</t></is></c>
+                    <c r="C1" t="inlineStr"><is><t>personRef</t></is></c><c r="D1" t="inlineStr"><is><t>pendingRosterRef</t></is></c>
+                  </row>
+                  <row r="4">{presentation}<c r="B4" t="s"><v>0</v></c><c r="C4" t="s"><v>1</v></c></row>
+                </sheetData></worksheet>
+                """);
+
+            void Part(string name, string value)
+            {
+                using var writer = new StreamWriter(workbook.CreateEntry(name).Open());
+                writer.Write(value);
+            }
+        }
+        return output.ToArray();
     }
 
     internal static async Task GrantOperatorAsync(string database, AdmissionHost host, Project project)

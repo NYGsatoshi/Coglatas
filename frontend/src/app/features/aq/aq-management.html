@@ -200,8 +200,8 @@
     </section>
     <section class="aq-management-section" aria-labelledby="aq-management-roster">
       <h2 id="aq-management-roster">名簿の取り込み</h2>
-      <p>UTF-8 のCSVを使用します。列は presentationId、role、personRef、pendingRosterRef の順です。</p>
-      <label>CSVファイル <input type="file" accept=".csv,text/csv" [disabled]="busy()" (change)="upload($event)"></label>
+      <p>UTF-8 のCSV、またはセルに文字列を入力した1シートのXLSXを使用します。列は presentationId、role、personRef、pendingRosterRef の順です。</p>
+      <label>名簿ファイル <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" [disabled]="busy()" (change)="upload($event)"></label>
       @if (preview(); as result) {
         <p>確認待ちの割り当て {{ result.proposedAssignments.length }}件</p>
         @if (result.diagnostics.length) {
