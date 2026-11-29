@@ -146,7 +146,19 @@ that is directly reachable from untrusted clients.
 
 ## Authorization
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0d9f74acf70f5b3e39118e448da775658565c1b52ac3007220b4353959318bb9 -->
+
 Controllers provide coarse `[Authorize]` checks. Resource authorization is generally implemented in application services.
+
+A Group Owner or Admin role grants management only while the actor can view the
+Group's stored parent Workspace. Workspace managers retain their existing
+authority, including the platform administrator exception on active Workspaces.
+Channel permissions inherited from Group management, Post attachment access, and
+Group or Channel announcement management use this parent access check.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Form authorization reads the active, undeleted actor and the complete parent
 authority graph through a scoped untracked query boundary. Existing Forms also
