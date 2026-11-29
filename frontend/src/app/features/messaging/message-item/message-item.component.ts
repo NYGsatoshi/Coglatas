@@ -1,4 +1,5 @@
-import { AfterViewChecked, ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, Output, ViewChild } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import { AfterViewChecked, ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, Output, ViewChild, inject } from '@angular/core';
 import { injectMessagingI18n } from '../../../core/i18n/providers/messaging-i18n';
 import {
   LucideEllipsis,
@@ -60,7 +61,7 @@ import { MessagingMessageActionState, MessagingMessageViewModel, MessagingRouteK
             </div>
           </form>
         } @else {
-          <p class="message__body" data-testid="message-body">{{ message.body }}</p>
+          <p class="message__body" data-testid="message-body">@if (publicAqLink; as href) {<a [href]="href" target="_blank" rel="noopener noreferrer">{{ href }}</a>} @else {{{ message.body }}}</p>
         }
       } @else {
         <p class="message__tombstone" data-testid="message-tombstone">{{ i18n.translate('messaging.deleted') }}</p>
@@ -202,6 +203,7 @@ import { MessagingMessageActionState, MessagingMessageViewModel, MessagingRouteK
 })
 export class MessageItemComponent implements AfterViewChecked {
   readonly i18n = injectMessagingI18n();
+  private readonly document = inject(DOCUMENT);
   @ViewChild('messageArticle') private messageArticle?: ElementRef<HTMLElement>;
   @ViewChild('editInput') private editInput?: ElementRef<HTMLTextAreaElement>;
   @Input() routeKind: MessagingRouteKind = 'channel';
@@ -211,6 +213,13 @@ export class MessageItemComponent implements AfterViewChecked {
   @Input() canViewOthersPreciseReadTimestamps = false;
   @Input() canOpenThreads = false;
   @Input() focusTarget = false;
+
+  protected get publicAqLink(): string | null {
+    const origin = this.document.location.origin;
+    const body = this.message.body;
+    return this.message.deliveryState === 'confirmed' && body === body.trim() && body.startsWith(origin) &&
+      /^\/app\/aq\/(?:events|surveys)\/[0-9a-f]{64}$/u.test(body.slice(origin.length)) ? body : null;
+  }
 
   @Output() readonly startEdit = new EventEmitter<string>();
   @Output() readonly editDraftChange = new EventEmitter<{ readonly messageId: string; readonly draft: string }>();
