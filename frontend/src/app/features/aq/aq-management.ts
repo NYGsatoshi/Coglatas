@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, distinctUntilChanged, forkJoin, map, Observable, of, switchMap } from 'rxjs';
@@ -127,6 +127,8 @@ export class AqManagement {
   protected readonly commonVersion = signal('');
   protected readonly versions = new ManagementList<QuestionVersion>(item => item.id, () => this.selectForm(''));
   protected readonly fields = signal<SurveyField[]>([]);
+  protected readonly invalidQuestionLabels = computed(() => this.fields().some(field =>
+    !field.label.trim() || field.options?.some(option => !option.label.trim())));
   protected readonly editingKind = signal<'common' | 'target'>('common');
   protected readonly previousFieldKeys = signal<string[]>([]);
   protected readonly questionLabel = signal('');
@@ -520,6 +522,67 @@ export class AqManagement {
     this.fields.update(items => items.map(item => item.fieldKey === key ? { ...item, label } : item));
   }
 
+  protected duplicateField(key: string): void {
+    if (this.busy()) return;
+    this.fields.update(fields => {
+      const index = fields.findIndex(field => field.fieldKey === key);
+      if (index < 0) return fields;
+      const field = fields[index];
+      const duplicate: SurveyField = {
+        ...field,
+        fieldKey: createCryptographicUuid(),
+        ...(field.options ? {
+          options: field.options.map(option => ({ ...option, optionKey: createCryptographicUuid() })),
+        } : {}),
+        ...(field.constraints ? { constraints: { ...field.constraints } } : {}),
+      };
+      return [...fields.slice(0, index + 1), duplicate, ...fields.slice(index + 1)];
+    });
+  }
+
+  protected renameOption(fieldKey: string, optionKey: string, label: string): void {
+    this.updateOptions(fieldKey, options =>
+      options.map(option => option.optionKey === optionKey ? { ...option, label } : option));
+  }
+
+  protected isChoiceField(field: SurveyField): boolean {
+    return field.type === 'singleChoice' || field.type === 'multipleChoice';
+  }
+
+  protected addOption(fieldKey: string): void {
+    this.updateOptions(fieldKey, options => [...options, { optionKey: createCryptographicUuid(), label: '' }]);
+  }
+
+  protected canRemoveOption(field: SurveyField): boolean {
+    const remaining = (field.options?.length ?? 0) - 1;
+    return remaining >= Math.max(2, field.constraints?.minChoices ?? 0, field.constraints?.maxChoices ?? 0);
+  }
+
+  protected removeOption(fieldKey: string, optionKey: string): void {
+    this.updateOptions(fieldKey, (options, field) => this.canRemoveOption(field)
+      ? options.filter(option => option.optionKey !== optionKey) : options);
+  }
+
+  protected moveOption(fieldKey: string, optionKey: string, offset: -1 | 1): void {
+    this.updateOptions(fieldKey, options => {
+      const index = options.findIndex(option => option.optionKey === optionKey);
+      const destination = index + offset;
+      if (index < 0 || destination < 0 || destination >= options.length) return options;
+
+      const reordered = [...options];
+      [reordered[index], reordered[destination]] = [reordered[destination], reordered[index]];
+      return reordered;
+    });
+  }
+
+  private updateOptions(fieldKey: string, update: (options: NonNullable<SurveyField['options']>, field: SurveyField) =>
+    NonNullable<SurveyField['options']>): void {
+    if (this.busy()) return;
+    this.fields.update(fields => fields.map(field => field.fieldKey === fieldKey && this.isChoiceField(field) ? {
+      ...field, options: update(field.options ?? [], field),
+    } : field));
+  }
+
   protected removeField(key: string): void {
     this.fields.update(items => items.filter(item => item.fieldKey !== key));
   }
@@ -570,7 +633,7 @@ export class AqManagement {
     const form = this.forms.items().find(item => item.id === this.formId());
     const target = this.targets.items().find(item => item.id === this.targetId());
     const version = kind === 'common' ? form?.versionNo : target?.versionNo;
-    if (!version || this.fields().some(field => !field.label.trim())) return;
+    if (!version || this.invalidQuestionLabels()) return;
     const path = kind === 'common' ? 'forms/' + aqSegment(form!.id) + '/versions'
       : 'survey-targets/' + aqSegment(target!.id) + '/question-set-versions';
     const currentKeys = new Set(this.fields().map(field => field.fieldKey));

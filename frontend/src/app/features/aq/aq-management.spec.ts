@@ -8,7 +8,7 @@ import { AqManagement } from './aq-management';
 
 describe('AqManagement workspace navigation', () => {
   const fields: SurveyField[] = [
-    { fieldKey: 'first', label: 'First', type: 'text', required: true },
+    { fieldKey: 'first', label: 'First', type: 'text', required: true, options: [] },
     { fieldKey: 'second', label: 'Second', type: 'singleChoice', required: false,
       options: [{ optionKey: 'a', label: 'Option A' }, { optionKey: 'b', label: 'Option B' }] },
   ];
@@ -82,10 +82,84 @@ describe('AqManagement workspace navigation', () => {
     harness.detectChanges();
     expect(getUp()[0].getAttribute('aria-label')).toContain('Second');
     expect(getUp()[1].getAttribute('aria-label')).toContain('First');
-    expect(root.textContent).toContain('Option A');
-    expect(root.textContent).toContain('Option B');
+    expect(Array.from(root.querySelectorAll<HTMLInputElement>('[data-testid="aq-option-label"]'), input => input.value))
+      .toEqual(['Option A', 'Option B']);
     expect(fields.map(field => field.fieldKey)).toEqual(['first', 'second']);
     expect(command).not.toHaveBeenCalled();
+  });
+
+  it('duplicates a question with fresh keys and publishes edits independently of the original', async () => {
+    command.mockReturnValue(of({ id: 'new-version' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+
+    root.querySelectorAll<HTMLButtonElement>('[data-testid="aq-question-duplicate"]')[1].click();
+    harness.detectChanges();
+    const options = root.querySelectorAll<HTMLInputElement>('[data-testid="aq-option-label"]');
+    expect(Array.from(options, input => input.value)).toEqual(['Option A', 'Option B', 'Option A', 'Option B']);
+    const publish = root.querySelector<HTMLButtonElement>('[data-testid="aq-publish-common"]')!;
+
+    options[2].value = ' ';
+    options[2].dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    expect(publish.disabled).toBe(true);
+    expect(command).not.toHaveBeenCalled();
+
+    options[2].value = 'Edited copy';
+    options[2].dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    expect(publish.disabled).toBe(false);
+    expect(options[0].value).toBe('Option A');
+    publish.click();
+
+    const [method, path, request] = command.mock.calls[0];
+    expect(method).toBe('POST');
+    expect(path).toBe('forms/form/versions');
+    expect(request.expectedVersionNo).toBe(1);
+    expect(request.compatibility).toBeUndefined();
+    expect(request.fields).toHaveLength(3);
+    const [original, copy] = request.fields.slice(1) as SurveyField[];
+    expect(original).toEqual(fields[1]);
+    expect(copy).toMatchObject({ label: 'Second', type: 'singleChoice', required: false });
+    expect(copy.fieldKey).not.toBe(original.fieldKey);
+    expect(copy.options?.map(option => option.label)).toEqual(['Edited copy', 'Option B']);
+    const keys = [...original.options!, ...copy.options!].map(option => option.optionKey);
+    expect(new Set(keys).size).toBe(4);
+  });
+
+  it('adds, reorders and removes choices while keeping retained option keys', async () => {
+    command.mockReturnValue(of({ id: 'new-version' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+    const addButtons = root.querySelectorAll<HTMLButtonElement>('[data-testid="aq-option-add"]');
+    expect(addButtons).toHaveLength(1);
+    const getButtons = (action: string) =>
+      root.querySelectorAll<HTMLButtonElement>(`[data-testid="aq-option-${action}"]`);
+    expect(getButtons('remove')[0].disabled).toBe(true);
+    addButtons[0].click();
+    harness.detectChanges();
+
+    const newOption = root.querySelectorAll<HTMLInputElement>('[data-testid="aq-option-label"]')[2];
+    newOption.value = 'New choice';
+    newOption.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    getButtons('move-up')[2].click();
+    harness.detectChanges();
+    getButtons('remove')[2].click();
+    harness.detectChanges();
+
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-publish-common"]')!.click();
+    const [, , request] = command.mock.calls[0];
+    expect(request.fields[1].options).toEqual([
+      { optionKey: 'a', label: 'Option A' },
+      { optionKey: expect.any(String), label: 'New choice' },
+    ]);
+    expect(['a', 'b']).not.toContain(request.fields[1].options[1].optionKey);
+    expect(fields[1].options?.map(option => option.optionKey)).toEqual(['a', 'b']);
   });
 
   it('follows each management list cursor at page 26 and retains prior selections', async () => {
