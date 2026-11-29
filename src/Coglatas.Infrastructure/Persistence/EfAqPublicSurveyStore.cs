@@ -45,6 +45,7 @@ public sealed class EfAqPublicSurveyStore(
                             target.FormDefinitionId == campaign.FormDefinitionId && definition.DeletedAt == null &&
                             definition.Purpose == FormPurpose.Survey && schema.SurveyTargetId == target.Id &&
                             schema.FormDefinitionId == definition.Id && campaign.IsPublished &&
+                            schema.BranchSnapshotJson == null &&
                             targetCode.EventId == null && targetCode.RevokedAtUtc == null &&
                             targetCode.ProtectedReprintValue != null
                         select new
@@ -289,7 +290,7 @@ public sealed class EfAqPublicSurveyStore(
                             join presentation in context.Set<Presentation>() on target.PresentationId equals presentation.Id
                             where target.Id == code.SurveyTargetId && target.EventId == campaign.EventId &&
                                 target.EventId == presentation.EventId && schema.SurveyTargetId == target.Id &&
-                                schema.FormDefinitionId == target.FormDefinitionId &&
+                                schema.FormDefinitionId == target.FormDefinitionId && schema.BranchSnapshotJson == null &&
                                 target.FormDefinitionId == campaign.FormDefinitionId &&
                                 campaign.IsPublished && definition.DeletedAt == null && definition.Purpose == FormPurpose.Survey
                             select new PublicTargetRow(target, campaign, settings, schema, definition, presentation.ProjectId))
@@ -425,7 +426,7 @@ public sealed class EfAqPublicSurveyStore(
         AqPublicWritePlan plan)
     {
         var submission = FormSubmission.SubmitSurvey(
-            target.Definition, target.Target, target.Schema, plan.Answers, plan.SubmittedAt);
+            target.Definition, target.Target, target.Schema, plan.Answers, plan.SubmittedAt, target.Components);
         var identity = SurveyRespondentIdentity.Create(
             submission, target.Target, target.Settings, plan.RespondentName, plan.AccountUserId is not null,
             plan.AccountUserId, plan.SubmittedAt);

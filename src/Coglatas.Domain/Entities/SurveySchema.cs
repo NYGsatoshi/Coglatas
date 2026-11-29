@@ -175,6 +175,8 @@ internal static class SurveySchemaSnapshot
     internal static string WritePart<T>(T value) => JsonSerializer.Serialize(value, Options);
 }
 
+public sealed record PublishedSurveyComponentSnapshots(string Common, string Additional);
+
 public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
 {
     private PublishedSurveySchema()
@@ -249,6 +251,50 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
 
     internal void SetNewAppearance(PublishedSurveyAppearance appearance) =>
         AppearanceSnapshotJson = appearance.WriteSnapshot();
+
+    internal FormFieldDefinition[] ReadSubmissionFields() =>
+        Fields.OrderBy(link => link.SortOrder).Select(link =>
+            link.FormFieldDefinition ?? throw new ArgumentException("The published fields are required.")).ToArray();
+
+    public SurveyBranchPathResult ValidateSubmissionAnswers(IReadOnlyDictionary<string, JsonElement> answers,
+        PublishedSurveyComponentSnapshots? components = null)
+    {
+        var fields = ReadSubmissionFields();
+        if (BranchSnapshotJson is not null && components is null)
+            throw new InvalidOperationException("Branch admission requires the pinned published component snapshots.");
+
+        var branches = components is null ? null
+            : ReadBranchSnapshot(components.Common, components.Additional, BranchSnapshotJson, SchemaDigest);
+        if (branches is not null)
+        {
+            branches.RequirePublishedFields(fields.Select(field => field.ToSurveyField()).ToArray());
+            return answers.Count == 0
+                ? new SurveyBranchPathResult([], SurveyBranchAnswerError.Empty)
+                : branches.ValidateAnswers(answers);
+        }
+
+        if (answers.Count == 0)
+            return new SurveyBranchPathResult([], SurveyBranchAnswerError.Empty);
+
+        var remaining = answers.ToDictionary(answer => answer.Key, answer => answer.Value, StringComparer.Ordinal);
+        var reached = new List<string>();
+        foreach (var field in fields)
+        {
+            reached.Add(field.FieldKey);
+            if (remaining.Remove(field.FieldKey, out var value))
+            {
+                if (!field.ToSurveyField().Accepts(value))
+                    return new SurveyBranchPathResult(reached.AsReadOnly(), SurveyBranchAnswerError.Invalid, field.FieldKey);
+            }
+            else if (field.IsRequired)
+            {
+                return new SurveyBranchPathResult(reached.AsReadOnly(), SurveyBranchAnswerError.Required, field.FieldKey);
+            }
+        }
+
+        return new SurveyBranchPathResult(reached.AsReadOnly(),
+            remaining.Count != 0 ? SurveyBranchAnswerError.OutsidePath : null);
+    }
 
     public static PublishedSurveySchema AssembleInactiveBranch(
         SurveyTarget target, FormVersion common, SurveyBranchPublication revision)
