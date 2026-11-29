@@ -3,6 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize, map } from 'rxjs';
 import { AqApi, aqSegment } from './aq-api';
 import { aqCreatePoster, aqPngBlob, aqReadLogo } from './aq-qr-poster';
+import { AqProjectLinkShare } from './aq-project-link-share';
 
 export const AQ_QR_ARTIFACTS = new InjectionToken<{
   readLogo: typeof aqReadLogo;
@@ -35,6 +36,7 @@ export function validAqQrShare(value: AqQrShareData, program = false): boolean {
 
 @Component({
   selector: 'app-aq-qr-share',
+  imports: [AqProjectLinkShare],
   templateUrl: './aq-qr-share.html',
   styleUrl: './aq-qr-share.css',
 })
@@ -42,6 +44,7 @@ export class AqQrShare {
   readonly campaignId = input('');
   readonly targetId = input('');
   readonly eventId = input('');
+  readonly projectId = input('');
   readonly suspended = input(false);
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
@@ -58,6 +61,14 @@ export class AqQrShare {
   protected readonly printing = signal(false);
   protected readonly downloading = signal(false);
   protected readonly sharing = signal(false);
+  protected readonly projectShareOpen = signal(false);
+  protected readonly refreshProjectShareUrl = () => {
+    const event = this.eventId();
+    return this.readSnapshot(event, this.campaignId(), this.targetId()).pipe(map(value => {
+      if (this.suspended() || !validAqQrShare(value, !!event)) throw new Error('The public link is unavailable');
+      return value.surveyUrl;
+    }));
+  };
   private generation = 0;
   private logoGeneration = 0;
   private lastResource = '';
@@ -75,6 +86,7 @@ export class AqQrShare {
       this.lastResource = resource;
       const generation = ++this.generation;
       this.share.set(null);
+      this.projectShareOpen.set(false);
       if (changed) this.logo.set('');
       ++this.logoGeneration;
       this.logoLoading.set(false);
@@ -87,12 +99,7 @@ export class AqQrShare {
       const canRead = !suspended && (!!event || (!!campaign && !!target));
       this.loading.set(canRead);
       if (!canRead) return;
-      const snapshot = event
-        ? this.api.read<{ title: string; programUrl: string; pngBase64: string }>(this.programPath(event) + '/qr-share').pipe(
-          map(value => ({ title: value.title || '発表一覧', surveyUrl: value.programUrl, pngBase64: value.pngBase64 })),
-        )
-        : this.api.read<AqQrShareData>('survey-campaigns/' + aqSegment(campaign) + '/qr-share', { targetId: target });
-      const subscription = snapshot.subscribe({
+      const subscription = this.readSnapshot(event, campaign, target).subscribe({
         next: value => {
           if (generation !== this.generation) return;
           this.loading.set(false);
@@ -112,6 +119,14 @@ export class AqQrShare {
         if (this.projection) this.closeProjection(this.projection.dialog);
       });
     });
+  }
+
+  private readSnapshot(event: string, campaign: string, target: string) {
+    return event
+      ? this.api.read<{ title: string; programUrl: string; pngBase64: string }>(this.programPath(event) + '/qr-share').pipe(
+        map(value => ({ title: value.title || '発表一覧', surveyUrl: value.programUrl, pngBase64: value.pngBase64 })),
+      )
+      : this.api.read<AqQrShareData>('survey-campaigns/' + aqSegment(campaign) + '/qr-share', { targetId: target });
   }
 
   protected refresh(): void {

@@ -41,7 +41,7 @@
         <button type="button" (click)="rotateProgram()">発表一覧リンクを発行または更新</button>
       </fieldset>
       @if (event.settings.programPublished) {
-        <app-aq-qr-share [eventId]="eventId" [suspended]="busy()" />
+        <app-aq-qr-share [eventId]="eventId" [projectId]="projectId()" [suspended]="busy()" />
       }
       <app-aq-qr-history [path]="eventPath() + '/program-code/qr-history'" label="発表一覧のQR作成履歴" />
     </section>
@@ -232,7 +232,7 @@
           </div>
         }
         @if (selectedTarget()) {
-          <app-aq-qr-share [campaignId]="campaignId()" [targetId]="targetId()" [suspended]="busy()" />
+          <app-aq-qr-share [campaignId]="campaignId()" [targetId]="targetId()" [projectId]="projectId()" [suspended]="busy()" />
           <app-aq-qr-history [path]="campaignQrHistoryPath()" [targetId]="targetId()" label="この発表のQR作成履歴" />
         }
         <div class="aq-actions">
