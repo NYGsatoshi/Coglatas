@@ -323,21 +323,20 @@ public sealed class AqOperatorHostedPostgreSqlTests
         var history = await db.AuditLogs.AsNoTracking()
             .Where(row => row.Action == "aq.distribution.qr.generate").ToArrayAsync();
         Assert.Equal(expected.Length, history.Length);
+        var expectedHistory = expected.Select(entry => ((Guid?)actor, project.TenantId, (Guid?)project.WorkspaceId,
+            (Guid?)project.Id, entry.EntityId, entry.EntityType, entry.Format));
         var observed = history.Select(row =>
         {
-            Assert.Equal(actor, row.ActorUserId);
-            Assert.Equal(project.TenantId, row.TenantId);
-            Assert.Equal(project.WorkspaceId, row.WorkspaceId);
-            Assert.Equal(project.Id, row.ProjectId);
             Assert.Null(row.Summary);
             Assert.Null(row.IpAddress);
             Assert.Null(row.UserAgent);
             using var metadata = JsonDocument.Parse(row.MetadataJson!);
             Assert.Equal(["format", "outcome"], metadata.RootElement.EnumerateObject().Select(item => item.Name).Order());
             Assert.Equal("generated", metadata.RootElement.GetProperty("outcome").GetString());
-            return (row.EntityId!.Value, row.EntityType, metadata.RootElement.GetProperty("format").GetString()!);
+            return (row.ActorUserId, row.TenantId, row.WorkspaceId, row.ProjectId, row.EntityId!.Value,
+                row.EntityType, metadata.RootElement.GetProperty("format").GetString()!);
         });
-        Assert.Equal(expected.Order(), observed.Order());
+        Assert.Equal(expectedHistory.Order(), observed.Order());
     }
 
     [PostgreSqlFact]
