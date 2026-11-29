@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -9,6 +10,7 @@ using Coglatas.Application;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
+using Coglatas.Application.Files;
 using Coglatas.Application.Notifications;
 using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Entities;
@@ -1491,6 +1493,32 @@ public sealed class HttpTenantIsolationTests
         controls.Observe(deniedDownload, downloadRoute, "CROSS_TENANT", HttpStatusCode.BadRequest,
             "FileDownloadFailed", "FOREIGN_FILE_HIDDEN_WITHOUT_NAME_OR_STORAGE_IDENTIFIERS");
         await controls.SaveAsync();
+    }
+
+    [Fact]
+    public async Task AttachmentDetailRedactsConfidentialMetadataForAnAuthorizedReader()
+    {
+        await using var app = await HttpTenantIsolationTestApp.CreateAsync();
+        var data = app.Data;
+        var attachment = await app.GetAttachmentForFileAsync(data.TenantA, data.FileA.Id);
+        Assert.NotEqual(data.CrossTenantUser.Id, attachment.UploadedByUserId);
+
+        using var response = await app.SendAsync(data.CrossTenantUser, data.TenantA.Slug, $"/api/attachments/{attachment.Id:D}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var detail = await response.Content.ReadFromJsonAsync<AttachmentResponse>();
+        Assert.NotNull(detail);
+        Assert.Equal(attachment.Id, detail.Id);
+        Assert.Equal(data.FileA.Id, detail.FileObjectId);
+        Assert.Equal(attachment.OwnerId, detail.OwnerId);
+        Assert.Equal(data.FileA.SizeBytes, detail.FileSize);
+        Assert.Equal("[redacted:file]", detail.OriginalFileName);
+        Assert.Null(detail.UploadedByUserId);
+
+        using var denied = await app.SendAsync(data.CrossTenantUser, data.TenantB.Slug, $"/api/attachments/{attachment.Id:D}");
+        Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
+        using var error = JsonDocument.Parse(await denied.Content.ReadAsStringAsync());
+        Assert.Equal("Attachment not found.", error.RootElement.GetProperty("error").GetString());
     }
 
     [Fact]
@@ -6049,6 +6077,14 @@ public sealed class HttpTenantIsolationTests
             Assert.InRange(notifications.Length, 0, 100);
             Assert.InRange(outbox.Length, 0, 100);
             return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { messages, notifications, outbox })));
+        }
+
+        public async Task<Attachment> GetAttachmentForFileAsync(Tenant tenant, Guid fileObjectId)
+        {
+            await using var scope = App.Services.CreateAsyncScope();
+            scope.ServiceProvider.GetRequiredService<CurrentTenantService>().SetTenant(tenant.Id, tenant.Slug);
+            var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            return await dbContext.Attachments.AsNoTracking().SingleAsync(row => row.FileObjectId == fileObjectId);
         }
 
         public async Task<string> GetFileMutationDigestAsync(Guid tenantId, string tenantSlug)

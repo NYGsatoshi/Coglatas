@@ -1385,6 +1385,16 @@ Storage and metadata are separate failure domains. Upload implementations must c
 
 Messaging must reference canonical, authorized file or attachment IDs. It must not accept client-supplied storage keys, stored filenames, or internal file paths as proof of an uploaded file.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:113c1191670e7af5279695083145717e4a03527231445fc563d5b4444b856e2c -->
+
+## Attachment details
+
+After authorizing access to the attachment, `GET /api/attachments/{attachmentId}` applies the canonical `FileMetadata` field policy. The standard policy returns `originalFileName` as `[redacted:file]` and `uploadedByUserId` as `null`. Attachment and file IDs remain available to authorized readers.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 ## CSRF And Browser Calls
 
 When cookie auth and `Security:EnableCsrfProtection` are enabled, unsafe browser requests must include the `X-CSRF-Token` header obtained from `GET /api/security/csrf-token`.
