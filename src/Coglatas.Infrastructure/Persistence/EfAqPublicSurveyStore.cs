@@ -17,7 +17,8 @@ public sealed class EfAqPublicSurveyStore(
     ICurrentTenantAccessor currentTenant,
     IAqPublicProjectionCodec codec,
     IClock clock,
-    ISurveyFeedbackInvalidation invalidation) : IAqPublicSurveyStore
+    ISurveyFeedbackInvalidation invalidation,
+    IAqSyntheticSubmissionQueue? syntheticQueue = null) : IAqPublicSurveyStore
 {
     public Task<AqPublicProgram?> ReadProgramAsync(
         string codeDigest, string? cursor, int pageSize, CancellationToken cancellationToken) =>
@@ -146,6 +147,23 @@ public sealed class EfAqPublicSurveyStore(
         {
             var result = await InPublicScopeAsync<AqPublicCommandResult>(codeDigest, isProgram: false, async (code, token) =>
             {
+                Guid? campaignId = null;
+                if (syntheticQueue is not null)
+                {
+                    // The queue identity comes from a scoped read whose connection closes before the wait.
+                    // The transaction still rechecks the current authority and capacity below.
+                    campaignId = await context.Set<SurveyTarget>().AsNoTracking()
+                        .Where(row => row.Id == code.SurveyTargetId && row.TenantId == code.TenantId)
+                        .Select(row => (Guid?)row.CampaignId)
+                        .SingleOrDefaultAsync(token);
+                    if (campaignId is null)
+                        return AqPublicCommandResult.Reject("NotFound");
+                }
+
+                using var permit = campaignId is { } id ? await syntheticQueue!.AcquireAsync(id, token) : null;
+                if (campaignId is not null && permit is null)
+                    return AqPublicCommandResult.Reject("ConcurrentModification");
+
                 // Rotation updates the code before the target. Take the shared
                 // code authority before serializing campaign and target capacity.
                 await using var transaction = await context.Database.BeginTransactionAsync(token);
