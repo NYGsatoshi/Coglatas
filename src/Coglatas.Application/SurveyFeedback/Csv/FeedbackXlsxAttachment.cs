@@ -12,16 +12,16 @@ internal sealed class FeedbackXlsxAttachment : IFeedbackExportAttachment
     private const string MainNamespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private static readonly DateTimeOffset EntryTimestamp = new(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
-    private readonly MemoryStream output;
-    private readonly ZipArchive archive;
-    private readonly XmlWriter sheet;
-    private int rowNumber;
-    private bool disposed;
+    private readonly MemoryStream _output;
+    private readonly ZipArchive _archive;
+    private readonly XmlWriter _sheet;
+    private int _rowNumber;
+    private bool _disposed;
 
     public FeedbackXlsxAttachment(MemoryStream output, IReadOnlyList<string> columns)
     {
-        this.output = output;
-        archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
+        _output = output;
+        _archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
         WritePart("[Content_Types].xml", """
             <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
               <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
@@ -47,12 +47,12 @@ internal sealed class FeedbackXlsxAttachment : IFeedbackExportAttachment
             </Relationships>
             """);
 
-        sheet = XmlWriter.Create(OpenPart("xl/worksheets/sheet1.xml"), new XmlWriterSettings
+        _sheet = XmlWriter.Create(OpenPart("xl/worksheets/sheet1.xml"), new XmlWriterSettings
         {
             Encoding = new UTF8Encoding(false), CloseOutput = true, NewLineHandling = NewLineHandling.Entitize
         });
-        sheet.WriteStartElement("worksheet", MainNamespace);
-        sheet.WriteStartElement("sheetData", MainNamespace);
+        _sheet.WriteStartElement("worksheet", MainNamespace);
+        _sheet.WriteStartElement("sheetData", MainNamespace);
         var header = columns.Select(column => new FeedbackExportCell(column, JsonValueKind.String)).ToArray();
         WriteRow(header, columns);
     }
@@ -63,36 +63,36 @@ internal sealed class FeedbackXlsxAttachment : IFeedbackExportAttachment
             return false;
 
         WriteRow(cells, authorizedValues);
-        return output.Length <= FeedbackCsvFormatter.MaxBytes;
+        return _output.Length <= FeedbackCsvFormatter.MaxBytes;
     }
 
     public bool TryComplete()
     {
-        sheet.WriteEndElement();
-        sheet.WriteEndElement();
+        _sheet.WriteEndElement();
+        _sheet.WriteEndElement();
         Dispose();
-        return output.Length <= FeedbackCsvFormatter.MaxBytes;
+        return _output.Length <= FeedbackCsvFormatter.MaxBytes;
     }
 
     public void Dispose()
     {
-        if (disposed)
+        if (_disposed)
             return;
 
-        disposed = true;
+        _disposed = true;
         try
         {
-            sheet.Dispose();
+            _sheet.Dispose();
         }
         finally
         {
-            archive.Dispose();
+            _archive.Dispose();
         }
     }
 
     private Stream OpenPart(string path)
     {
-        var part = archive.CreateEntry(path, CompressionLevel.Fastest);
+        var part = _archive.CreateEntry(path, CompressionLevel.Fastest);
         part.LastWriteTime = EntryTimestamp;
         return part.Open();
     }
@@ -105,17 +105,17 @@ internal sealed class FeedbackXlsxAttachment : IFeedbackExportAttachment
 
     private void WriteRow(IReadOnlyList<FeedbackExportCell> cells, IReadOnlyList<string> values)
     {
-        var row = (++rowNumber).ToString(CultureInfo.InvariantCulture);
-        sheet.WriteStartElement("row", MainNamespace);
-        sheet.WriteAttributeString("r", row);
+        var row = (++_rowNumber).ToString(CultureInfo.InvariantCulture);
+        _sheet.WriteStartElement("row", MainNamespace);
+        _sheet.WriteAttributeString("r", row);
         for (var index = 0; index < cells.Count; index++)
         {
-            sheet.WriteStartElement("c", MainNamespace);
-            sheet.WriteAttributeString("r", (char)('A' + index) + row);
+            _sheet.WriteStartElement("c", MainNamespace);
+            _sheet.WriteAttributeString("r", (char)('A' + index) + row);
             WriteCell(cells[index].Kind, values[index]);
-            sheet.WriteEndElement();
+            _sheet.WriteEndElement();
         }
-        sheet.WriteEndElement();
+        _sheet.WriteEndElement();
     }
 
     private void WriteCell(JsonValueKind kind, string value)
@@ -126,11 +126,11 @@ internal sealed class FeedbackXlsxAttachment : IFeedbackExportAttachment
                 return;
             case JsonValueKind.True:
             case JsonValueKind.False:
-                sheet.WriteAttributeString("t", "b");
-                sheet.WriteElementString("v", MainNamespace, kind == JsonValueKind.True ? "1" : "0");
+                _sheet.WriteAttributeString("t", "b");
+                _sheet.WriteElementString("v", MainNamespace, kind == JsonValueKind.True ? "1" : "0");
                 return;
             case JsonValueKind.Number when HasSpreadsheetPrecision(value):
-                sheet.WriteElementString("v", MainNamespace, value);
+                _sheet.WriteElementString("v", MainNamespace, value);
                 return;
             default:
                 WriteTextCell(value);
@@ -141,13 +141,13 @@ internal sealed class FeedbackXlsxAttachment : IFeedbackExportAttachment
     private void WriteTextCell(string value)
     {
         // Inline strings preserve user text without creating a formula cell.
-        sheet.WriteAttributeString("t", "inlineStr");
-        sheet.WriteStartElement("is", MainNamespace);
-        sheet.WriteStartElement("t", MainNamespace);
-        sheet.WriteAttributeString("xml", "space", XmlNamespace, "preserve");
-        sheet.WriteString(EscapeSpreadsheetText(value));
-        sheet.WriteEndElement();
-        sheet.WriteEndElement();
+        _sheet.WriteAttributeString("t", "inlineStr");
+        _sheet.WriteStartElement("is", MainNamespace);
+        _sheet.WriteStartElement("t", MainNamespace);
+        _sheet.WriteAttributeString("xml", "space", XmlNamespace, "preserve");
+        _sheet.WriteString(EscapeSpreadsheetText(value));
+        _sheet.WriteEndElement();
+        _sheet.WriteEndElement();
     }
 
     private static bool HasSpreadsheetPrecision(string value) =>

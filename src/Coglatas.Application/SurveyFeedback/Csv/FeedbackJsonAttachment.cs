@@ -4,54 +4,54 @@ namespace Coglatas.Application.SurveyFeedback.Csv;
 
 internal sealed class FeedbackJsonAttachment : IFeedbackExportAttachment
 {
-    private readonly Utf8JsonWriter writer;
-    private readonly IReadOnlyList<string> columns;
+    private readonly Utf8JsonWriter _writer;
+    private readonly IReadOnlyList<string> _columns;
 
     public FeedbackJsonAttachment(MemoryStream output, string mode, IReadOnlyList<string> columns)
     {
-        this.columns = columns;
-        writer = new Utf8JsonWriter(output);
-        writer.WriteStartObject();
-        writer.WriteNumber("schemaVersion", 1);
-        writer.WriteString("mode", mode);
-        writer.WriteString("timeZone", "UTC");
-        writer.WriteStartArray("columns");
+        _columns = columns;
+        _writer = new Utf8JsonWriter(output);
+        _writer.WriteStartObject();
+        _writer.WriteNumber("schemaVersion", 1);
+        _writer.WriteString("mode", mode);
+        _writer.WriteString("timeZone", "UTC");
+        _writer.WriteStartArray("columns");
         foreach (var column in columns)
-            writer.WriteStringValue(column);
-        writer.WriteEndArray();
-        writer.WriteStartArray("rows");
+            _writer.WriteStringValue(column);
+        _writer.WriteEndArray();
+        _writer.WriteStartArray("rows");
     }
 
     public bool TryWriteRow(FeedbackExportCell[] cells, string[] authorizedValues)
     {
-        writer.WriteStartObject();
-        for (var index = 0; index < columns.Count; index++)
+        _writer.WriteStartObject();
+        for (var index = 0; index < _columns.Count; index++)
         {
-            writer.WritePropertyName(columns[index]);
+            _writer.WritePropertyName(_columns[index]);
             switch (cells[index].Kind)
             {
                 case JsonValueKind.String:
-                    writer.WriteStringValue(authorizedValues[index]);
+                    _writer.WriteStringValue(authorizedValues[index]);
                     break;
                 case JsonValueKind.Null:
-                    writer.WriteNullValue();
+                    _writer.WriteNullValue();
                     break;
                 default:
-                    writer.WriteRawValue(authorizedValues[index]);
+                    _writer.WriteRawValue(authorizedValues[index]);
                     break;
             }
         }
-        writer.WriteEndObject();
-        return writer.BytesCommitted + writer.BytesPending <= FeedbackCsvFormatter.MaxBytes;
+        _writer.WriteEndObject();
+        return _writer.BytesCommitted + _writer.BytesPending <= FeedbackCsvFormatter.MaxBytes;
     }
 
     public bool TryComplete()
     {
-        writer.WriteEndArray();
-        writer.WriteEndObject();
-        writer.Flush();
-        return writer.BytesCommitted <= FeedbackCsvFormatter.MaxBytes;
+        _writer.WriteEndArray();
+        _writer.WriteEndObject();
+        _writer.Flush();
+        return _writer.BytesCommitted <= FeedbackCsvFormatter.MaxBytes;
     }
 
-    public void Dispose() => writer.Dispose();
+    public void Dispose() => _writer.Dispose();
 }

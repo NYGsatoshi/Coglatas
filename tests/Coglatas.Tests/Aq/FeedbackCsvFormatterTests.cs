@@ -224,7 +224,11 @@ public sealed class FeedbackCsvFormatterTests
         Assert.Equal(csv.Value!.SourceDigest, xlsx.Value!.SourceDigest);
         using var bytes = new MemoryStream(xlsx.Value.Content);
         using var workbook = new ZipArchive(bytes);
-        Assert.NotNull(workbook.GetEntry("[Content_Types].xml"));
+        using var manifest = workbook.GetEntry("[Content_Types].xml")!.Open();
+        XNamespace manifestNamespace = "http://schemas.openxmlformats.org/package/2006/content-types";
+        Assert.Contains(XDocument.Load(manifest).Descendants(manifestNamespace + "Override"), item =>
+            item.Attribute("PartName")?.Value == "/xl/workbook.xml" &&
+            item.Attribute("ContentType")?.Value == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml");
         Assert.NotNull(workbook.GetEntry("_rels/.rels"));
         Assert.NotNull(workbook.GetEntry("xl/_rels/workbook.xml.rels"));
         Assert.NotNull(workbook.GetEntry("xl/workbook.xml"));
