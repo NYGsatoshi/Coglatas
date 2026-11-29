@@ -1,0 +1,18 @@
+# Native auto-merge CI gate and branch updates
+
+The `automerge-all-ci` Actions job runs on every PR revision and native auto-merge state change. A manual PR receives explicit success, not a skipped job, after the live API confirms auto-merge is off. An opted-in PR waits for applicable CI on the exact revision: the original six required contexts must report actual success, expected ordinary PR workflows are derived from YAML filters, unfiltered matching push workflows must exist, and all observed PR/push runs, latest check runs and commit statuses are evaluated. Pending, missing, failed, cancelled, timed-out and neutral evidence do not pass. Existing deliberately routed non-required Actions jobs may report skipped. The gate never skips itself and excludes itself from evaluation. Manual-only and scheduled workflows are not required solely because a PR exists.
+
+The updater runs on trusted main pushes, every ten minutes, and on manual dispatch. It uses GitHub's update-branch API with an expected head SHA. It rejects non-opted-in, draft, conflicting, shared-head, fork, default-head and already-current PRs. It re-reads live opt-in and branch identity immediately before mutation. It does not merge PRs or force-push.
+
+## Owner rollout (not performed by this PR)
+
+1. Configure the protected environment `automerge-branch-update` for main only, with environment secret `AUTOMERGE_UPDATE_TOKEN`: an expiring fine-grained owner PAT restricted to this repository and the necessary Pull requests: write and Contents: read permissions. GitHub may require additional permission for changes touching workflow files. Do not expose the credential to PR workflows. The owner identity is necessary to preserve the existing owner-only SonarCloud push lane, and ordinary GITHUB_TOKEN has event-recursion restrictions.
+2. Review and merge after hosted CI. Verify both opt-in states, conflicting branches, a base advance, updated PR CI and the owner-only SonarCloud lane on disposable same-repository PRs.
+3. Once a successful `automerge-all-ci` check is available, add `{"context":"automerge-all-ci","integration_id":15368}` to the active default-branch ruleset (Coglatas Main Protection - Owner Only). Preserve the six current required contexts, strict up-to-date enforcement and all review/bypass rules. Ensure existing open PRs have the new check before enforcement. Do not import retired ruleset payloads.
+4. Observe the first controlled native auto-merge.
+
+## Native limitations
+
+GitHub does not provide an atomic rule conditional on native auto-merge state. A prior manual-PR success on the same SHA can briefly satisfy the gate before GitHub delivers auto_merge_enabled; auto-merge can win that race. A check can register or be rerun after the last green snapshot, and the update-branch endpoint cannot atomically check the auto-merge opt-in. The workflow reduces these windows but cannot guarantee atomic enforcement. For a hard guarantee, use an application-controlled merge controller or require all CI for every merge. Until then, enable auto-merge before the other required checks finish or on a fresh revision. The updater excludes shared heads and forks rather than making ambiguous changes. GitHub's 300-file path-filter limit can cause a conservative block; activity-specific and path-filtered push producers are checked when observed. Unrecognized filter syntax fails closed. A skipped analysis is not proof it ran.
+
+The bounded 225-minute gate polls every minute and requires two identical green observations; large opt-in batches can consume runner capacity and API quota. A timed-out gate must be rerun after CI is repaired. The schedule is best effort. Leave the check advisory if safe rollout cannot be established.
