@@ -173,7 +173,8 @@ public sealed class AqOperatorHostedPostgreSqlTests
             var publicPresentation = Assert.Single(listing.GetProperty("presentations").EnumerateArray());
             Assert.Equal(code, publicPresentation.GetProperty("surveyEntryRef").GetString());
             Assert.Equal("合成発表", publicPresentation.GetProperty("title").GetString());
-            Assert.False(publicPresentation.TryGetProperty("presenterNames", out _));
+            Assert.False(publicPresentation.TryGetProperty("presenterDisplayNames", out _));
+            Assert.False(publicPresentation.TryGetProperty("startAt", out _));
 
             var shareRoute = campaignRoute + $"/qr-share?targetId={targetId:D}";
             var share = await GetAsync(host.Client, shareRoute);
