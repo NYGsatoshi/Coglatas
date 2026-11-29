@@ -43,14 +43,15 @@ public sealed class AqRosterImportController(
             return Invalid("Provide one bounded CSV file.");
         var rows = new List<AqRosterInput>();
         var diagnostics = new List<AqRosterDiagnostic>();
-        using var stream = file.OpenReadStream();
-        using var parser = new TextFieldParser(stream, new UTF8Encoding(false, true), detectEncoding: false);
-        parser.TextFieldType = FieldType.Delimited;
-        parser.HasFieldsEnclosedInQuotes = true;
-        parser.TrimWhiteSpace = false;
-        parser.SetDelimiters(",");
         try
         {
+            using var stream = file.OpenReadStream();
+            using var parser = new TextFieldParser(stream, new UTF8Encoding(false, true), detectEncoding: false);
+            parser.TextFieldType = FieldType.Delimited;
+            parser.HasFieldsEnclosedInQuotes = true;
+            parser.TrimWhiteSpace = false;
+            parser.SetDelimiters(",");
+
             var header = parser.ReadFields();
             if (header is not { Length: 4 })
                 return Invalid("The roster CSV header is invalid.");
