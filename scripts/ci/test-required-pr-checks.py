@@ -55,9 +55,9 @@ def dual_registry(context: str = "build-test-v2") -> dict[str, Any]:
 
 class RegistryTests(unittest.TestCase):
     def test_registry_matches_governance_policy(self) -> None:
-        self.assertEqual(6, len(REGISTRY["checks"]))
+        self.assertEqual(7, len(REGISTRY["checks"]))
         self.assertEqual(
-            ["build-test", "frontend-test", "security-scan", "publication-readiness", "functional-fast", "performance-fast"],
+            ["build-test", "frontend-test", "security-scan", "publication-readiness", "functional-fast", "performance-fast", "automerge-all-ci"],
             [item["context"] for item in REGISTRY["checks"]],
         )
 
@@ -145,6 +145,16 @@ jobs:
     timeout-minutes: 20
 """
         self.assertEqual([], guard.required_check_errors(".github/workflows/publication-readiness.yml", text, REGISTRY))
+
+    def test_automerge_activity_types_remain_unfiltered(self) -> None:
+        text = """
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, edited, auto_merge_enabled, auto_merge_disabled]
+"""
+        self.assertTrue(guard.has_unfiltered_event(text, "pull_request"))
+        self.assertFalse(guard.has_unfiltered_event(text.replace(", synchronize", ""), "pull_request"))
+        self.assertFalse(guard.has_unfiltered_event(text + "    paths: [src/**]\n", "pull_request"))
 
     def test_paths_filter_is_rejected(self) -> None:
         text = """
@@ -701,7 +711,7 @@ class LiveEvaluatorTests(ExactHeadTests, LiveRulesetTests):
         report = guard.evaluate_live_pr(api, "Coglatas/Coglatas", 42, REGISTRY, now=NOW)
         self.assertEqual("pass", report["decision"])
         self.assertIn(path + "&page=2", api.calls)
-        self.assertEqual(6, len(report["exact_head"]["gates"]))
+        self.assertEqual(7, len(report["exact_head"]["gates"]))
 
     def test_invalid_authoritative_pr_stops_before_downstream_api_reads(self) -> None:
         for payload in (

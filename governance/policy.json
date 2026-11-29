@@ -114,6 +114,12 @@
             "workflow": ".github/workflows/performance-api.yml",
             "job": "gate",
             "context": "performance-fast"
+          },
+          {
+            "kind": "workflow-job",
+            "workflow": ".github/workflows/automerge-all-ci.yml",
+            "job": "automerge-all-ci",
+            "context": "automerge-all-ci"
           }
         ]
       },
@@ -134,7 +140,8 @@
         "workflows": [
           ".github/workflows/ci.yml",
           ".github/workflows/publication-readiness.yml",
-          ".github/workflows/performance-api.yml"
+          ".github/workflows/performance-api.yml",
+          ".github/workflows/automerge-all-ci.yml"
         ],
         "checks": [
           {
@@ -172,6 +179,12 @@
             "workflow": ".github/workflows/performance-api.yml",
             "job": "gate",
             "context": "performance-fast"
+          },
+          {
+            "kind": "workflow-job",
+            "workflow": ".github/workflows/automerge-all-ci.yml",
+            "job": "automerge-all-ci",
+            "context": "automerge-all-ci"
           }
         ],
         "rulesets": [

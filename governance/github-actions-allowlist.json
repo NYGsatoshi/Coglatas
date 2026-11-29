@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "requiredWorkflows": [
+    ".github/workflows/automerge-all-ci.yml",
     ".github/workflows/ci.yml",
     ".github/workflows/publication-readiness.yml",
     ".github/workflows/qodana_code_quality.yml",
