@@ -128,6 +128,14 @@ export class AqApi {
     return this.http.get<{ projectId?: string }>('/api/events/' + aqSegment(id));
   }
 
+  projectWorkspaceMembers(projectId: string): Observable<{ userId: string; displayName: string }[]> {
+    return this.http.get<{ workspaceId: string }>('/api/projects/' + aqSegment(projectId)).pipe(
+      switchMap(project => this.http.get<{ userId: string; displayName: string }[]>(
+        '/api/workspaces/' + aqSegment(project.workspaceId) + '/members',
+      )),
+    );
+  }
+
   read<T>(path: string, params: Record<string, string> = {}): Observable<T> {
     return this.http.get<Envelope<T>>('/api/v1/core/' + path, { params }).pipe(map(response => response.data));
   }
