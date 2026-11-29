@@ -67,7 +67,7 @@ public sealed partial class AqSurveyManagementService
             return Failure<string>(scope.ErrorDetail!);
 
         var binding = await store.FindAsync<SurveyPublicCode>(
-            code => code.EventId == eventId && code.RevokedAtUtc == null, cancellationToken);
+            row => row.EventId == eventId && row.RevokedAtUtc == null, cancellationToken);
         if (binding?.ProtectedReprintValue is not { } protectedCode ||
             codec.UnprotectEntry(protectedCode) is not { Length: 64 } code ||
             code.Any(character => character is not (>= '0' and <= '9' or >= 'a' and <= 'f')) ||
