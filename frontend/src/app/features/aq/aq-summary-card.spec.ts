@@ -1,7 +1,18 @@
 import { TestBed } from '@angular/core/testing';
+import { I18nService } from '../../core/i18n/i18n.service';
 import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
 
 describe('AqQuestionSummaryCard', () => {
+  let initialLocale: ReturnType<I18nService['locale']>;
+
+  beforeEach(() => {
+    const i18n = TestBed.inject(I18nService);
+    initialLocale = i18n.locale();
+    i18n.setLocale('ja');
+  });
+
+  afterEach(() => TestBed.inject(I18nService).setLocale(initialLocale));
+
   function render(question: QuestionSummary) {
     const fixture = TestBed.createComponent(AqQuestionSummaryCard);
     fixture.componentRef.setInput('question', question);
@@ -33,6 +44,41 @@ describe('AqQuestionSummaryCard', () => {
     expect(Array.from(table.querySelectorAll('tbody tr'), row =>
       [row.querySelector('th[scope="row"]')?.textContent, row.querySelector('td')?.textContent?.trim()]))
       .toEqual([['Blue / Sky blue', '4件'], ['Green', '3件']]);
+  });
+
+  it('switches chart and table labels while preserving source labels and released numeric values', () => {
+    const fixture = TestBed.createComponent(AqQuestionSummaryCard);
+    const value = '79228162514264337593543950334';
+    fixture.componentRef.setInput('question', {
+      fieldKey: 'protected-field', labels: ['設問', 'Earlier question'], denominator: 2,
+      // Exercise the numeric and choice renderers with a synthetic projection.
+      mean: 1, statistics: {
+        mean: value, median: value, lowerQuartile: value, upperQuartile: value,
+        populationStandardDeviation: 0, modes: [value], frequencies: [{ value, responses: 2 }],
+      },
+      distribution: [{ optionKey: 'protected-option', labels: ['選択肢 A'], responses: 1 }],
+    } satisfies QuestionSummary);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const totals = () => Array.from(root.querySelectorAll<HTMLMeterElement>('meter'), meter => [meter.value, meter.max]);
+    expect(root.lang).toBe('ja');
+    expect(root.querySelector('h3')?.textContent).toBe('設問 / Earlier question');
+    expect(root.querySelector('details summary')?.textContent).toBe('度数分布');
+    expect(root.querySelector('.aq-choice-distribution td')?.textContent?.trim()).toBe('1件');
+
+    TestBed.inject(I18nService).setLocale('en');
+    fixture.detectChanges();
+    expect(root.lang).toBe('en');
+    expect(root.querySelector('h3')?.textContent).toBe('設問 / Earlier question');
+    expect(root.querySelector('p')?.textContent).toContain('Valid responses 2');
+    expect(root.querySelector('.aq-box-values caption')?.textContent).toBe('設問 / Earlier question · Box plot values');
+    expect(root.querySelector('.aq-box-values td')?.textContent).toBe(value);
+    expect(root.querySelector('details summary')?.textContent).toBe('Frequency distribution');
+    expect(root.querySelector('.aq-frequency-axis span:last-child')?.textContent).toBe('2 responses');
+    expect(root.querySelector('.aq-choice-distribution tbody th')?.textContent).toBe('選択肢 A');
+    expect(root.querySelector('.aq-choice-distribution td')?.textContent?.trim()).toBe('1 response');
+    expect(totals()).toEqual([[2, 2], [1, 2]]);
+    expect(root.textContent).not.toContain('protected-');
   });
 
   it('keeps text counts but omits a misleading bar for an invalid or empty denominator', () => {
