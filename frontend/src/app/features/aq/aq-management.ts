@@ -206,8 +206,9 @@ export class AqManagement {
         }
         this.busy.set(false);
       },
-      error: () => {
+      error: error => {
         if (generation !== this.generation) return;
+        if (isAccessLost(error)) this.clearEventAccess();
         this.busy.set(false);
         this.failed.set(true);
       },
