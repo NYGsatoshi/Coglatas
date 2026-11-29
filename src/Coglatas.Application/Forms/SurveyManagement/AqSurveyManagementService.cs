@@ -385,8 +385,9 @@ public sealed partial class AqSurveyManagementService(
     private Task<bool> HasAsync(Guid actor, Guid workspaceId, string capability, CancellationToken token) =>
         capabilities.HasActiveGrantAsync(actor, currentTenant.TenantId, capability, CapabilityScopeType.Workspace, workspaceId, token);
 
-    private Task AuditAsync(Guid actor, string action, Guid id, CancellationToken token) =>
-        audit.LogUserActionAsync(actor, action, "AqSurveyManagement", id, cancellationToken: token);
+    private Task AuditAsync(Guid actor, string action, Guid id, CancellationToken token,
+        IReadOnlyDictionary<string, object?>? metadata = null) =>
+        audit.LogUserActionAsync(actor, action, "AqSurveyManagement", id, metadata: metadata, cancellationToken: token);
 
     private async Task<Result<AqManagementPage<TResponse>>> PageAsync<T, TResponse>(
         System.Linq.Expressions.Expression<Func<T, bool>> filter, Guid scope, string? cursor, int pageSize,
