@@ -64,8 +64,8 @@ internal static class AqResponseCapacityCutoverSql
             EXECUTE FUNCTION public.aq_consume_response_capacity();
         """;
 
-    internal const string InstallReconciliation = """
-        CREATE FUNCTION public.aq_reconcile_response_capacity(
+    internal static string InstallReconciliation(bool maintenanceSchema) => $$"""
+        CREATE FUNCTION {{(maintenanceSchema ? "aq_maintenance" : "public")}}.aq_reconcile_response_capacity(
             p_tenant_id uuid, p_history_reference uuid, p_erased_targets jsonb DEFAULT '{}'::jsonb)
         RETURNS text LANGUAGE plpgsql SET search_path = pg_catalog, public AS $function$
         DECLARE
@@ -182,6 +182,9 @@ internal static class AqResponseCapacityCutoverSql
         END
         $function$;
 
+        """;
+
+    internal const string RevokePublicReconciliation = """
         REVOKE ALL ON FUNCTION public.aq_reconcile_response_capacity(uuid, uuid, jsonb) FROM PUBLIC;
         """;
 

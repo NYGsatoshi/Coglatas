@@ -30,7 +30,8 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                 sql: "\"SurveyTargetId\" IS NOT NULL OR NOT \"ResponseCapacityAccounted\"");
 
             migrationBuilder.Sql(AqResponseCapacityCutoverSql.InstallFence);
-            migrationBuilder.Sql(AqResponseCapacityCutoverSql.InstallReconciliation);
+            migrationBuilder.Sql(AqResponseCapacityCutoverSql.InstallReconciliation(maintenanceSchema: false));
+            migrationBuilder.Sql(AqResponseCapacityCutoverSql.RevokePublicReconciliation);
         }
 
         /// <inheritdoc />

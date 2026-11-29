@@ -91,11 +91,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             }
 
             Assert.True(await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database, """
-                SELECT NOT EXISTS (
-                    SELECT 1 FROM pg_proc AS fn
-                    CROSS JOIN LATERAL aclexplode(coalesce(fn.proacl, acldefault('f', fn.proowner))) AS acl
-                    WHERE fn.oid = 'public.aq_reconcile_response_capacity(uuid,uuid,jsonb)'::regprocedure
-                        AND acl.grantee = 0 AND acl.privilege_type = 'EXECUTE');
+                SELECT NOT has_schema_privilege('pg_monitor', 'aq_maintenance', 'USAGE');
                 """));
             await AssertReconciliationDeniedToNonOwnerAsync(database, target.TenantId, historyReference);
             Assert.Equal("reconciled", await ReconcileCapacityAsync(database, target.TenantId, historyReference, mapped));
@@ -166,7 +162,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 
     private static Task<string> ReconcileCapacityAsync(string database, Guid tenantId, Guid historyReference, string erasedMap) =>
         PostgreSqlMigrationTestDatabase.ScalarAsync<string>(database,
-            "SELECT aq_reconcile_response_capacity(@tenant, @reference, CAST(@map AS jsonb));",
+            "SELECT aq_maintenance.aq_reconcile_response_capacity(@tenant, @reference, CAST(@map AS jsonb));",
             ("tenant", tenantId), ("reference", historyReference), ("map", erasedMap));
 
     private static async Task AssertReconciliationDeniedToNonOwnerAsync(string database, Guid tenantId, Guid historyReference)
@@ -175,11 +171,12 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         await connection.OpenAsync();
         await using var transaction = await connection.BeginTransactionAsync();
         await using var grant = new NpgsqlCommand("""
-            GRANT EXECUTE ON FUNCTION aq_reconcile_response_capacity(uuid, uuid, jsonb) TO pg_monitor;
+            GRANT USAGE ON SCHEMA aq_maintenance TO pg_monitor;
             SET LOCAL ROLE pg_monitor;
             """, connection, transaction);
         await grant.ExecuteNonQueryAsync();
-        await using var call = new NpgsqlCommand("SELECT aq_reconcile_response_capacity(@tenant, @reference);", connection, transaction);
+        await using var call = new NpgsqlCommand("SELECT aq_maintenance.aq_reconcile_response_capacity(@tenant, @reference);",
+            connection, transaction);
         call.Parameters.AddWithValue("tenant", tenantId);
         call.Parameters.AddWithValue("reference", historyReference);
         var denied = await Assert.ThrowsAsync<PostgresException>(() => call.ExecuteScalarAsync());
