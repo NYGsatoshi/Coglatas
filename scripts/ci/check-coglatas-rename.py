@@ -18,6 +18,8 @@ from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
 PATENT_DIRECTORY: str | None = None
+MAX_ARCHIVE_BYTES = 128 * 1024 * 1024
+MAX_ARCHIVE_ENTRIES = 10_000
 
 # Explicit ASCII case classes implement case-insensitive policy without storing
 # retired names as product prose. These are ordinary, reviewable regex patterns;
@@ -365,7 +367,30 @@ def inspect_text(relative: str, text: str) -> tuple[list[Finding], int]:
     return findings, external_matches
 
 
-def inspect_archive(data: bytes, relative: str, depth: int = 0) -> tuple[list[Finding], int, int, int]:
+class ArchiveLimitExceeded(Exception):
+    def __init__(self, finding: Finding):
+        super().__init__(finding)
+        self.finding = finding
+
+
+class ArchiveBudget:
+    def __init__(self):
+        self.bytes_left = MAX_ARCHIVE_BYTES
+        self.entries_left = MAX_ARCHIVE_ENTRIES
+
+    def reserve(self, entries: list[zipfile.ZipInfo], relative: str) -> None:
+        if len(entries) > self.entries_left:
+            raise ArchiveLimitExceeded(Finding(relative, "archive-entry-count"))
+        size = sum(entry.file_size for entry in entries)
+        if size > self.bytes_left:
+            raise ArchiveLimitExceeded(Finding(relative, "archive-size"))
+        self.entries_left -= len(entries)
+        self.bytes_left -= size
+
+
+def inspect_archive(
+    data: bytes, relative: str, budget: ArchiveBudget, depth: int = 0,
+) -> tuple[list[Finding], int, int, int]:
     """Inspect archive members without extraction or member-directory exclusions."""
     findings: list[Finding] = []
     members = binary_files = external_matches = 0
@@ -374,8 +399,9 @@ def inspect_archive(data: bytes, relative: str, depth: int = 0) -> tuple[list[Fi
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             entries = archive.infolist()
-            if sum(entry.file_size for entry in entries) > 128 * 1024 * 1024:
-                return [Finding(relative, "archive-size")], 0, 0, 0
+            # Reserve declared sizes and all entries before inspecting any member.
+            # A nested ZIP costs both its member bytes here and its own entries.
+            budget.reserve(entries, relative)
             for entry in entries:
                 member = entry.filename
                 member_path = PurePosixPath(member)
@@ -394,7 +420,7 @@ def inspect_archive(data: bytes, relative: str, depth: int = 0) -> tuple[list[Fi
                     continue
                 content = archive.read(entry)
                 if member_path.suffix.lower() == ".zip":
-                    nested, count, binaries, external = inspect_archive(content, display, depth + 1)
+                    nested, count, binaries, external = inspect_archive(content, display, budget, depth + 1)
                     findings.extend(nested)
                     members += count
                     binary_files += binaries
@@ -433,7 +459,12 @@ def audit(root: Path) -> Audit:
             findings.append(Finding(relative, "path"))
         if path.suffix.lower() == ".zip" and not path.is_symlink():
             try:
-                matches, count, binaries, external = inspect_archive(path.read_bytes(), relative)
+                matches, count, binaries, external = inspect_archive(
+                    path.read_bytes(), relative, ArchiveBudget(),
+                )
+            except ArchiveLimitExceeded as error:
+                findings.append(error.finding)
+                break
             except OSError:
                 findings.append(Finding(relative, "unreadable-archive"))
                 continue
