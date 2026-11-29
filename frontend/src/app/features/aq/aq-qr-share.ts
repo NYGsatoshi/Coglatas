@@ -1,5 +1,7 @@
+import { map } from 'rxjs';
 import { Component, InjectionToken, computed, effect, inject, input, signal } from '@angular/core';
 import { AqApi, aqSegment } from './aq-api';
+import { AqProjectLinkShare } from './aq-project-link-share';
 import { aqCreatePoster, aqPngBlob, aqReadLogo } from './aq-qr-poster';
 
 export const AQ_QR_ARTIFACTS = new InjectionToken<{
@@ -33,12 +35,14 @@ export function validAqQrShare(value: AqQrShareData): boolean {
 
 @Component({
   selector: 'app-aq-qr-share',
+  imports: [AqProjectLinkShare],
   templateUrl: './aq-qr-share.html',
   styleUrl: './aq-qr-share.css',
 })
 export class AqQrShare {
   readonly campaignId = input.required<string>();
   readonly targetId = input.required<string>();
+  readonly projectId = input('');
   readonly suspended = input(false);
   private readonly api = inject(AqApi);
   private readonly artifacts = inject(AQ_QR_ARTIFACTS);
@@ -52,6 +56,12 @@ export class AqQrShare {
   protected readonly logo = signal('');
   protected readonly logoLoading = signal(false);
   protected readonly printing = signal(false);
+  protected readonly projectShareOpen = signal(false);
+  protected readonly refreshProjectShareUrl = () =>
+    this.readSnapshot(this.campaignId(), this.targetId()).pipe(map(value => {
+      if (this.suspended() || !validAqQrShare(value)) throw new Error('The public link is unavailable');
+      return value.surveyUrl;
+    }));
   private generation = 0;
   private logoGeneration = 0;
   private lastCampaign = '';
@@ -69,6 +79,7 @@ export class AqQrShare {
       this.lastTarget = target;
       const generation = ++this.generation;
       this.share.set(null);
+      this.projectShareOpen.set(false);
       if (changed) this.logo.set('');
       ++this.logoGeneration;
       this.logoLoading.set(false);
@@ -78,8 +89,7 @@ export class AqQrShare {
       this.unavailable.set(false);
       this.loading.set(!suspended);
       if (suspended) return;
-      const subscription = this.api.read<AqQrShareData>('survey-campaigns/' + aqSegment(campaign) + '/qr-share',
-        { targetId: target }).subscribe({
+      const subscription = this.readSnapshot(campaign, target).subscribe({
         next: value => {
           if (generation !== this.generation) return;
           this.loading.set(false);
@@ -99,6 +109,10 @@ export class AqQrShare {
         if (this.projection) this.closeProjection(this.projection);
       });
     });
+  }
+
+  private readSnapshot(campaign: string, target: string) {
+    return this.api.read<AqQrShareData>('survey-campaigns/' + aqSegment(campaign) + '/qr-share', { targetId: target });
   }
 
   protected refresh(): void {
