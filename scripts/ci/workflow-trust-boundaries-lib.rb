@@ -14,12 +14,13 @@ CONTROL_RUNNER = 'GOV-RUNNER-001'
 TRUST_REGISTRY_PATH = 'governance/workflow-trust-policy.json'
 
 class YamlNode
-  attr_reader :kind, :value, :line
+  attr_reader :kind, :value, :line, :inline_end_column
 
-  def initialize(kind, value, line)
+  def initialize(kind, value, line, inline_end_column: nil)
     @kind = kind
     @value = value
     @line = line || 1
+    @inline_end_column = inline_end_column
   end
 
   def map?
@@ -46,8 +47,7 @@ end
 class WorkflowYamlParser
   class ParseError < StandardError; end
 
-  def self.parse(path)
-    text = path.read(encoding: 'UTF-8')
+  def self.parse(path, text: path.read(encoding: 'UTF-8'))
     stream = Psych.parse_stream(text, filename: path.to_s)
     docs = stream.children
     raise ParseError, 'YAML must contain exactly one document' unless docs.length == 1
@@ -79,7 +79,8 @@ class WorkflowYamlParser
     when Psych::Nodes::Sequence
       YamlNode.new(:seq, node.children.map { |child| convert(child) }, node.start_line + 1)
     when Psych::Nodes::Scalar
-      YamlNode.new(:scalar, node.value, node.start_line + 1)
+      end_column = node.end_column if node.start_line == node.end_line
+      YamlNode.new(:scalar, node.value, node.start_line + 1, inline_end_column: end_column)
     when Psych::Nodes::Alias
       raise ParseError, "YAML aliases are rejected fail-closed at line #{node.start_line + 1}"
     else
