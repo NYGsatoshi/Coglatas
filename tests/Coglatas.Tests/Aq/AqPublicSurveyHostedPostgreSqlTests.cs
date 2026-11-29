@@ -311,6 +311,65 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 Assert.Empty(detail.RootElement.GetProperty("data").GetProperty("items").EnumerateArray());
         });
 
+    [PostgreSqlFact]
+    public Task ReportQueuePagesMetadataAndRechecksModerationAccessForDetail() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity, presenterFeedbackFixture: true);
+            await AssignModerationAsync(database, host, project, survey);
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            await host.LoginAsync();
+            using (var submitted = await SubmitAsync(guest, survey.TargetCode, "report-queue", Payload(survey, score: 4)))
+                await ReadMinimalReceiptAsync(submitted);
+
+            var presentationRoute = $"/api/v1/core/presentations/{survey.PresentationId:D}";
+            using var feedback = await GetDataAsync(host.Client, presentationRoute + "/feedback");
+            var row = Assert.Single(feedback.RootElement.GetProperty("data").GetProperty("items").EnumerateArray());
+            var answerIds = row.GetProperty("answers").EnumerateArray()
+                .Select(answer => answer.GetProperty("id").GetGuid()).ToArray();
+            Assert.Equal(2, answerIds.Length);
+            const string protectedReason = "Synthetic queue reason";
+            var reportIds = new List<Guid>();
+            foreach (var answerId in answerIds)
+            {
+                using var reported = await host.PostAsync($"/api/v1/core/feedback/answers/{answerId:D}/reports",
+                    new { reason = protectedReason });
+                Assert.Equal(HttpStatusCode.Created, reported.StatusCode);
+                using var result = JsonDocument.Parse(await reported.Content.ReadAsStringAsync());
+                reportIds.Add(result.RootElement.GetProperty("data").GetProperty("reportId").GetGuid());
+            }
+
+            var queueRoute = presentationRoute + "/feedback-reports?state=open&pageSize=1";
+            using var first = await GetDataAsync(host.Client, queueRoute);
+            var firstPage = first.RootElement.GetProperty("data");
+            var firstEntry = Assert.Single(firstPage.GetProperty("items").EnumerateArray());
+            var firstId = firstEntry.GetProperty("report").GetProperty("reportId").GetGuid();
+            var cursor = Assert.IsType<string>(firstPage.GetProperty("nextCursor").GetString());
+            using var second = await GetDataAsync(host.Client, queueRoute + "&cursor=" + Uri.EscapeDataString(cursor));
+            var secondEntry = Assert.Single(second.RootElement.GetProperty("data").GetProperty("items").EnumerateArray());
+            var secondId = secondEntry.GetProperty("report").GetProperty("reportId").GetGuid();
+            Assert.NotEqual(firstId, secondId);
+            Assert.Contains(firstId, reportIds);
+            Assert.Contains(secondId, reportIds);
+            Assert.DoesNotContain(protectedReason, first.RootElement.GetRawText(), StringComparison.Ordinal);
+            Assert.DoesNotContain(protectedReason, second.RootElement.GetRawText(), StringComparison.Ordinal);
+
+            var reportRoute = $"/api/v1/core/feedback/reports/{firstId:D}";
+            using (var detail = await GetDataAsync(host.Client, reportRoute))
+                Assert.Contains(protectedReason, detail.RootElement.GetRawText(), StringComparison.Ordinal);
+            await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var grant = await db.Set<CapabilityGrant>().SingleAsync(row =>
+                    row.SubjectUserId == host.Actor.Id && row.CapabilityKey == "feedback.moderate");
+                grant.RevokedAt = DateTimeOffset.UtcNow;
+                await db.SaveChangesAsync();
+            }
+            using var deniedPage = await host.Client.GetAsync(queueRoute + "&cursor=" + Uri.EscapeDataString(cursor));
+            await AssertErrorAsync(deniedPage, HttpStatusCode.NotFound, "NotFound");
+            using var deniedDetail = await host.Client.GetAsync(reportRoute);
+            await AssertErrorAsync(deniedDetail, HttpStatusCode.NotFound, "NotFound");
+        });
+
     private static async Task<SeededSurvey> SeedAsync(
         string database, AdmissionHost host, Project project, ActivityEvent activity, bool presenterFeedbackFixture = false,
         SurveyField? additionalQuestion = null, Guid? existingSettingsId = null, Guid? existingCampaignId = null)
