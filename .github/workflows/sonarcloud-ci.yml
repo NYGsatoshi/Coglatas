@@ -66,7 +66,7 @@ jobs:
           # in the upstream repository. Such push access does not mean the
           # branch's dependencies or build code are safe to execute with a
           # SonarCloud token. Preserve the previously trusted individual
-          # (NYGsatoshi) after the move to the Coglatate organization.
+          # after the move to the Coglatate organization.
           if [[ "$TARGET_ACTOR_ID" != "285141121" ]]; then
             echo "Branch push by another actor: skipping token-backed Sonar analysis."
             echo "should_scan=false" >> "$GITHUB_OUTPUT"
