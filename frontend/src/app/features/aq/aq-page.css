@@ -45,9 +45,6 @@
 .aq-progress p { margin: 0; }
 .aq-progress progress { inline-size: 100%; accent-color: var(--coglatas-color-action-primary); }
 .aq-page .aq-form-fields { border: 0; padding: 0; background: transparent; }
-.aq-question-number { color: var(--coglatas-color-text-secondary); }
-.aq-required { color: var(--coglatas-color-danger); font-size: .8em; }
-.aq-question label { padding-block: .4rem; }
 .aq-page .aq-primary { background: var(--coglatas-color-action-primary-fill); color: var(--coglatas-color-action-primary-text); font-weight: 650; }
 .aq-page .aq-primary:not(:disabled):hover { background: var(--coglatas-color-action-primary-fill-hover); }
 .aq-page .aq-primary:disabled { opacity: .65; }

@@ -6,6 +6,7 @@ import { distinctUntilChanged, map } from 'rxjs';
 import { AnswerValue, AqApi, PublicSurvey, ReceptionReason, Submission, SurveyField, SurveyLabelTranslations } from './aq-api';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqPublicLanguage } from './aq-public-language';
+import { AqSurveyQuestion } from './aq-survey-question';
 import { AQ_PUBLIC_COPY, RECEPTION_REASONS, localizePublicNotice } from './aq-public-copy';
 import { orderSurveyShuffleGroup } from './aq-attempt-order';
 import { createCryptographicUuid } from '../../core/security/client-id';
@@ -15,7 +16,7 @@ interface Attempt { key: string; body: Submission; startedAt: number; outcomeUnk
 const REPLAY_DURATION_MS = 24 * 60 * 60 * 1000;
 
 @Component({
-  imports: [AqPublicLanguage],
+  imports: [AqPublicLanguage, AqSurveyQuestion],
   templateUrl: './aq-public-survey.html',
   styleUrl: './aq-page.css',
 })
@@ -167,19 +168,6 @@ export class AqPublicSurvey {
       updated.delete(key);
       return updated;
     });
-  }
-
-  protected chosen(key: string, option: string): boolean {
-    const current = this.answers().get(key);
-    return Array.isArray(current) && current.includes(option);
-  }
-
-  protected selectChoice(key: string, option: string, selected: boolean): void {
-    const current = this.answers().get(key);
-    const options = new Set(Array.isArray(current) ? current : []);
-    if (selected) options.add(option);
-    else options.delete(option);
-    this.setAnswer(key, [...options]);
   }
 
   protected submit(event: Event): void {

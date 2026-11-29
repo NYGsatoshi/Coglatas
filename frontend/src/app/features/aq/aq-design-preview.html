@@ -1,0 +1,68 @@
+<button type="button" [attr.aria-expanded]="open()" (click)="open.set(!open())">{{ copy.preview }}</button>
+@if (open()) {
+  <section [attr.aria-label]="copy.preview">
+    <p>{{ copy.only }}</p>
+    <div class="preview-controls">
+      <label>{{ copy.theme }}
+        <select [value]="preset()" (change)="setPreset($any($event.target).value)">
+          @for (option of presetOptions; track option) {
+            <option [value]="option">{{ copy[option] }}</option>
+          }
+        </select>
+      </label>
+      <label>{{ copy.width }}
+        <select [value]="viewport()" (change)="setViewport($any($event.target).value)">
+          <option value="desktop">{{ copy.desktop }}</option>
+          <option value="phone">{{ copy.phone }}</option>
+        </select>
+      </label>
+    </div>
+    <details>
+      <summary>{{ copy.customize }}</summary>
+      <div class="preview-controls">
+        @for (role of colorRoles; track role) {
+          <label>{{ copy[role] }}
+            <input type="color" [value]="palette()[role]" (input)="setColor(role, $any($event.target).value)">
+          </label>
+        }
+        <label>{{ copy.font }}
+          <select [value]="font()" (change)="setFont($any($event.target).value)">
+            @for (option of fontOptions; track option) { <option [value]="option">{{ copy[option] }}</option> }
+          </select>
+        </label>
+        <label>{{ copy.corners }}
+          <select [value]="radius()" (change)="setRadius($any($event.target).value)">
+            @for (option of radiusOptions; track option) { <option [value]="option">{{ copy[option] }}</option> }
+          </select>
+        </label>
+        <label>{{ copy.spacing }}
+          <select [value]="gap()" (change)="setGap($any($event.target).value)">
+            @for (option of spacingOptions; track option) { <option [value]="option">{{ copy[option] }}</option> }
+          </select>
+        </label>
+      </div>
+    </details>
+    @if (contrastFailures().length) {
+      <p role="status">{{ copy.contrast }} {{ contrastLabels() }}</p>
+    }
+    <div class="preview-surface" [attr.data-preset]="preset()" [class.preview-phone]="viewport() === 'phone'"
+      [style.--coglatas-color-bg-surface]="palette().background"
+      [style.--coglatas-color-bg-control]="palette().background"
+      [style.--coglatas-color-action-primary]="palette().actionBackground"
+      [style.--coglatas-color-text-secondary]="palette().text"
+      [style.--coglatas-color-danger]="palette().text"
+      [style.--coglatas-color-border-default]="palette().text"
+      [style.--coglatas-color-border-strong]="palette().text"
+      [style.--preview-action-text]="palette().actionText"
+      [style.color]="palette().text" [style.font-family]="fontValue()"
+      [style.border-radius]="radiusValue()" [style.gap]="gapValue()">
+      <h4>{{ title() || copy.title }}</h4>
+      @for (field of fields(); track field.fieldKey; let i = $index) {
+        <fieldset [aqSurveyQuestion]="field" [index]="i" identifierPrefix="aq-preview" [disabled]="true"></fieldset>
+      } @empty {
+        <p>{{ copy.empty }}</p>
+      }
+      <button class="preview-submit" type="button" disabled>{{ copy.submit }}</button>
+    </div>
+  </section>
+}

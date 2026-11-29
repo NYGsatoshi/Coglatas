@@ -4,6 +4,7 @@ import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Observable, of, Subject, throwError } from 'rxjs';
+import { I18nService } from '../../core/i18n/i18n.service';
 import { AqApi, SurveyField } from './aq-api';
 import { AqManagement } from './aq-management';
 
@@ -85,6 +86,62 @@ describe('AqManagement workspace navigation', () => {
     expect(root.querySelector('#aq-management-reception')).not.toBeNull();
     expect(root.querySelector('#aq-management-reception')?.closest('section')?.hidden).toBe(false);
     expect(command).not.toHaveBeenCalled();
+  });
+
+  it('previews localized draft questions and temporary themes without sending queries or commands', async () => {
+    const translated = [fields[0], {
+      ...fields[1], constraints: { labelTranslations: { ja: '設問の翻訳' } },
+      options: [{ ...fields[1].options![0], labelTranslations: { ja: '選択肢の翻訳' } }, fields[1].options![1]],
+    }];
+    read.mockImplementation(path => path === 'forms/form/versions/version'
+      ? of({ fields: translated }) : readDefault(path));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+    const preview = root.querySelector('app-aq-design-preview')!;
+    const readCount = read.mock.calls.length;
+    const i18n = TestBed.inject(I18nService);
+    const originalLocale = i18n.locale();
+    try {
+      i18n.setLocale('ja');
+      preview.querySelector('button')!.click();
+      harness.detectChanges();
+      expect(preview.querySelector('h4')?.textContent).toBe('Form');
+      expect(preview.querySelector('textarea')?.getAttribute('aria-label')).toBe('First');
+      expect(preview.textContent).toContain('設問の翻訳');
+      expect(preview.textContent).toContain('選択肢の翻訳');
+      expect(Array.from(preview.querySelectorAll('fieldset'), fieldset => fieldset.disabled)).toEqual([true, true]);
+      expect(preview.querySelector<HTMLButtonElement>('.preview-submit')?.disabled).toBe(true);
+
+      const [theme, viewport] = preview.querySelectorAll('select');
+      theme.value = 'school';
+      theme.dispatchEvent(new Event('change'));
+      viewport.value = 'phone';
+      viewport.dispatchEvent(new Event('change'));
+      const [background, color] = preview.querySelectorAll<HTMLInputElement>('input[type=color]');
+      color.value = '#ffffff';
+      color.dispatchEvent(new Event('input'));
+      harness.detectChanges();
+      expect(preview.querySelector('.preview-phone')?.getAttribute('data-preset')).toBe('school');
+      expect(preview.querySelector('[role=status]')).not.toBeNull();
+      background.value = '#000000';
+      background.dispatchEvent(new Event('input'));
+      i18n.setLocale('en');
+      harness.detectChanges();
+      expect(preview.querySelector('[role=status]')).toBeNull();
+      expect(preview.textContent).toContain('Option A');
+
+      const label = Array.from(root.querySelectorAll<HTMLInputElement>('.aq-list input')).find(input => input.value === 'First')!;
+      label.value = 'Updated draft label';
+      label.dispatchEvent(new Event('input'));
+      harness.detectChanges();
+      expect(preview.querySelector('textarea')?.getAttribute('aria-label')).toBe('Updated draft label');
+      expect(read).toHaveBeenCalledTimes(readCount);
+      expect(command).not.toHaveBeenCalled();
+    } finally {
+      i18n.setLocale(originalLocale);
+    }
   });
 
   it('reorders the local question draft while retaining labels, options and stable field identities until publication', async () => {

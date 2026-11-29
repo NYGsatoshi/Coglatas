@@ -10,6 +10,7 @@ import type { AppLocale } from '../../core/i18n/i18n.service';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
+import { AqDesignPreview } from './aq-design-preview';
 import { currentSurveyOrderAlgorithmVersion } from './aq-attempt-order';
 import { AqQrShare } from './aq-qr-share';
 import { formatReceptionTime, receptionInstant } from './aq-reception-time';
@@ -199,7 +200,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AqQrShare, AqQuestionSettings, CdkDrag, CdkDragHandle, CdkDropList, DatePipe, LucideGripVertical, RouterLink],
+  imports: [AqDesignPreview, AqQrShare, AqQuestionSettings, CdkDrag, CdkDragHandle, CdkDropList, DatePipe, LucideGripVertical, RouterLink],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })
@@ -248,6 +249,7 @@ export class AqManagement {
   protected readonly formTitle = signal('');
   protected readonly forms = new ManagementList<FormSummary>(item => item.id, () => this.clearEventAccess());
   protected readonly formId = signal('');
+  protected readonly selectedFormTitle = computed(() => this.forms.items().find(form => form.id === this.formId())?.title ?? '');
   protected readonly targetPresentation = signal('');
   protected readonly commonVersion = signal('');
   protected readonly versions = new ManagementList<QuestionVersion>(item => item.id, () => this.selectForm(''));

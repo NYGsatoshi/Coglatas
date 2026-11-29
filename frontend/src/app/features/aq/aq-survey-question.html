@@ -1,0 +1,42 @@
+@let question = field();
+<legend><span class="aq-question-number" aria-hidden="true">{{ index() + 1 }}.</span> {{ label() }} @if (question.required) { <span class="aq-required">{{ copy.required }}</span> }</legend>
+@switch (question.type) {
+  @case ('text') {
+    <textarea [required]="question.required" [attr.aria-label]="label()"
+      [attr.minlength]="question.constraints?.minLength" [attr.maxlength]="question.constraints?.maxLength"
+      [value]="answer() ?? ''" (input)="answerChanged.emit($any($event.target).value)"></textarea>
+  }
+  @case ('date') {
+    <input type="date" [required]="question.required" [attr.aria-label]="label()"
+      [attr.min]="question.constraints?.minimumDate" [attr.max]="question.constraints?.maximumDate"
+      [value]="answer() ?? ''" (input)="answerChanged.emit($any($event.target).value)">
+  }
+  @case ('boolean') {
+    <label><input type="radio" [name]="controlName()" [required]="question.required"
+      [checked]="answer() === true" (change)="answerChanged.emit(true)"> {{ copy.yes }}</label>
+    <label><input type="radio" [name]="controlName()" [required]="question.required"
+      [checked]="answer() === false" (change)="answerChanged.emit(false)"> {{ copy.no }}</label>
+  }
+  @case ('singleChoice') {
+    @for (option of question.options ?? []; track option.optionKey) {
+      <label><input type="radio" [name]="controlName()" [required]="question.required"
+        [checked]="answer() === option.optionKey"
+        (change)="answerChanged.emit(option.optionKey)"> {{ displayLabel(option.label, option.labelTranslations) }}</label>
+    }
+  }
+  @case ('multipleChoice') {
+    @for (option of question.options ?? []; track option.optionKey) {
+      <label><input type="checkbox" [checked]="chosen(option.optionKey)"
+        (change)="selectChoice(option.optionKey, $any($event.target).checked)"> {{ displayLabel(option.label, option.labelTranslations) }}</label>
+    }
+  }
+  @default {
+    <input type="number" [required]="question.required" [attr.aria-label]="label()"
+      [attr.min]="question.constraints?.minimum" [attr.max]="question.constraints?.maximum"
+      [attr.step]="question.constraints?.step ?? 'any'" [value]="answer() ?? ''"
+      (input)="answerChanged.emit($any($event.target).valueAsNumber)">
+  }
+}
+@if (invalid()) {
+  <p [id]="errorId()" role="alert">{{ copy.invalid }}</p>
+}

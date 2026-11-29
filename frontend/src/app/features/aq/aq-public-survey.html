@@ -74,49 +74,8 @@
               }
             }
             @for (field of form.fields; track field.fieldKey; let i = $index) {
-              <fieldset class="aq-question" [attr.aria-describedby]="invalidFields().has(field.fieldKey) ? 'aq-field-error-' + i : null">
-                <legend><span class="aq-question-number" aria-hidden="true">{{ i + 1 }}.</span> {{ displayLabel(field.label, field.constraints?.labelTranslations) }} @if (field.required) { <span class="aq-required">{{ copy.required }}</span> }</legend>
-                @switch (field.type) {
-                  @case ('text') {
-                    <textarea [required]="field.required" [attr.aria-label]="displayLabel(field.label, field.constraints?.labelTranslations)"
-                      [attr.minlength]="field.constraints?.minLength" [attr.maxlength]="field.constraints?.maxLength"
-                      [value]="answers().get(field.fieldKey) ?? ''" (input)="setAnswer(field.fieldKey, $any($event.target).value)"></textarea>
-                  }
-                  @case ('date') {
-                    <input type="date" [required]="field.required" [attr.aria-label]="displayLabel(field.label, field.constraints?.labelTranslations)"
-                      [attr.min]="field.constraints?.minimumDate" [attr.max]="field.constraints?.maximumDate"
-                      [value]="answers().get(field.fieldKey) ?? ''" (input)="setAnswer(field.fieldKey, $any($event.target).value)">
-                  }
-                  @case ('boolean') {
-                    <label><input type="radio" [name]="'aq-' + i" [required]="field.required"
-                      [checked]="answers().get(field.fieldKey) === true" (change)="setAnswer(field.fieldKey, true)"> {{ copy.yes }}</label>
-                    <label><input type="radio" [name]="'aq-' + i" [required]="field.required"
-                      [checked]="answers().get(field.fieldKey) === false" (change)="setAnswer(field.fieldKey, false)"> {{ copy.no }}</label>
-                  }
-                  @case ('singleChoice') {
-                    @for (option of field.options ?? []; track option.optionKey) {
-                      <label><input type="radio" [name]="'aq-' + i" [required]="field.required"
-                        [checked]="answers().get(field.fieldKey) === option.optionKey"
-                        (change)="setAnswer(field.fieldKey, option.optionKey)"> {{ displayLabel(option.label, option.labelTranslations) }}</label>
-                    }
-                  }
-                  @case ('multipleChoice') {
-                    @for (option of field.options ?? []; track option.optionKey) {
-                      <label><input type="checkbox" [checked]="chosen(field.fieldKey, option.optionKey)"
-                        (change)="selectChoice(field.fieldKey, option.optionKey, $any($event.target).checked)"> {{ displayLabel(option.label, option.labelTranslations) }}</label>
-                    }
-                  }
-                  @default {
-                    <input type="number" [required]="field.required" [attr.aria-label]="displayLabel(field.label, field.constraints?.labelTranslations)"
-                      [attr.min]="field.constraints?.minimum" [attr.max]="field.constraints?.maximum"
-                      [attr.step]="field.constraints?.step ?? 'any'" [value]="answers().get(field.fieldKey) ?? ''"
-                      (input)="setAnswer(field.fieldKey, $any($event.target).valueAsNumber)">
-                  }
-                }
-                @if (invalidFields().has(field.fieldKey)) {
-                  <p [id]="'aq-field-error-' + i" role="alert">{{ copy.invalid }}</p>
-                }
-              </fieldset>
+              <fieldset [aqSurveyQuestion]="field" [index]="i" [answer]="answers().get(field.fieldKey)"
+                [invalid]="invalidFields().has(field.fieldKey)" (answerChanged)="setAnswer(field.fieldKey, $event)"></fieldset>
             }
             <button type="submit" class="aq-primary aq-submit">{{ state() === 'sending' ? copy.submitting :
               form.requiresConfirmation ? copy.review : copy.submit }}</button>
