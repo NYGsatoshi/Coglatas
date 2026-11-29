@@ -537,9 +537,11 @@ describe('AqManagement workspace navigation', () => {
     const poster = { presentation: { id: 'title-match', title: 'Poster session' }, versionNo: 1 };
     const venue = { presentation: { id: 'venue-match', title: 'Opening', venue: 'Poster venue' }, versionNo: 1 };
     const late = new Subject<{ items: typeof poster[] }>();
+    let denied = false;
     read.mockImplementation((path, params) => {
       switch (path) {
         case 'events/event/presentations':
+          if (denied) return throwError(() => new HttpErrorResponse({ status: 404 }));
           if (params?.['search'] === 'old') return late;
           if (params?.['cursor'] === 'poster-cursor') return of({ items: [venue] });
           if (params?.['search'] === 'Poster') return of({ items: [poster], nextCursor: 'poster-cursor' });
@@ -584,6 +586,19 @@ describe('AqManagement workspace navigation', () => {
     harness.detectChanges();
     expect(rows.textContent).toContain('Unfiltered presentation');
     expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-target"]')?.value).toBe('target');
+
+    search('Poster');
+    const refresh = root.querySelector<HTMLButtonElement>('[data-testid="aq-refresh-management"]')!;
+    denied = true;
+    refresh.click();
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid="aq-presentation-list"]')).toBeNull();
+    expect(root.querySelector('[data-testid="aq-target"]')).toBeNull();
+    denied = false;
+    refresh.click();
+    harness.detectChanges();
+    expect(root.querySelector<HTMLInputElement>('[data-testid="aq-presentation-search"]')?.value).toBe('');
+    expect(root.querySelector('[data-testid="aq-presentation-list"]')?.textContent).toContain('Unfiltered presentation');
   });
 
   it('keeps a later campaign and target after link rotation and clears the link when the target changes', async () => {
