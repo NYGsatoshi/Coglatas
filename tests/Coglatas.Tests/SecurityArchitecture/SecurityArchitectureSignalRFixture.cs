@@ -228,9 +228,12 @@ internal sealed class SecurityArchitectureSignalRFixture : IAsyncDisposable
     public async Task WaitDeliveredAsync(Guid eventId, DateTimeOffset? deliveredAfterUtc = null)
     {
         var deadline = DateTimeOffset.UtcNow.AddSeconds(15);
+        // One context per independent waiter, not per poll. No transaction or
+        // tracked state is retained: every iteration still queries PostgreSQL
+        // for the current committed status and replay delivery timestamp.
+        await using var context = PostgreSqlMigrationTestDatabase.CreatePlatformContext(Database);
         while (DateTimeOffset.UtcNow < deadline)
         {
-            await using var context = PostgreSqlMigrationTestDatabase.CreatePlatformContext(Database);
             var state = await context.OutboxEvents.AsNoTracking().Where(e => e.Id == eventId)
                 .Select(e => new { e.Status, e.DeliveredAt }).SingleAsync();
             if (state.Status == OutboxEventStatus.Delivered &&
