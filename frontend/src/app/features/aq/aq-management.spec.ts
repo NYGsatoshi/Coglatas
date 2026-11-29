@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Observable, of, Subject, throwError } from 'rxjs';
@@ -85,6 +86,38 @@ describe('AqManagement workspace navigation', () => {
     expect(Array.from(root.querySelectorAll<HTMLInputElement>('[data-testid="aq-option-label"]'), input => input.value))
       .toEqual(['Option A', 'Option B']);
     expect(fields.map(field => field.fieldKey)).toEqual(['first', 'second']);
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it('drops stable question and option keys within their own lists and can undo both changes', async () => {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+    const container = {};
+    const drop = (list: string, key: string, currentIndex: number, previousContainer = container) => {
+      const debug = harness.fixture.debugElement.query(By.css(`[data-testid="${list}"]`));
+      debug.triggerEventHandler('cdkDropListDropped', { container, previousContainer, currentIndex, item: { data: key } });
+      harness.detectChanges();
+    };
+    const optionLabels = () => Array.from(root.querySelectorAll<HTMLInputElement>('[data-testid="aq-option-label"]'),
+      input => input.value);
+    const firstQuestion = () => root.querySelector<HTMLButtonElement>('[data-testid="aq-question-move-up"]')!
+      .getAttribute('aria-label');
+    drop('aq-option-drop-list', 'b', 0, {});
+    expect(optionLabels()).toEqual(['Option A', 'Option B']);
+    drop('aq-option-drop-list', 'b', 0);
+    expect(optionLabels()).toEqual(['Option B', 'Option A']);
+    drop('aq-question-drop-list', 'second', 0);
+    expect(firstQuestion()).toContain('Second');
+
+    const undo = root.querySelector<HTMLButtonElement>('[data-testid="aq-undo-question-edit"]')!;
+    undo.click();
+    harness.detectChanges();
+    expect(firstQuestion()).toContain('First');
+    undo.click();
+    harness.detectChanges();
+    expect(optionLabels()).toEqual(['Option A', 'Option B']);
     expect(command).not.toHaveBeenCalled();
   });
 

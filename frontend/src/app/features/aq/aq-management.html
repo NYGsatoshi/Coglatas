@@ -158,17 +158,25 @@
           <button type="button" data-testid="aq-redo-question-edit" [disabled]="busy() || !questionRedo().length"
             (click)="redoQuestionEdit()">{{ copy.redoQuestionEdit }}</button>
         </div>
-        <ul class="aq-list">
+        <ul class="aq-list" cdkDropList [cdkDropListData]="fields()" [cdkDropListDisabled]="busy()"
+          data-testid="aq-question-drop-list" (cdkDropListDropped)="dropField($event)">
           @for (field of fields(); track field.fieldKey; let i = $index) {
-            <li>
+            <li cdkDrag [cdkDragData]="field.fieldKey">
+              <span cdkDragHandle class="aq-drag-handle" aria-hidden="true">
+                <svg lucideGripVertical width="20" height="20" aria-hidden="true"></svg>
+              </span>
               <label>設問 {{ i + 1 }} <input type="text" [value]="field.label" (input)="renameField(field.fieldKey, $any($event.target).value)"></label>
               <p class="aq-meta">{{ copy.fieldTypes[field.type] }} · {{ field.required ? copy.required : copy.optional }}</p>
               <app-aq-question-settings [field]="field" [busy]="busy()"
                 (changed)="setQuestionSetting(field.fieldKey, $event)" />
               @if (isChoiceField(field)) {
-                <ul>
+                <ul cdkDropList [cdkDropListData]="field.options ?? []" [cdkDropListDisabled]="busy()"
+                  data-testid="aq-option-drop-list" (cdkDropListDropped)="dropOption(field.fieldKey, $event)">
                   @for (option of field.options; track option.optionKey; let optionIndex = $index) {
-                    <li>
+                    <li cdkDrag [cdkDragData]="option.optionKey">
+                      <span cdkDragHandle class="aq-drag-handle" aria-hidden="true">
+                        <svg lucideGripVertical width="20" height="20" aria-hidden="true"></svg>
+                      </span>
                       <label>{{ copy.optionLabel }} {{ optionIndex + 1 }}
                         <input type="text" required data-testid="aq-option-label" [value]="option.label"
                           [disabled]="busy()" (input)="renameOption(field.fieldKey, option.optionKey, $any($event.target).value)">

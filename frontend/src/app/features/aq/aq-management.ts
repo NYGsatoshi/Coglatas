@@ -1,7 +1,9 @@
+import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
 import { DatePipe } from '@angular/common';
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { LucideGripVertical } from '@lucide/angular';
 import { catchError, distinctUntilChanged, forkJoin, map, Observable, of, switchMap } from 'rxjs';
 import { AqApi, ManageableEventCandidate, Page, SurveyField, aqSegment } from './aq-api';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
@@ -74,6 +76,13 @@ function sameQuestion(previous: SurveyField, next: SurveyField): boolean {
     && (previous.options ?? []).every((option, index) => option.label === next.options?.[index]?.label);
 }
 
+function reordered<T>(items: T[], from: number, destination: number): T[] {
+  if (from < 0 || destination < 0 || destination >= items.length || from === destination) return items;
+  const updated = [...items];
+  moveItemInArray(updated, from, destination);
+  return updated;
+}
+
 class ManagementList<T> {
   readonly items = signal<T[]>([]);
   readonly nextCursor = signal('');
@@ -123,7 +132,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AqQuestionSettings, RouterLink],
+  imports: [AqQuestionSettings, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, RouterLink],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })
@@ -651,13 +660,15 @@ export class AqManagement {
   protected moveOption(fieldKey: string, optionKey: string, offset: -1 | 1): void {
     this.updateOptions(fieldKey, options => {
       const index = options.findIndex(option => option.optionKey === optionKey);
-      const destination = index + offset;
-      if (index < 0 || destination < 0 || destination >= options.length) return options;
-
-      const reordered = [...options];
-      [reordered[index], reordered[destination]] = [reordered[destination], reordered[index]];
-      return reordered;
+      return reordered(options, index, index + offset);
     });
+  }
+
+  protected dropOption(fieldKey: string,
+                       event: CdkDragDrop<NonNullable<SurveyField['options']>, NonNullable<SurveyField['options']>, string>): void {
+    if (event.previousContainer !== event.container) return;
+    this.updateOptions(fieldKey, options =>
+      reordered(options, options.findIndex(option => option.optionKey === event.item.data), event.currentIndex));
   }
 
   private updateOptions(fieldKey: string, update: (options: NonNullable<SurveyField['options']>, field: SurveyField) =>
@@ -677,15 +688,16 @@ export class AqManagement {
   }
 
   protected moveField(key: string, offset: -1 | 1): void {
-    if (this.busy()) return;
     this.updateQuestions(items => {
       const index = items.findIndex(item => item.fieldKey === key);
-      const destination = index + offset;
-      if (index < 0 || destination < 0 || destination >= items.length) return items;
-      const reordered = [...items];
-      [reordered[index], reordered[destination]] = [reordered[destination], reordered[index]];
-      return reordered;
+      return reordered(items, index, index + offset);
     });
+  }
+
+  protected dropField(event: CdkDragDrop<SurveyField[], SurveyField[], string>): void {
+    if (event.previousContainer !== event.container) return;
+    this.updateQuestions(items =>
+      reordered(items, items.findIndex(item => item.fieldKey === event.item.data), event.currentIndex));
   }
 
   protected undoQuestionEdit(): void {
