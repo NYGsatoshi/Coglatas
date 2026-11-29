@@ -167,6 +167,26 @@
             {{ copy.questionDraftStatus[status] }}
           </p>
         }
+        @if (questionDraftStatus() === 'conflict') {
+          <button type="button" data-testid="aq-review-draft-conflict" [disabled]="busy()"
+            (click)="reviewDraftConflict()">{{ copy.reviewDraftConflict }}</button>
+          @if (conflictReviewFailed()) { <p role="alert">{{ copy.draftConflictReadFailed }}</p> }
+          @if (conflictReview(); as current) {
+            <div class="aq-panel" data-testid="aq-draft-conflict-details">
+              <p>{{ copy.latestDraftRevision }} {{ current.revision }}</p>
+              @for (change of conflictChanges(); track change.key) {
+                <dl>
+                  <dt>{{ copy.savedDraftQuestion }}</dt>
+                  <dd>{{ change.saved ?? copy.absentDraftQuestion }}</dd>
+                  <dt>{{ copy.proposedDraftQuestion }}</dt>
+                  <dd>{{ change.proposed ?? copy.absentDraftQuestion }}</dd>
+                </dl>
+              } @empty {
+                <p>{{ copy.noDraftConflicts }}</p>
+              }
+            </div>
+          }
+        }
         <div class="aq-question-order">
           <button type="button" data-testid="aq-undo-question-edit" [disabled]="busy() || !questionUndo().length"
             (click)="undoQuestionEdit()">{{ copy.undoQuestionEdit }}</button>
