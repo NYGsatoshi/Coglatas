@@ -98,11 +98,34 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
             ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken)
             : null;
         var total = await Submissions(tenantId, presentationId).LongCountAsync(cancellationToken);
-        var values = await Values(tenantId, presentationId, fieldKey).ToListAsync(cancellationToken);
+        var query = Values(tenantId, presentationId, fieldKey);
+        var values = snapshot is null
+            ? (await query.ToListAsync(cancellationToken)).Select(ToValue).ToArray()
+            : await ReadSummaryValuesAsync(query, cancellationToken);
         if (snapshot is not null)
             await snapshot.CommitAsync(cancellationToken);
 
-        return new FeedbackSummaryInput(total, values.Select(ToValue).ToArray());
+        return new FeedbackSummaryInput(total, values);
+    }
+
+    private static async Task<FeedbackValueSnapshot[]> ReadSummaryValuesAsync(
+        IQueryable<AnswerProjection> query, CancellationToken cancellationToken)
+    {
+        // The summary only needs presence for text, date and Boolean answers.
+        var cells = await (from answer in query
+            let presenceOnly = answer.FieldType == SurveyFieldType.Text || answer.FieldType == SurveyFieldType.Date
+                || answer.FieldType == SurveyFieldType.Boolean
+            select new
+            {
+                answer.Id, answer.FieldKey, answer.FieldType, answer.CompatibilityRootFieldId,
+                answer.IsHidden, answer.VisibilityVersionNo, answer.Label, answer.OptionsJson,
+                ValueJson = presenceOnly ? null : answer.ValueJson,
+                Present = presenceOnly && (answer.IsHidden || EF.Functions.JsonTypeof(answer.ValueJson) != "null"),
+            }).ToArrayAsync(cancellationToken);
+
+        return cells.Select(answer => new FeedbackValueSnapshot(answer.Id, answer.FieldKey, answer.FieldType.ToString(),
+            answer.CompatibilityRootFieldId.ToString("D"), answer.ValueJson ?? (answer.Present ? "true" : "null"),
+            answer.IsHidden, answer.VisibilityVersionNo, answer.Label, answer.OptionsJson)).ToArray();
     }
 
     private IQueryable<PresentationFeedbackScope> Scopes(Guid tenantId, Guid? presentationId = null) =>
