@@ -267,12 +267,25 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 startAt = activity.StartsAt.ToOffset(TimeSpan.FromHours(8))
             }))
                 Assert.Equal(HttpStatusCode.BadRequest, invalidOffset.StatusCode);
+            var programQrPath = eventRoute + "/program-code/qr-export";
+            using (var unissuedQr = await host.Client.GetAsync(programQrPath))
+                Assert.Equal(HttpStatusCode.NotFound, unissuedQr.StatusCode);
             var program = await WriteAsync(host.Client, HttpMethod.Post, eventRoute + "/program-code/rotate", new
             {
                 expectedVersionNo = configuredProgram.GetProperty("versionNo").GetInt64()
             });
             var publicProgramPath = "/api/v1/public/events/" + program.GetProperty("entryRef").GetString() + "/presentations";
             using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            using (var guestQr = await guest.GetAsync(programQrPath))
+                Assert.Equal(HttpStatusCode.Unauthorized, guestQr.StatusCode);
+            using (var programQr = await host.Client.GetAsync(programQrPath))
+            {
+                Assert.Equal(HttpStatusCode.OK, programQr.StatusCode);
+                Assert.Equal("image/png", programQr.Content.Headers.ContentType?.MediaType);
+                Assert.True(programQr.Headers.CacheControl?.NoStore is true);
+                var programUrl = new Uri(host.Client.BaseAddress!, "/app/aq/events/" + program.GetProperty("entryRef").GetString());
+                Assert.Equal(Coglatas.Web.Models.AqQrDocuments.Png(programUrl.AbsoluteUri), await programQr.Content.ReadAsByteArrayAsync());
+            }
             var otherPublicPath = "/api/v1/public/surveys/" + otherCode;
             var otherForm = await GetAsync(guest, otherPublicPath);
             var listing = await GetAsync(guest, publicProgramPath);
@@ -439,6 +452,15 @@ public sealed class AqOperatorHostedPostgreSqlTests
             Assert.Empty(revokedProgram.GetProperty("presentations").EnumerateArray());
             var remainingForm = await GetAsync(guest, otherPublicPath);
             Assert.Equal(otherForm.GetProperty("localMarkerKey").GetString(), remainingForm.GetProperty("localMarkerKey").GetString());
+            var currentProgramSettings = await GetAsync(host.Client, eventRoute + "/feedback-settings");
+            await WriteAsync(host.Client, HttpMethod.Post, eventRoute + "/program-code/revoke", new
+            {
+                expectedVersionNo = currentProgramSettings.GetProperty("versionNo").GetInt64()
+            });
+            using (var revokedQr = await host.Client.GetAsync(programQrPath))
+                Assert.Equal(HttpStatusCode.NotFound, revokedQr.StatusCode);
+            using (var revokedLink = await guest.GetAsync(publicProgramPath))
+                Assert.Equal(HttpStatusCode.NotFound, revokedLink.StatusCode);
 
             await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             var storedSelection = await db.Set<SurveyProgramEntry>().SingleAsync(x => x.PresentationId == presentationId);

@@ -18,6 +18,7 @@ describe('AqManagement workspace navigation', () => {
   const command = vi.fn();
   const download = vi.fn();
   let catchUp: RealtimeCatchUpCallback;
+  let programPublished = false;
   let shareCode = 'a';
   const surveyUrl = () => 'https://example.test/app/aq/surveys/' + shareCode.repeat(64);
   const share = () => of({ title: '発表 A', surveyUrl: surveyUrl(),
@@ -27,7 +28,7 @@ describe('AqManagement workspace navigation', () => {
       case 'events/event/feedback-settings':
       case 'events/other/feedback-settings':
         return of({ versionNo: 1, programCodeState: 'unissued', settings: {
-          nameMode: 'anonymous', publicFields: [], programTargets: [], programPublished: false,
+          nameMode: 'anonymous', publicFields: [], programTargets: [], programPublished,
           receptionStopped: false, resultsStopped: false, accountBindingAllowed: false, timeZone: 'Asia/Tokyo',
           startAt: '2026-11-29T00:00:00Z', endAt: '2026-11-29T08:00:00Z',
         } });
@@ -58,6 +59,7 @@ describe('AqManagement workspace navigation', () => {
   beforeEach(() => {
     command.mockReset();
     download.mockReset();
+    programPublished = false;
     shareCode = 'a';
     read.mockReset();
     TestBed.configureTestingModule({
@@ -245,12 +247,18 @@ describe('AqManagement workspace navigation', () => {
       color.dispatchEvent(new Event('input'));
       harness.detectChanges();
       expect(preview.querySelector('.preview-phone')?.getAttribute('data-preset')).toBe('school');
-      expect(preview.querySelector('[role=status]')).not.toBeNull();
-      background.value = '#000000';
-      background.dispatchEvent(new Event('input'));
+      const contrastStatus = preview.querySelector('[role=status]')!;
+      expect(contrastStatus.textContent).toContain('文字色 / 背景色');
+      expect(contrastStatus.textContent).toContain('現在 1:1、必要 4.5:1');
       i18n.setLocale('en');
       harness.detectChanges();
-      expect(preview.querySelector('[role=status]')).toBeNull();
+      expect(contrastStatus.textContent).toContain('Text color / Background color');
+      expect(contrastStatus.textContent).toContain('Current 1:1, required 4.5:1');
+      background.value = '#000000';
+      background.dispatchEvent(new Event('input'));
+      harness.detectChanges();
+      expect(preview.querySelector('[role=status]')).toBe(contrastStatus);
+      expect(contrastStatus.textContent?.trim()).toBe('');
       expect(preview.textContent).toContain('Option A');
 
       const label = Array.from(root.querySelectorAll<HTMLInputElement>('.aq-list input')).find(input => input.value === 'First')!;
@@ -997,6 +1005,25 @@ describe('AqManagement workspace navigation', () => {
     expect(harness.routeNativeElement!.querySelector('[data-testid="aq-common-form"]')).toBeNull();
     expect(harness.routeNativeElement!.querySelector('[role="alert"]')).not.toBeNull();
   });
+  it('downloads a published program QR through the Event route', async () => {
+    download.mockReturnValue(of(new Blob(['PNG'], { type: 'image/png' })));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      const harness = await RouterTestingHarness.create('/manage/event');
+      const button = () => [...harness.routeNativeElement!.querySelectorAll('button')]
+        .find(item => item.textContent?.trim() === '発表一覧のQR画像を保存');
+      expect(button()).toBeUndefined();
+      programPublished = true;
+      [...harness.routeNativeElement!.querySelectorAll('button')].find(item => item.textContent?.trim() === '更新')!.click();
+      harness.detectChanges();
+      button()!.click();
+      expect(download).toHaveBeenCalledExactlyOnceWith('events/event/program-code/qr-export');
+      expect(click).toHaveBeenCalledOnce();
+    } finally {
+      click.mockRestore();
+    }
+  });
+
   it('downloads a campaign PDF in the selected layout without filtering by the selected target', async () => {
     download.mockReturnValue(of(new Blob(['%PDF-1.4'], { type: 'application/pdf' })));
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
