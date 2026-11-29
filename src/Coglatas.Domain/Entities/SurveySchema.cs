@@ -103,7 +103,11 @@ public sealed record SurveyField(
     }
 
     public bool HasValidLabelTranslations() => Constraints?.LabelTranslations?.IsValid() != false &&
-        Options.All(option => option is not null && option.LabelTranslations?.IsValid() != false);
+        Options.All(HasValidOptionLabelTranslations);
+
+    // Serialized input can contain a null element even when published options are declared non-null.
+    private static bool HasValidOptionLabelTranslations(SurveyOption? option) =>
+        option is not null && option.LabelTranslations?.IsValid() != false;
 
     private bool AcceptsText(string value) =>
         (!Required || !string.IsNullOrWhiteSpace(value))

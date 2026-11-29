@@ -112,7 +112,7 @@ public sealed class SurveyBranchPathTests
     [Fact]
     public void ALayoutFromAnotherQuestionOrderOrWithABackwardJumpIsRejected()
     {
-        var answers = new Dictionary<string, JsonElement>();
+        var answers = new Dictionary<string, JsonElement> { ["routing"] = Boolean(true) };
         Assert.Throws<ArgumentException>(() => SurveyBranchPath.ValidateAnswers(
             [Fields[1], Fields[0], .. Fields[2..]], Layout, answers));
         Assert.Throws<ArgumentException>(() => SurveyBranchPath.ValidateAnswers(Fields,
