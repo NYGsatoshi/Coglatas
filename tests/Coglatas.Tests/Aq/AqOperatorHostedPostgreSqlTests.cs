@@ -371,7 +371,7 @@ public sealed class AqOperatorHostedPostgreSqlTests
             }
             cursor = page.TryGetProperty("nextCursor", out var next) ? next.GetString() : null;
         }
-        Assert.Equal(new string?[] { null, "pdf", "png", "preview", "preview", "preview", "svg" }, formats.Order());
+        Assert.Equal([null, "pdf", "png", "preview", "preview", "preview", "svg"], formats.Order());
         Assert.Null(cursor);
 
         var grant = await db.Set<CapabilityGrant>().SingleAsync(row => row.SubjectUserId == host.Actor.Id &&
