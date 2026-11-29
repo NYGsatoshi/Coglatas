@@ -173,6 +173,7 @@ export const AQ_WORKSPACE_COPY = {
   maximum: '最大値',
   numericBoxPlot: '箱ひげ図の値',
   numericFrequency: '度数分布',
+  numericFrequencyCount: '値ごとの回答数',
   numericValue: '値',
   countSuffix: '件',
   fieldTypes: {

@@ -23,7 +23,8 @@ export interface QuestionSummary {
   selector: 'app-aq-question-summary-card',
   imports: [DecimalPipe],
   template: `
-    <h3>{{ question().labels?.join(' / ') || copy.unavailableQuestionLabel }}</h3>
+    @let questionLabel = question().labels?.join(' / ') || copy.unavailableQuestionLabel;
+    <h3>{{ questionLabel }}</h3>
     <p>{{ copy.validAnswers }} {{ question().denominator }}
       @if (question().mean !== undefined) { · {{ copy.mean }} {{ question().statistics?.mean ?? question().mean }} }
     </p>
@@ -55,7 +56,7 @@ export interface QuestionSummary {
           </div>
         </div>
         <table class="aq-box-values">
-          <caption>{{ copy.numericBoxPlot }}</caption>
+          <caption>{{ questionLabel }} · {{ copy.numericBoxPlot }}</caption>
           <tbody>
             <tr><th scope="row">{{ copy.minimum }}</th><td>{{ plot.minimum }}</td></tr>
             <tr><th scope="row">{{ copy.lowerQuartile }}</th><td>{{ stats.lowerQuartile }}</td></tr>
@@ -65,25 +66,39 @@ export interface QuestionSummary {
           </tbody>
         </table>
       }
-      <details>
-        <summary>{{ copy.numericFrequency }}</summary>
-        <table>
-          <thead><tr><th scope="col">{{ copy.numericValue }}</th><th scope="col">{{ copy.validAnswers }}</th></tr></thead>
-          <tbody>
-            @for (item of stats.frequencies; track item.value) {
+      @if (stats.frequencies.length) {
+        <details>
+          <summary>{{ copy.numericFrequency }}</summary>
+          <table>
+            <caption>{{ questionLabel }} · {{ copy.numericFrequency }}</caption>
+            <thead>
               <tr>
-                <th scope="row">{{ item.value }}</th>
-                <td class="aq-frequency-count">{{ item.responses }}
-                  @if (canShowBar(item.responses, question().denominator)) {
-                    <meter aria-hidden="true" min="0" [attr.max]="question().denominator"
-                      [attr.value]="item.responses"></meter>
+                <th scope="col">{{ copy.numericValue }}</th>
+                <th scope="col">{{ copy.numericFrequencyCount }}
+                  @if (showFrequencyScale()) {
+                    <span class="aq-frequency-axis">
+                      <span>0</span><span>{{ question().denominator }}{{ copy.countSuffix }}</span>
+                    </span>
                   }
-                </td>
+                </th>
               </tr>
-            }
-          </tbody>
-        </table>
-      </details>
+            </thead>
+            <tbody>
+              @for (item of stats.frequencies; track item.value) {
+                <tr>
+                  <th scope="row">{{ item.value }}</th>
+                  <td class="aq-frequency-count">{{ item.responses }}
+                    @if (canShowBar(item.responses, question().denominator)) {
+                      <meter aria-hidden="true" min="0" [attr.max]="question().denominator"
+                        [attr.value]="item.responses"></meter>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </details>
+      }
     }
     @for (option of question().distribution ?? []; track option.optionKey) {
       <div class="aq-distribution">
@@ -114,7 +129,8 @@ export interface QuestionSummary {
     .aq-box-axis span:last-child { text-align: end; }
     .aq-box-axis span:only-child { margin-inline: auto; }
     caption { text-align: start; font-weight: 600; }
-    .aq-frequency-count meter { inline-size: 4rem; }
+    .aq-frequency-axis { display: flex; justify-content: space-between; gap: .5rem; font-weight: normal; }
+    .aq-frequency-count meter { min-inline-size: 4rem; }
     .aq-distribution { margin-block-start: .75rem; }
     .aq-distribution p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
     meter { display: block; inline-size: 100%; block-size: 1rem;
@@ -124,6 +140,10 @@ export interface QuestionSummary {
 export class AqQuestionSummaryCard {
   readonly question = input.required<QuestionSummary>();
   protected readonly copy = AQ_WORKSPACE_COPY;
+  protected readonly showFrequencyScale = computed(() => {
+    const { denominator, statistics } = this.question();
+    return statistics?.frequencies.some(item => this.canShowBar(item.responses, denominator)) ?? false;
+  });
   protected readonly numericPlot = computed(() => {
     const { denominator, statistics } = this.question();
     if (!statistics?.frequencies.length || !Number.isSafeInteger(denominator) || denominator <= 0) return null;

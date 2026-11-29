@@ -52,6 +52,10 @@ describe('AqQuestionSummaryCard', () => {
     expect(root.querySelector('dl')?.textContent).toContain('母標準偏差1.885618');
     expect(Array.from(root.querySelectorAll('.aq-box-values td'), cell => cell.textContent?.trim()))
       .toEqual(['1', '1', '3', '5', '5']);
+    expect(root.querySelector('.aq-box-values caption')?.textContent).toBe('Rating · 箱ひげ図の値');
+    expect(root.querySelector('details caption')?.textContent).toBe('Rating · 度数分布');
+    expect(Array.from(root.querySelectorAll('.aq-frequency-axis span'), label => label.textContent))
+      .toEqual(['0', '9件']);
     expect(Array.from(root.querySelectorAll('details tbody tr'), row =>
       Array.from(row.querySelectorAll('th,td'), cell => cell.textContent?.trim())))
       .toEqual([['1', '4'], ['3', '1'], ['5', '4']]);
@@ -65,6 +69,7 @@ describe('AqQuestionSummaryCard', () => {
     expect(root.querySelectorAll('meter')).toHaveLength(0);
     expect(root.querySelector('.aq-box-plot')).toBeNull();
     expect(root.querySelector('.aq-box-values')).toBeNull();
+    expect(root.querySelector('details')).toBeNull();
   });
 
   it('plots close decimal extremes at distinct positions and retains the exact table labels', () => {
@@ -125,5 +130,22 @@ describe('AqQuestionSummaryCard', () => {
     expect(inconsistent.querySelector('.aq-box-plot')).toBeNull();
     expect(inconsistent.querySelector('dl')?.textContent).toContain('第1四分位数-1.5E-27');
     expect(inconsistent.querySelector('dl')?.textContent).toContain('中央値0');
+  });
+
+  it('omits the frequency panel when no values are released and omits the axis when no bars can be drawn', () => {
+    const statistics = {
+      mean: '1', median: '1', lowerQuartile: '1', upperQuartile: '1',
+      populationStandardDeviation: 0, modes: [], frequencies: [],
+    };
+    const omitted = render({ fieldKey: 'number', denominator: 3, statistics });
+    expect(omitted.querySelector('details')).toBeNull();
+
+    const noScale = render({
+      fieldKey: 'number', denominator: 3,
+      statistics: { ...statistics, frequencies: [{ value: '1', responses: 4 }] },
+    });
+    expect(noScale.querySelector('details')?.textContent).toContain('値ごとの回答数');
+    expect(noScale.querySelector('details meter')).toBeNull();
+    expect(noScale.querySelector('.aq-frequency-axis')).toBeNull();
   });
 });
