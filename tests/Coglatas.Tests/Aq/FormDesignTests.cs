@@ -63,20 +63,14 @@ public sealed class FormDesignTests
 
         var issues = FormDesignSnapshot.Preview(tenant, null, null, form).ContrastIssues;
 
-        Assert.Collection(issues,
-            issue =>
-            {
-                Assert.Equal(FormDesignSetting.Text, issue.Foreground);
-                Assert.Equal(FormDesignSetting.Background, issue.Background);
-                Assert.InRange(issue.Ratio, 4.47, 4.49);
-                Assert.Equal(4.5, issue.MinimumRatio);
-            },
-            issue => Assert.Equal(FormDesignSetting.ActionText, issue.Foreground),
-            issue =>
-            {
-                Assert.Equal(FormDesignSetting.ActionBackground, issue.Foreground);
-                Assert.Equal(3, issue.MinimumRatio);
-            });
+        Assert.Equal([
+            (FormDesignSetting.Text, FormDesignSetting.Background, 4.5),
+            (FormDesignSetting.ActionText, FormDesignSetting.ActionBackground, 4.5),
+            (FormDesignSetting.ActionBackground, FormDesignSetting.Background, 3.0),
+        ], issues.Select(issue => (issue.Foreground, issue.Background, issue.MinimumRatio)));
+        Assert.InRange(issues[0].Ratio, 4.47, 4.49);
+        Assert.Equal(1.0, issues[1].Ratio);
+        Assert.Equal(1.0, issues[2].Ratio);
         Assert.Throws<InvalidOperationException>(() => FormDesignSnapshot.Publish(tenant, null, null, form));
 
         var corrected = new FormDesignLayer(Text: FormDesignColor.Parse("#767676"));

@@ -166,13 +166,13 @@ public sealed class FormDesignSnapshot
             ResolveValue(FormDesignSetting.Radius, defaults.Radius, layer => layer.Radius),
             ResolveValue(FormDesignSetting.Spacing, defaults.Spacing, layer => layer.Spacing));
 
-        var logo = Resolve(FormDesignSetting.Logo, (FormDesignAsset?)null, layer => layer.Logo);
-        var header = Resolve(FormDesignSetting.Header, (FormDesignAsset?)null, layer => layer.Header);
+        var logo = Resolve(FormDesignSetting.Logo, null, layer => layer.Logo);
+        var header = Resolve(FormDesignSetting.Header, null, layer => layer.Header);
         return new FormDesignPreview(theme, logo, header,
             new ReadOnlyDictionary<FormDesignSetting, FormDesignScope>(sources), CheckContrast(theme));
 
         T ResolveValue<T>(FormDesignSetting setting, T fallback, Func<FormDesignLayer, T?> select)
-            where T : struct => Resolve<T?>(setting, fallback, select) ?? fallback;
+            where T : struct => Resolve(setting, fallback, select) ?? fallback;
 
         T Resolve<T>(FormDesignSetting setting, T fallback, Func<FormDesignLayer, T> select)
         {
