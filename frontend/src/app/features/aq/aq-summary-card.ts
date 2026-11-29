@@ -1,4 +1,5 @@
-import { Component, input } from '@angular/core';
+import { DecimalPipe } from '@angular/common';
+import { Component, computed, input } from '@angular/core';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 
 export interface QuestionSummary {
@@ -6,16 +7,84 @@ export interface QuestionSummary {
   labels?: string[];
   denominator: number;
   mean?: number;
+  statistics?: {
+    mean: string;
+    median: string;
+    lowerQuartile: string;
+    upperQuartile: string;
+    populationStandardDeviation: number;
+    modes: string[];
+    frequencies: { value: string; responses: number }[];
+  };
   distribution?: { optionKey: string; responses: number; labels?: string[] }[];
 }
 
 @Component({
   selector: 'app-aq-question-summary-card',
+  imports: [DecimalPipe],
   template: `
     <h3>{{ question().labels?.join(' / ') || copy.unavailableQuestionLabel }}</h3>
     <p>{{ copy.validAnswers }} {{ question().denominator }}
-      @if (question().mean !== undefined) { · {{ copy.mean }} {{ question().mean }} }
+      @if (question().mean !== undefined) { · {{ copy.mean }} {{ question().statistics?.mean ?? question().mean }} }
     </p>
+    @if (question().denominator > 0 && question().statistics; as stats) {
+      @let plot = numericPlot();
+      <dl class="aq-numeric-statistics">
+        <dt>{{ copy.mode }}</dt><dd>{{ stats.modes.join(', ') }}</dd>
+        <dt>{{ copy.populationDeviation }}</dt><dd>{{ stats.populationStandardDeviation | number:'1.0-6' }}</dd>
+        @if (!plot) {
+          <dt>{{ copy.median }}</dt><dd>{{ stats.median }}</dd>
+          <dt>{{ copy.lowerQuartile }}</dt><dd>{{ stats.lowerQuartile }}</dd>
+          <dt>{{ copy.upperQuartile }}</dt><dd>{{ stats.upperQuartile }}</dd>
+        }
+      </dl>
+      @if (plot) {
+        <div class="aq-box-plot" aria-hidden="true">
+          <div class="aq-box-plot-track">
+            <span class="aq-box-whisker" [style.inset-inline-start.%]="plot.start"
+              [style.inline-size.%]="plot.span"></span>
+            <span class="aq-box-cap" [style.inset-inline-start.%]="plot.start"></span>
+            <span class="aq-box-cap" [style.inset-inline-start.%]="plot.start + plot.span"></span>
+            <span class="aq-box-range" [style.inset-inline-start.%]="plot.lowerQuartile"
+              [style.inline-size.%]="plot.upperQuartile - plot.lowerQuartile"></span>
+            <span class="aq-box-median" [style.inset-inline-start.%]="plot.median"></span>
+          </div>
+          <div class="aq-box-axis">
+            <span>{{ plot.minimum }}</span>
+            @if (plot.minimum !== plot.maximum) { <span>{{ plot.maximum }}</span> }
+          </div>
+        </div>
+        <table class="aq-box-values">
+          <caption>{{ copy.numericBoxPlot }}</caption>
+          <tbody>
+            <tr><th scope="row">{{ copy.minimum }}</th><td>{{ plot.minimum }}</td></tr>
+            <tr><th scope="row">{{ copy.lowerQuartile }}</th><td>{{ stats.lowerQuartile }}</td></tr>
+            <tr><th scope="row">{{ copy.median }}</th><td>{{ stats.median }}</td></tr>
+            <tr><th scope="row">{{ copy.upperQuartile }}</th><td>{{ stats.upperQuartile }}</td></tr>
+            <tr><th scope="row">{{ copy.maximum }}</th><td>{{ plot.maximum }}</td></tr>
+          </tbody>
+        </table>
+      }
+      <details>
+        <summary>{{ copy.numericFrequency }}</summary>
+        <table>
+          <thead><tr><th scope="col">{{ copy.numericValue }}</th><th scope="col">{{ copy.validAnswers }}</th></tr></thead>
+          <tbody>
+            @for (item of stats.frequencies; track item.value) {
+              <tr>
+                <th scope="row">{{ item.value }}</th>
+                <td class="aq-frequency-count">{{ item.responses }}
+                  @if (canShowBar(item.responses, question().denominator)) {
+                    <meter aria-hidden="true" min="0" [attr.max]="question().denominator"
+                      [attr.value]="item.responses"></meter>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </details>
+    }
     @for (option of question().distribution ?? []; track option.optionKey) {
       <div class="aq-distribution">
         <p><span>{{ option.labels?.join(' / ') || copy.unavailableChoiceLabel }}</span><strong>{{ option.responses }}{{ copy.countSuffix }}</strong></p>
@@ -30,17 +99,64 @@ export interface QuestionSummary {
     :host { display: block; min-inline-size: 0; }
     h3 { color: var(--coglatas-color-text-heading); margin: 0; font-size: 1rem; }
     p { margin: .35rem 0; }
+    .aq-numeric-statistics { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: .25rem .75rem; }
+    .aq-numeric-statistics dd { margin: 0; overflow-wrap: anywhere; }
+    table { margin-block: .5rem; border-spacing: .75rem .25rem; text-align: start; }
+    .aq-box-plot { margin-block: .75rem; }
+    .aq-box-plot-track { block-size: 1.5rem; position: relative; margin-inline: .125rem; }
+    .aq-box-plot-track span { position: absolute; box-sizing: border-box; }
+    .aq-box-whisker { inset-block-start: .75rem; border-block-start: 2px solid currentColor; }
+    .aq-box-cap { inset-block-start: .35rem; block-size: .8rem; border-inline-start: 2px solid currentColor; }
+    .aq-box-range { inset-block: .125rem; border: 2px solid currentColor; background: var(--coglatas-color-bg-elevated); }
+    .aq-box-median { inset-block: .125rem; border-inline-start: 2px solid currentColor; }
+    .aq-box-axis { display: flex; justify-content: space-between; gap: .75rem; }
+    .aq-box-axis span, .aq-box-values td, th { overflow-wrap: anywhere; }
+    .aq-box-axis span:last-child { text-align: end; }
+    .aq-box-axis span:only-child { margin-inline: auto; }
+    caption { text-align: start; font-weight: 600; }
+    .aq-frequency-count meter { inline-size: 4rem; }
     .aq-distribution { margin-block-start: .75rem; }
     .aq-distribution p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
-    .aq-distribution meter { display: block; inline-size: 100%; block-size: 1rem; accent-color: var(--coglatas-color-action-primary); }
+    meter { display: block; inline-size: 100%; block-size: 1rem;
+      accent-color: var(--coglatas-color-action-primary); }
   `,
 })
 export class AqQuestionSummaryCard {
   readonly question = input.required<QuestionSummary>();
   protected readonly copy = AQ_WORKSPACE_COPY;
+  protected readonly numericPlot = computed(() => {
+    const { denominator, statistics } = this.question();
+    if (!statistics?.frequencies.length || !Number.isSafeInteger(denominator) || denominator <= 0) return null;
+
+    const minimum = statistics.frequencies[0].value;
+    const maximum = statistics.frequencies[statistics.frequencies.length - 1].value;
+    const values = [minimum, statistics.lowerQuartile, statistics.median, statistics.upperQuartile, maximum];
+    const [start, lower, center, upper, end] = values.map(scaledSummaryDecimal);
+    if (start === null || lower === null || center === null || upper === null || end === null ||
+        start > lower || lower > center || center > upper || upper > end) return null;
+
+    const range = end - start;
+    const position = (value: bigint) => range === 0n ? 50 : Number((value - start) * 10_000n / range) / 100;
+    return {
+      minimum, maximum, start: position(start), span: position(end) - position(start),
+      lowerQuartile: position(lower), median: position(center), upperQuartile: position(upper),
+    };
+  });
 
   protected canShowBar(count: number, denominator: number): boolean {
     return Number.isSafeInteger(count) && Number.isSafeInteger(denominator) &&
       denominator > 0 && count >= 0 && count <= denominator;
   }
+}
+
+function scaledSummaryDecimal(value: string): bigint | null {
+  const match = /^(-?)(\d{1,29})(?:\.(\d{1,28}))?(?:[Ee]([+-]?\d{1,2}))?$/u.exec(value);
+  if (!match) return null;
+
+  const [, sign, whole, fraction = '', exponent = '0'] = match;
+  const decimalExponent = Number(exponent);
+  const scale = 28 - fraction.length + decimalExponent;
+  if (scale < 0 || decimalExponent > 28) return null;
+
+  return BigInt(sign + whole + fraction) * 10n ** BigInt(scale);
 }

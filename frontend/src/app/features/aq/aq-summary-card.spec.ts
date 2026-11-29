@@ -40,9 +40,90 @@ describe('AqQuestionSummaryCard', () => {
     expect(inconsistent.textContent).toContain('3件');
   });
 
+  it('shows projected numeric statistics and frequencies with their labels', () => {
+    const root = render({
+      fieldKey: 'scale', labels: ['Rating'], denominator: 9, mean: 3,
+      statistics: {
+        mean: '3', median: '3', lowerQuartile: '1', upperQuartile: '5', populationStandardDeviation: Math.sqrt(32 / 9),
+        modes: ['1', '5'], frequencies: [{ value: '1', responses: 4 }, { value: '3', responses: 1 }, { value: '5', responses: 4 }],
+      },
+    });
+    expect(root.querySelector('dl')?.textContent).toContain('最頻値1, 5');
+    expect(root.querySelector('dl')?.textContent).toContain('母標準偏差1.885618');
+    expect(Array.from(root.querySelectorAll('.aq-box-values td'), cell => cell.textContent?.trim()))
+      .toEqual(['1', '1', '3', '5', '5']);
+    expect(Array.from(root.querySelectorAll('details tbody tr'), row =>
+      Array.from(row.querySelectorAll('th,td'), cell => cell.textContent?.trim())))
+      .toEqual([['1', '4'], ['3', '1'], ['5', '4']]);
+    expect(Array.from(root.querySelectorAll<HTMLMeterElement>('details meter'), meter => [meter.value, meter.max]))
+      .toEqual([[4, 9], [1, 9], [4, 9]]);
+  });
+
   it('does not manufacture a distribution for a mean-only or omitted distribution', () => {
     const root = render({ fieldKey: 'number', denominator: 4, mean: 0 });
     expect(root.textContent).toContain('平均 0');
     expect(root.querySelectorAll('meter')).toHaveLength(0);
+    expect(root.querySelector('.aq-box-plot')).toBeNull();
+    expect(root.querySelector('.aq-box-values')).toBeNull();
+  });
+
+  it('plots close decimal extremes at distinct positions and retains the exact table labels', () => {
+    const minimum = '79228162514264337593543950330';
+    const lowerQuartile = '79228162514264337593543950331';
+    const median = '79228162514264337593543950332';
+    const upperQuartile = '79228162514264337593543950333';
+    const maximum = '79228162514264337593543950334';
+    const root = render({
+      fieldKey: 'number', denominator: 2,
+      statistics: {
+        mean: median, median, lowerQuartile, upperQuartile, populationStandardDeviation: 2,
+        modes: [minimum, maximum], frequencies: [{ value: minimum, responses: 1 }, { value: maximum, responses: 1 }],
+      },
+    });
+    const box = root.querySelector<HTMLElement>('.aq-box-range')!;
+    const center = root.querySelector<HTMLElement>('.aq-box-median')!;
+    expect(box.style.insetInlineStart).toBe('25%');
+    expect(box.style.inlineSize).toBe('50%');
+    expect(center.style.insetInlineStart).toBe('50%');
+    expect(root.querySelector('.aq-box-plot')?.getAttribute('aria-hidden')).toBe('true');
+    expect(Array.from(root.querySelectorAll('.aq-box-values td'), cell => cell.textContent?.trim()))
+      .toEqual([minimum, lowerQuartile, median, upperQuartile, maximum]);
+  });
+
+  it('centers a single exact exponent value and renders no chart for omitted data', () => {
+    const value = '-1E-28';
+    const statistics = {
+      mean: value, median: value, lowerQuartile: value, upperQuartile: value,
+      populationStandardDeviation: 0, modes: [value], frequencies: [{ value, responses: 2 }],
+    };
+    const single = render({ fieldKey: 'number', denominator: 2, statistics });
+    expect(single.querySelector<HTMLElement>('.aq-box-median')?.style.insetInlineStart).toBe('50%');
+    expect(single.querySelectorAll('.aq-box-axis span')).toHaveLength(1);
+
+    const empty = render({ fieldKey: 'number', denominator: 0, statistics: { ...statistics, frequencies: [] } });
+    expect(empty.querySelector('.aq-box-plot')).toBeNull();
+    expect(empty.querySelector('.aq-box-values')).toBeNull();
+    expect(empty.querySelector('meter')).toBeNull();
+    expect(empty.textContent).not.toContain(value);
+  });
+
+  it('positions server-formatted exponent values and retains quartile text if plotting is unavailable', () => {
+    const statistics = {
+      mean: '0', median: '0', lowerQuartile: '-1.5E-27', upperQuartile: '1.5E-27',
+      populationStandardDeviation: 0, modes: [],
+      frequencies: [{ value: '-3E-27', responses: 1 }, { value: '3E-27', responses: 1 }],
+    };
+    const root = render({ fieldKey: 'number', denominator: 2, statistics });
+    const box = root.querySelector<HTMLElement>('.aq-box-range')!;
+    expect(box.style.insetInlineStart).toBe('25%');
+    expect(box.style.inlineSize).toBe('50%');
+
+    const inconsistent = render({
+      fieldKey: 'number', denominator: 2,
+      statistics: { ...statistics, frequencies: [{ value: '-1E-29', responses: 2 }] },
+    });
+    expect(inconsistent.querySelector('.aq-box-plot')).toBeNull();
+    expect(inconsistent.querySelector('dl')?.textContent).toContain('第1四分位数-1.5E-27');
+    expect(inconsistent.querySelector('dl')?.textContent).toContain('中央値0');
   });
 });

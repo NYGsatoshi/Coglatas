@@ -74,7 +74,8 @@ public sealed record FeedbackOptionCount(string OptionKey, long Responses,
 public sealed record FeedbackQuestionSummary(string FieldKey, long Denominator,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FeedbackOptionCount>? Distribution,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? Mean,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Labels = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Labels = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FeedbackNumericStatistics? Statistics = null);
 
 public sealed record FeedbackSummary(long Responses, IReadOnlyList<FeedbackQuestionSummary> Questions);
 

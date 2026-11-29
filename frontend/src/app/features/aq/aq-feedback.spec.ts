@@ -1,12 +1,15 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { EMPTY, of } from 'rxjs';
+import { EMPTY, of, throwError } from 'rxjs';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { AqApi } from './aq-api';
 import { AqFeedbackDetail, AqFeedbackInbox } from './aq-feedback';
 
 describe('AQ historical answer labels', () => {
+  let feedbackClearer: (() => void) | undefined;
+  let summaryMode: 'empty' | 'available' | 'revoked';
   const answerRow = {
     id: 'synthetic-response',
     presentationId: 'presentation',
@@ -43,7 +46,15 @@ describe('AQ historical answer labels', () => {
     ],
   };
 
+  const command = vi.fn((_method: string, path: string) => of(path.endsWith('/download-grants')
+    ? { grantId: 'grant' } : { exportRequestId: 'export' }));
+  const download = vi.fn(() => of(new Blob(['{}'], { type: 'application/json' })));
+
   beforeEach(() => {
+    command.mockClear();
+    download.mockClear();
+    feedbackClearer = undefined;
+    summaryMode = 'empty';
     TestBed.configureTestingModule({
       providers: [
         provideRouter([
@@ -52,10 +63,13 @@ describe('AQ historical answer labels', () => {
         ]),
         {
           provide: RealtimeFacade, useValue: {
-            registerProtectedStateClearer: () => () => undefined,
+            registerProtectedStateClearer: (_key: string, clearer: () => void) => {
+              feedbackClearer = clearer;
+              return () => undefined;
+            },
             registerCatchUp: () => () => undefined,
             durableEvents$: EMPTY,
-            initialSynchronizationSettled: () => true,
+            initialSynchronizationSettled: () => summaryMode === 'empty',
           },
         },
         {
@@ -65,7 +79,26 @@ describe('AQ historical answer labels', () => {
                 case 'presentations/presentation/feedback':
                   return of({ items: [answerRow] });
                 case 'presentations/presentation/feedback-summary':
+                  if (summaryMode === 'revoked') {
+                    return throwError(() => new HttpErrorResponse({ status: 403 }));
+                  }
+                  if (summaryMode === 'available') {
+                    return of({
+                      responses: 1,
+                      questions: [{
+                        fieldKey: 'number', labels: ['Withdrawn rating'], denominator: 1, mean: 17,
+                        statistics: {
+                          mean: '17', median: '17', lowerQuartile: '17', upperQuartile: '17',
+                          populationStandardDeviation: 0, modes: ['17'], frequencies: [{ value: '17', responses: 1 }],
+                        },
+                      }],
+                    });
+                  }
                   return of({ responses: 1, questions: [] });
+                case 'me/presentation-feedback':
+                  return of({ items: [{ presentation: { id: 'presentation' }, capabilities: { exportAggregate: true } }] });
+                case 'presentation-feedback-exports/export':
+                  return of({ state: 'ready' });
                 case 'feedback/inbox':
                   return of({
                     unreadCount: 1,
@@ -75,6 +108,8 @@ describe('AQ historical answer labels', () => {
                   return of({ items: [] });
               }
             },
+            command,
+            download,
           },
         },
       ],
@@ -101,5 +136,50 @@ describe('AQ historical answer labels', () => {
     if (path === '/inbox') {
       expect(harness.routeNativeElement!.textContent).not.toContain('Moderated question');
     }
+  });
+
+  it.each(['json', 'xlsx'])('prepares an authorized aggregate and obtains a keyed grant before saving %s', async format => {
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-aq-export');
+    let filename = '';
+    const linkClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      filename = this.download;
+    });
+    try {
+      const harness = await RouterTestingHarness.create('/feedback/presentation');
+      const root = harness.routeNativeElement!;
+      const button = (label: string) => [...root.querySelectorAll('button')]
+        .find(item => item.textContent?.trim() === label);
+      expect(button('詳細を準備')).toBeUndefined();
+      expect(button(format.toUpperCase() + 'を確認・保存')).toBeUndefined();
+      button('集計を準備')!.click();
+      harness.detectChanges();
+      button(format.toUpperCase() + 'を確認・保存')!.click();
+      expect(command).toHaveBeenNthCalledWith(1, 'POST', 'presentations/presentation/feedback-export',
+        expect.objectContaining({ mode: 'aggregate' }), expect.any(String));
+      expect(command).toHaveBeenNthCalledWith(2, 'POST', 'presentation-feedback-exports/export/download-grants',
+        {}, expect.any(String));
+      expect(download).toHaveBeenCalledWith('presentation-feedback-exports/export/download-grants/grant/content', { format });
+      expect(filename).toBe('presentation-feedback.' + format);
+    } finally {
+      linkClick.mockRestore();
+      createUrl.mockRestore();
+    }
+  });
+
+  it('clears the rendered chart and table when the protected summary refresh is denied', async () => {
+    summaryMode = 'available';
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    expect(root.querySelector('.aq-box-plot')).not.toBeNull();
+    expect(root.querySelector('.aq-box-values')?.textContent).toContain('17');
+
+    summaryMode = 'revoked';
+    feedbackClearer!();
+    harness.detectChanges();
+
+    expect(root.querySelector('.aq-box-plot')).toBeNull();
+    expect(root.querySelector('.aq-box-values')).toBeNull();
+    expect(root.textContent).not.toContain('Withdrawn rating');
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('フィードバックを表示できません');
   });
 });

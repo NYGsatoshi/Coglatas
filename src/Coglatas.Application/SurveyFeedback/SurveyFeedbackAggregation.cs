@@ -19,7 +19,7 @@ public static class SurveyFeedbackAggregation
             }
 
             var count = 0L;
-            var mean = 0m;
+            var numeric = first.FieldType is "Number" or "Scale" ? new List<decimal>() : null;
             Dictionary<string, long>? distribution = null;
             foreach (var value in group)
             {
@@ -30,14 +30,18 @@ public static class SurveyFeedbackAggregation
                     continue;
                 }
 
-                count++;
-                if (first.FieldType is "Number" or "Scale" && answer.ValueKind == JsonValueKind.Number &&
-                    answer.TryGetDecimal(out var number))
+                if (numeric is not null)
                 {
-                    // Average without adding two potentially large signed values first.
-                    mean = count == 1 ? number : AppendToAverage(mean, number, count);
+                    if (answer.ValueKind == JsonValueKind.Number && answer.TryGetDecimal(out var number))
+                    {
+                        numeric.Add(number);
+                        count++;
+                    }
+                    continue;
                 }
-                else if (first.FieldType == "SingleChoice" && answer.ValueKind is JsonValueKind.String)
+
+                count++;
+                if (first.FieldType == "SingleChoice" && answer.ValueKind is JsonValueKind.String)
                 {
                     Increment(distribution ??= new(StringComparer.Ordinal), answer.GetString()!);
                 }
@@ -55,12 +59,13 @@ public static class SurveyFeedbackAggregation
                 }
             }
 
-            var average = count > 0 && first.FieldType is ("Number" or "Scale") ? mean : (decimal?)null;
+            var summary = numeric is { Count: > 0 } ? FeedbackNumericStatistics.Calculate(numeric) : default;
             // Preserve compatibility and counts while deriving display metadata from visible responses.
             var visible = group.Where(value => !value.IsHidden).ToArray();
             var optionCounts = distribution is null ? null : SummarizeOptions(visible, distribution);
-            questions.Add(new FeedbackQuestionSummary(group.Key, count, optionCounts, average,
-                FeedbackHistoricalLabels.DistinctLabels(visible.Select(value => value.Label))));
+            questions.Add(new FeedbackQuestionSummary(group.Key, count, optionCounts,
+                summary.Statistics is not null ? summary.Mean : null,
+                FeedbackHistoricalLabels.DistinctLabels(visible.Select(value => value.Label)), summary.Statistics));
         }
 
         return new FeedbackSummary(input.Count, questions);
