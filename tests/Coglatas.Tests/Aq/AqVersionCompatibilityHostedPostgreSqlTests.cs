@@ -129,6 +129,81 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             Assert.True(!current.TryGetProperty("compatibility", out var compatibility) || compatibility.ValueKind == JsonValueKind.Null);
         });
 
+    [PostgreSqlFact]
+    public Task SavedDraftsRetainIndependentEditsAndLeavePublishedSchemaUnchanged() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            var commonDraftRoute = $"{Core}/forms/{survey.Definition.Id:D}/question-draft";
+            var targetDraftRoute = $"{Core}/survey-targets/{survey.Target.Id:D}/question-draft";
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            var publicRoute = "/api/v1/public/surveys/" + survey.EntryCode;
+            var original = await GetDataAsync(guest, publicRoute);
+            await host.LoginAsync();
+            using (var denied = await host.Client.GetAsync(commonDraftRoute))
+                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+            await GrantAuthoringAsync(database, host, project);
+
+            Assert.Equal(0, (await GetDataAsync(host.Client, commonDraftRoute)).GetProperty("revision").GetInt64());
+            var questions = new[]
+            {
+                new { fieldKey = "rating", label = "Unpublished label", type = "number", required = true },
+                new { fieldKey = "follow-up", label = "Reason", type = "text", required = false }
+            };
+            using var initial = await SendAsync(host.Client, HttpMethod.Put, commonDraftRoute,
+                new { expectedVersionNo = 0, fields = questions });
+            var saved = (await ReadAsync(initial, HttpStatusCode.OK)).GetProperty("data");
+            Assert.Equal(1, saved.GetProperty("revision").GetInt64());
+
+            using var first = await SendAsync(host.Client, HttpMethod.Patch, commonDraftRoute + "/questions",
+                new
+                {
+                    expectedVersionNo = 1,
+                    field = new { fieldKey = "rating", label = "First change", type = "number", required = true }
+                });
+            await ReadAsync(first, HttpStatusCode.OK);
+            using var second = await SendAsync(host.Client, HttpMethod.Patch, commonDraftRoute + "/questions",
+                new
+                {
+                    expectedVersionNo = 1,
+                    field = new { fieldKey = "follow-up", label = "Second change", type = "text", required = false }
+                });
+            await ReadAsync(second, HttpStatusCode.OK);
+            using var stale = await SendAsync(host.Client, HttpMethod.Put, commonDraftRoute,
+                new { expectedVersionNo = 1, fields = questions });
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+
+            using var targetDraft = await SendAsync(host.Client, HttpMethod.Put, targetDraftRoute,
+                new { expectedVersionNo = 0, fields = Array.Empty<object>() });
+            await ReadAsync(targetDraft, HttpStatusCode.OK);
+            var reopened = await GetDataAsync(host.Client, commonDraftRoute);
+            Assert.Equal(3, reopened.GetProperty("revision").GetInt64());
+            Assert.Equal(["First change", "Second change"], reopened.GetProperty("questions").EnumerateArray()
+                .Select(question => question.GetProperty("field").GetProperty("label").GetString()));
+            Assert.Empty((await GetDataAsync(host.Client, targetDraftRoute)).GetProperty("questions").EnumerateArray());
+
+            var published = await GetDataAsync(guest, publicRoute);
+            Assert.Equal(original.GetProperty("schemaDigest").GetString(), published.GetProperty("schemaDigest").GetString());
+            Assert.Equal("Raiting", Assert.Single(published.GetProperty("fields").EnumerateArray()).GetProperty("label").GetString());
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            Assert.Equal(2, await db.Set<SurveyQuestionDraft>().CountAsync());
+
+            var versions = $"{Core}/forms/{survey.Definition.Id:D}/versions";
+            using var unreviewedPublish = await SendAsync(host.Client, HttpMethod.Post, versions,
+                new { expectedVersionNo = survey.Definition.VersionNo, fields = questions, action = "publish" });
+            Assert.Equal(HttpStatusCode.Conflict, unreviewedPublish.StatusCode);
+            using var staleReview = await SendAsync(host.Client, HttpMethod.Post, versions,
+                new { expectedVersionNo = survey.Definition.VersionNo, expectedDraftRevision = 2, action = "publish" });
+            Assert.Equal(HttpStatusCode.Conflict, staleReview.StatusCode);
+            using var publication = await SendAsync(host.Client, HttpMethod.Post, versions,
+                new { expectedVersionNo = survey.Definition.VersionNo, expectedDraftRevision = 3, action = "publish" });
+            var id = (await ReadAsync(publication, HttpStatusCode.Created)).GetProperty("data").GetProperty("id").GetGuid();
+            var reviewed = await GetDataAsync(host.Client, $"{versions}/{id:D}");
+            Assert.Equal(["First change", "Second change"], reviewed.GetProperty("fields").EnumerateArray()
+                .Select(field => field.GetProperty("label").GetString()));
+            Assert.Equal(4, (await GetDataAsync(host.Client, commonDraftRoute)).GetProperty("revision").GetInt64());
+        });
+
     private static object Correction(long expectedVersionNo, object? constraints = null) => new
     {
         expectedVersionNo,

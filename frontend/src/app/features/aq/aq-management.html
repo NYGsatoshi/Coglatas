@@ -141,6 +141,17 @@
               (click)="loadMore(versions, versionsPath(formId()))">{{ copy.moreVersions }}</button>
           }
         }
+        <div class="aq-actions">
+          <button type="button" data-testid="aq-save-question-draft" [disabled]="busy()"
+            (click)="saveQuestionDraft()">{{ copy.saveQuestionDraft }}</button>
+          <button type="button" data-testid="aq-load-question-draft" [disabled]="busy()"
+            (click)="loadQuestionDraft()">{{ copy.loadQuestionDraft }}</button>
+        </div>
+        @if (questionDraftStatus(); as status) {
+          <p [attr.role]="status === 'conflict' || status === 'failed' ? 'alert' : 'status'">
+            {{ copy.questionDraftStatus[status] }}
+          </p>
+        }
         <div class="aq-question-order">
           <button type="button" data-testid="aq-undo-question-edit" [disabled]="busy() || !questionUndo().length"
             (click)="undoQuestionEdit()">{{ copy.undoQuestionEdit }}</button>
@@ -237,9 +248,9 @@
         <div class="aq-actions">
           @if (editingKind() === 'common') {
             <button type="button" data-testid="aq-publish-common"
-              [disabled]="busy() || !fields().length || invalidQuestionLabels() || invalidQuestionSettings() || invalidCorrection()" (click)="publishQuestions('common')">共通設問を公開</button>
+              [disabled]="busy() || !fields().length || invalidQuestionLabels() || invalidQuestionSettings() || invalidCorrection() || draftReviewPending()" (click)="publishQuestions('common')">共通設問を公開</button>
           } @else {
-            <button type="button" [disabled]="busy() || !targetId() || invalidQuestionLabels() || invalidQuestionSettings() || invalidCorrection()" (click)="publishQuestions('target')">この発表の追加設問を公開</button>
+            <button type="button" [disabled]="busy() || !targetId() || invalidQuestionLabels() || invalidQuestionSettings() || invalidCorrection() || draftReviewPending()" (click)="publishQuestions('target')">この発表の追加設問を公開</button>
           }
           @if (editingKind() === 'common' && formId()) {
             <button type="button" [disabled]="busy()" (click)="createCampaign()">このフォームでアンケートを作る</button>

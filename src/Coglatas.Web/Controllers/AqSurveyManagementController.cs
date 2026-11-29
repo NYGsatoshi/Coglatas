@@ -98,6 +98,29 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> CreateForm(AqCreateFormRequest request, CancellationToken ct) =>
         Respond(await service.CreateFormAsync(request, ct), StatusCodes.Status201Created);
 
+    [HttpGet("forms/{formId:guid}/question-draft")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqQuestionDraft>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> CommonQuestionDraft(Guid formId, CancellationToken ct) =>
+        Respond(await service.GetQuestionDraftAsync(formId, false, ct));
+
+    [HttpPut("forms/{formId:guid}/question-draft")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqQuestionDraft>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> ReplaceCommonQuestionDraft(
+        Guid formId, AqReplaceQuestionDraftRequest request, CancellationToken ct) =>
+        Respond(await service.ReplaceQuestionDraftAsync(formId, false, request, ct));
+
+    [HttpPatch("forms/{formId:guid}/question-draft/questions")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqQuestionDraft>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> UpdateCommonDraftQuestion(
+        Guid formId, AqUpdateDraftQuestionRequest request, CancellationToken ct) =>
+        Respond(await service.UpdateDraftQuestionAsync(formId, false, request, ct));
+
     [HttpGet("forms/{formId:guid}/versions")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqVersionSummary>>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> CommonVersions(Guid formId, CancellationToken ct, string? cursor = null, int pageSize = 25) =>
@@ -167,6 +190,29 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
     public async Task<IActionResult> UpdateTarget(Guid targetId, AqUpdateTargetRequest request, CancellationToken ct) =>
         Respond(await service.UpdateTargetAsync(targetId, request, ct));
+
+    [HttpGet("survey-targets/{targetId:guid}/question-draft")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqQuestionDraft>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> TargetQuestionDraft(Guid targetId, CancellationToken ct) =>
+        Respond(await service.GetQuestionDraftAsync(targetId, true, ct));
+
+    [HttpPut("survey-targets/{targetId:guid}/question-draft")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqQuestionDraft>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> ReplaceTargetQuestionDraft(
+        Guid targetId, AqReplaceQuestionDraftRequest request, CancellationToken ct) =>
+        Respond(await service.ReplaceQuestionDraftAsync(targetId, true, request, ct));
+
+    [HttpPatch("survey-targets/{targetId:guid}/question-draft/questions")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqQuestionDraft>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> UpdateTargetDraftQuestion(
+        Guid targetId, AqUpdateDraftQuestionRequest request, CancellationToken ct) =>
+        Respond(await service.UpdateDraftQuestionAsync(targetId, true, request, ct));
 
     [HttpGet("survey-targets/{targetId:guid}/question-set-versions")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqVersionSummary>>>(StatusCodes.Status200OK, "application/json")]

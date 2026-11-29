@@ -88,6 +88,40 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('saves a revisioned server draft and retains local fields when a save conflicts', async () => {
+    read.mockImplementation(path => path === 'forms/form/question-draft'
+      ? of({ revision: 4, questions: [{ field: fields[0], versionNo: 4 }] })
+      : readDefault(path));
+    command.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+    const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${name}"]`)!;
+    button('aq-save-question-draft').click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledWith('PUT', 'forms/form/question-draft', { expectedVersionNo: 0, fields });
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('別の編集');
+    expect(root.querySelectorAll('[data-testid="aq-question-duplicate"]')).toHaveLength(2);
+
+    button('aq-load-question-draft').click();
+    harness.detectChanges();
+    expect(root.querySelectorAll('[data-testid="aq-question-duplicate"]')).toHaveLength(1);
+    command.mockReturnValueOnce(of({ revision: 4, questions: [{ field: fields[0], versionNo: 4 }] }));
+    button('aq-save-question-draft').click();
+    harness.detectChanges();
+    expect(command).toHaveBeenLastCalledWith('PUT', 'forms/form/question-draft', {
+      expectedVersionNo: 4, fields: [fields[0]],
+    });
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    command.mockReturnValueOnce(of({ id: 'new-version' }));
+    button('aq-publish-common').click();
+    harness.detectChanges();
+    expect(command).toHaveBeenLastCalledWith('POST', 'forms/form/versions', {
+      expectedVersionNo: 1, action: 'publish', expectedDraftRevision: 4,
+    });
+  });
+
   it('undoes and redoes ordered draft edits with the same question keys without publishing', async () => {
     command.mockReturnValue(of({ id: 'new-version' }));
     const harness = await RouterTestingHarness.create('/manage/event');

@@ -31,6 +31,7 @@ interface Campaign { id: string; eventId: string; formDefinitionId: string; enab
 interface Target { id: string; campaignId: string; presentationId: string; versionNo: number; settings: { enabled: boolean; resultsStopped: boolean } }
 interface FormSummary { id: string; title: string; versionNo: number }
 interface QuestionVersion { id: string; versionNo: number; state: string }
+interface QuestionDraft { revision: number; questions: { field: SurveyField; versionNo: number }[] }
 interface Approval {
   invitation: { id: string; versionNo: number };
   presentationLabel: string;
@@ -148,6 +149,9 @@ export class AqManagement {
   protected readonly fields = signal<SurveyField[]>([]);
   protected readonly questionUndo = signal<SurveyField[][]>([]);
   protected readonly questionRedo = signal<SurveyField[][]>([]);
+  protected readonly questionDraftStatus = signal<'saved' | 'loaded' | 'missing' | 'unsaved' | 'conflict' | 'failed' | null>(null);
+  private questionDraftPath = '';
+  private questionDraftRevision = 0;
   protected readonly invalidQuestionLabels = computed(() => this.fields().some(field =>
     !field.label.trim() || field.options?.some(option => !option.label.trim())));
   protected readonly invalidQuestionSettings = computed(() => this.fields().some(field => !validQuestionSettings(field)));
@@ -499,6 +503,7 @@ export class AqManagement {
     const generation = ++this.formGeneration;
     if (id !== this.formId()) this.commonVersion.set('');
     this.formId.set(id);
+    this.clearQuestionDraft();
     this.versions.reset();
     this.resetQuestionHistory([]);
     this.previousFields.set([]);
@@ -529,6 +534,7 @@ export class AqManagement {
         this.resetQuestionHistory(version.fields);
         this.previousFields.set(version.fields);
         this.compatibleCorrection.set(false);
+        if (this.questionDraftRevision > 0) this.markDraftEdited();
       }, false);
   }
 
@@ -655,6 +661,7 @@ export class AqManagement {
     this.questionRedo.update(redo => [...redo, this.fields()]);
     this.questionUndo.set(undo.slice(0, -1));
     this.fields.set(previous);
+    this.markDraftEdited();
   }
 
   protected redoQuestionEdit(): void {
@@ -664,6 +671,7 @@ export class AqManagement {
     this.questionUndo.update(undo => [...undo, this.fields()]);
     this.questionRedo.set(redo.slice(0, -1));
     this.fields.set(next);
+    this.markDraftEdited();
   }
 
   private updateQuestions(update: (fields: SurveyField[]) => SurveyField[]): void {
@@ -674,6 +682,12 @@ export class AqManagement {
     this.questionUndo.update(undo => [...undo.slice(-(QUESTION_HISTORY_LIMIT - 1)), current]);
     this.questionRedo.set([]);
     this.fields.set(next);
+    this.markDraftEdited();
+  }
+
+  private markDraftEdited(): void {
+    const status = this.questionDraftStatus();
+    if (status !== 'conflict' && status !== 'failed') this.questionDraftStatus.set('unsaved');
   }
 
   private resetQuestionHistory(fields: SurveyField[]): void {
@@ -688,6 +702,7 @@ export class AqManagement {
 
   protected editQuestions(kind: 'common' | 'target'): void {
     this.editingKind.set(kind);
+    this.clearQuestionDraft();
     this.resetQuestionHistory([]);
     this.previousFields.set([]);
     this.compatibleCorrection.set(false);
@@ -713,8 +728,76 @@ export class AqManagement {
     });
   }
 
+  protected loadQuestionDraft(): void {
+    const path = this.currentQuestionDraftPath();
+    if (!path || this.busy()) return;
+    this.writeQuestionDraftStatus(path, this.api.read<QuestionDraft>(path), draft => {
+      if (!draft.revision) {
+        this.questionDraftStatus.set('missing');
+        return;
+      }
+
+      this.resetQuestionHistory(draft.questions.map(question => question.field));
+      this.questionDraftStatus.set('loaded');
+    });
+  }
+
+  protected saveQuestionDraft(): void {
+    const path = this.currentQuestionDraftPath();
+    if (!path || this.busy()) return;
+    const expectedVersionNo = this.questionDraftPath === path ? this.questionDraftRevision : 0;
+    this.writeQuestionDraftStatus(path, this.api.command<QuestionDraft>('PUT', path, {
+      expectedVersionNo, fields: this.fields(),
+    }), () => this.questionDraftStatus.set('saved'));
+  }
+
+  private writeQuestionDraftStatus(path: string, operation: Observable<QuestionDraft>, apply: (draft: QuestionDraft) => void): void {
+    const generation = this.generation;
+    const formGeneration = this.formGeneration;
+    const targetGeneration = this.targetGeneration;
+    const current = () => generation === this.generation && formGeneration === this.formGeneration
+      && targetGeneration === this.targetGeneration && path === this.currentQuestionDraftPath();
+
+    this.busy.set(true);
+    this.questionDraftStatus.set(null);
+    operation.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: draft => {
+        if (generation !== this.generation) return;
+        this.busy.set(false);
+        if (!current()) return;
+        this.questionDraftPath = path;
+        this.questionDraftRevision = draft.revision;
+        apply(draft);
+      },
+      error: failure => {
+        if (generation !== this.generation) return;
+        this.busy.set(false);
+        if (!current()) return;
+        const conflict = normalizeApiError(failure).httpStatus === 409;
+        this.questionDraftStatus.set(conflict ? 'conflict' : 'failed');
+      },
+    });
+  }
+
+  private currentQuestionDraftPath(): string {
+    const common = this.editingKind() === 'common';
+    const id = common ? this.formId() : this.targetId();
+    return id ? `${common ? 'forms' : 'survey-targets'}/${aqSegment(id)}/question-draft` : '';
+  }
+
+  private clearQuestionDraft(): void {
+    this.questionDraftPath = '';
+    this.questionDraftRevision = 0;
+    this.questionDraftStatus.set(null);
+  }
+
+  protected draftReviewPending(): boolean {
+    const status = this.questionDraftStatus();
+    return status === 'conflict' || (this.questionDraftRevision > 0 && status !== 'saved' && status !== 'loaded');
+  }
+
   protected publishQuestions(kind: 'common' | 'target'): void {
-    if (kind !== this.editingKind()) return;
+    if (kind !== this.editingKind() || this.draftReviewPending()) return;
     const form = this.forms.items().find(item => item.id === this.formId());
     const target = this.targets.items().find(item => item.id === this.targetId());
     const version = kind === 'common' ? form?.versionNo : target?.versionNo;
@@ -725,7 +808,10 @@ export class AqManagement {
     const reason = this.versionReason().trim();
     const compatibility = this.previousFields().map(({ fieldKey }) => ({ previousFieldKey: fieldKey, fieldKey }));
     this.act(this.api.command('POST', path, {
-      expectedVersionNo: version, action: 'publish', fields: this.fields(),
+      expectedVersionNo: version, action: 'publish',
+      ...(this.questionDraftRevision > 0
+        ? { expectedDraftRevision: this.questionDraftRevision }
+        : { fields: this.fields() }),
       ...(reason ? { changeReason: reason } : {}),
       ...(this.compatibleCorrection() ? { compatibility } : {}),
     }), '設問の版を公開しました。', () => {
@@ -733,6 +819,7 @@ export class AqManagement {
       else {
         const published = this.fields();
         this.resetQuestionHistory(published);
+        this.clearQuestionDraft();
         this.previousFields.set(published);
         this.compatibleCorrection.set(false);
       }

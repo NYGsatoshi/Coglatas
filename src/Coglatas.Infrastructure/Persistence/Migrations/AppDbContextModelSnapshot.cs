@@ -6499,6 +6499,48 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Coglatas.Domain.Entities.SurveyQuestionDraft", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("FormDefinitionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("QuestionsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("SurveyTargetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("FormDefinitionId", "TenantId")
+                        .IsUnique()
+                        .HasFilter("\"FormDefinitionId\" IS NOT NULL");
+
+                    b.HasIndex("SurveyTargetId", "TenantId")
+                        .IsUnique()
+                        .HasFilter("\"SurveyTargetId\" IS NOT NULL");
+
+                    b.ToTable("survey_question_drafts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_survey_question_drafts_owner", "num_nonnulls(\"FormDefinitionId\", \"SurveyTargetId\") = 1");
+
+                            t.HasCheckConstraint("CK_survey_question_drafts_revision", "\"Revision\" >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Coglatas.Domain.Entities.SurveyRespondentIdentity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10294,6 +10336,21 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.HasOne("Coglatas.Domain.Entities.ActivityEvent", null)
                         .WithMany()
                         .HasForeignKey("EventId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Coglatas.Domain.Entities.SurveyTarget", null)
+                        .WithMany()
+                        .HasForeignKey("SurveyTargetId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Coglatas.Domain.Entities.SurveyQuestionDraft", b =>
+                {
+                    b.HasOne("Coglatas.Domain.Entities.FormDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("FormDefinitionId", "TenantId")
                         .HasPrincipalKey("Id", "TenantId")
                         .OnDelete(DeleteBehavior.Restrict);
 

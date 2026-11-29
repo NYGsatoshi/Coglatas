@@ -65,7 +65,7 @@ public sealed record AqFormField(
 public sealed record AqFieldCompatibility(string PreviousFieldKey, string FieldKey);
 public sealed record AqPublishQuestionVersionRequest(
     long ExpectedVersionNo, string Action, IReadOnlyList<AqFormField>? Fields,
-    string? ChangeReason, IReadOnlyList<AqFieldCompatibility>? Compatibility);
+    string? ChangeReason, IReadOnlyList<AqFieldCompatibility>? Compatibility, long? ExpectedDraftRevision = null);
 public sealed record AqVersionSummary(Guid Id, string State, long VersionNo);
 public sealed record AqVersionDetail(
     Guid Id, string State, long VersionNo, IReadOnlyList<AqFormField> Fields,
