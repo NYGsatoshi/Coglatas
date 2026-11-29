@@ -20,7 +20,14 @@ public sealed record SurveyFieldConstraints(
     DateOnly? MinimumDate = null,
     DateOnly? MaximumDate = null,
     int? MinChoices = null,
-    int? MaxChoices = null);
+    int? MaxChoices = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ChoiceOrderVersion = null)
+{
+    public bool SupportsChoiceOrder(SurveyFieldType type) =>
+        ChoiceOrderVersion is null ||
+        ChoiceOrderVersion == SurveyAttemptOrder.CurrentAlgorithmVersion &&
+        type is SurveyFieldType.SingleChoice or SurveyFieldType.MultipleChoice;
+}
 
 public sealed record SurveyField(
     string FieldKey,
@@ -72,7 +79,7 @@ public sealed record SurveyField(
             || rule.MinLength < 0 || rule.MaxLength < 0 || rule.MinLength > rule.MaxLength
             || rule.Minimum > rule.Maximum || rule.Step <= 0 || rule.MinimumDate > rule.MaximumDate
             || rule.MinChoices < 0 || rule.MaxChoices <= 0 || rule.MinChoices > rule.MaxChoices
-            || rule.MinChoices > Options.Count || rule.MaxChoices > Options.Count
+            || rule.MinChoices > Options.Count || rule.MaxChoices > Options.Count || !rule.SupportsChoiceOrder(Type)
             || Type == SurveyFieldType.Scale && (rule.Minimum is null || rule.Maximum is null || rule.Step is null))
         {
             throw new ArgumentException("The field has invalid or inapplicable constraints.");

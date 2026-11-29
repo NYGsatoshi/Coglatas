@@ -255,9 +255,23 @@ public sealed class FormFieldDefinition : AuditableEntity, ITenantEntity
 
     private static bool HasSameAnswerContract(SurveyField previous, SurveyField next) =>
         string.Equals(previous.FieldKey, next.FieldKey, StringComparison.Ordinal) &&
-        previous.Type == next.Type && previous.Required == next.Required && previous.Constraints == next.Constraints &&
+        previous.Type == next.Type && previous.Required == next.Required &&
+        HasSameAnswerConstraints(previous.Constraints, next.Constraints) &&
         previous.Options.Select(option => option.OptionKey).SequenceEqual(
             next.Options.Select(option => option.OptionKey), StringComparer.Ordinal);
+
+    private static bool HasSameAnswerConstraints(SurveyFieldConstraints? previous, SurveyFieldConstraints? next)
+    {
+        if (previous?.ChoiceOrderVersion is null && next?.ChoiceOrderVersion is null)
+        {
+            return previous == next;
+        }
+
+        return WithoutChoiceOrder(previous) == WithoutChoiceOrder(next);
+
+        static SurveyFieldConstraints WithoutChoiceOrder(SurveyFieldConstraints? constraints) =>
+            constraints is null ? new SurveyFieldConstraints() : constraints with { ChoiceOrderVersion = null };
+    }
 
     public SurveyField ToSurveyField() =>
         new(FieldKey, Label, FieldType, IsRequired,

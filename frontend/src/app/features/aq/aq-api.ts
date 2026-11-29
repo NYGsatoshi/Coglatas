@@ -20,6 +20,7 @@ export interface SurveyField {
     maximumDate?: string;
     minChoices?: number;
     maxChoices?: number;
+    choiceOrderVersion?: number;
   };
 }
 export type ReceptionReason = 'responseCapacityExhausted' | 'notStarted' | 'windowExpired' | 'manualStop' | 'deactivated';

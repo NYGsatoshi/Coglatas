@@ -230,6 +230,85 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             Assert.Equal(4, (await GetDataAsync(host.Client, commonDraftRoute)).GetProperty("revision").GetInt64());
         });
 
+    [PostgreSqlFact]
+    public Task AuthorizedChoiceOrderPublicationProjectsMetadataAndAcceptsStableKeys() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity, includeChoiceFixtures: false, includeChoice: true);
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            var publicRoute = "/api/v1/public/surveys/" + survey.EntryCode;
+            var versions = $"{Core}/forms/{survey.Definition.Id:D}/versions";
+            var targetRoute = $"{Core}/survey-targets/{survey.Target.Id:D}";
+            var original = await GetDataAsync(guest, publicRoute);
+            Assert.All(original.GetProperty("fields").EnumerateArray(),
+                field => Assert.False(field.TryGetProperty("constraints", out _)));
+            await host.LoginAsync();
+
+            object Publication(int algorithmVersion, string fieldType = "singleChoice") => new
+            {
+                expectedVersionNo = survey.Definition.VersionNo,
+                action = "publish",
+                changeReason = "Vary the presentation order",
+                compatibility = new[]
+                {
+                    new { previousFieldKey = "rating", fieldKey = "rating" },
+                    new { previousFieldKey = "rating-choice", fieldKey = "rating-choice" },
+                },
+                fields = new object[]
+                {
+                    new { fieldKey = "rating", label = "Rating", type = "number", required = true },
+                    new
+                    {
+                        fieldKey = "rating-choice", label = "Choose a view", type = fieldType, required = true,
+                        options = new[] { new { optionKey = "river", label = "River" }, new { optionKey = "sky", label = "Sky" } },
+                        constraints = new { choiceOrderVersion = algorithmVersion },
+                    }
+                },
+            };
+
+            using (var denied = await SendAsync(host.Client, HttpMethod.Post, versions, Publication(1)))
+                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+            await GrantAuthoringAsync(database, host, project);
+            using (var unsupported = await SendAsync(host.Client, HttpMethod.Post, versions, Publication(2)))
+                Assert.Equal(HttpStatusCode.BadRequest, unsupported.StatusCode);
+            using (var wrongType = await SendAsync(host.Client, HttpMethod.Post, versions, Publication(1, "number")))
+                Assert.Equal(HttpStatusCode.BadRequest, wrongType.StatusCode);
+
+            using var accepted = await SendAsync(host.Client, HttpMethod.Post, versions, Publication(1));
+            var version = (await ReadAsync(accepted, HttpStatusCode.Created)).GetProperty("data").GetProperty("id").GetGuid();
+            using var selected = await SendAsync(host.Client, HttpMethod.Patch, targetRoute, new
+            {
+                expectedVersionNo = survey.Target.VersionNo, commonVersionId = version,
+            });
+            await ReadAsync(selected, HttpStatusCode.OK);
+            var updated = await GetDataAsync(guest, publicRoute);
+            Assert.NotEqual(original.GetProperty("schemaDigest").GetString(), updated.GetProperty("schemaDigest").GetString());
+            var question = Assert.Single(updated.GetProperty("fields").EnumerateArray(),
+                field => field.GetProperty("fieldKey").GetString() == "rating-choice");
+            Assert.Equal(1, question.GetProperty("constraints").GetProperty("choiceOrderVersion").GetInt32());
+            Assert.Equal(["river", "sky"], question.GetProperty("options").EnumerateArray()
+                .Select(option => option.GetProperty("optionKey").GetString()));
+            using var response = await SendAsync(guest, HttpMethod.Post, publicRoute + "/submissions", new
+            {
+                versionRef = updated.GetProperty("versionRef").GetString(),
+                schemaDigest = updated.GetProperty("schemaDigest").GetString(),
+                answers = new object[]
+                {
+                    new { fieldKey = "rating", value = 3 },
+                    new { fieldKey = "rating-choice", value = "sky" }
+                },
+            }, "choice-order-intent");
+            await ReadAsync(response, HttpStatusCode.Created);
+
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var persistedField = await db.Set<FormFieldDefinition>().SingleAsync(field =>
+                field.FormVersionId == version && field.FieldKey == "rating-choice");
+            var selectedValue = await db.Set<FormSubmissionValue>().SingleAsync(value =>
+                value.FormFieldDefinitionId == persistedField.Id);
+            Assert.Equal("\"sky\"", selectedValue.ValueJson);
+            Assert.Equal(1, persistedField.ToSurveyField().Constraints!.ChoiceOrderVersion);
+        });
+
     private static object Correction(long expectedVersionNo, object? constraints = null) => new
     {
         expectedVersionNo,
@@ -270,7 +349,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
     }
 
     private static async Task<(FormDefinition Definition, FormVersion Common, Presentation Presentation, SurveyTarget Target, string EntryCode)>
-        SeedAsync(string database, AdmissionHost host, Project project, ActivityEvent activity, bool includeChoiceFixtures = true)
+        SeedAsync(string database, AdmissionHost host, Project project, ActivityEvent activity, bool includeChoiceFixtures = true, bool includeChoice = false)
     {
         var settings = EventFeedbackSettings.Create(activity, activity.StartsAt, activity.EndsAt, "UTC");
         var definition = FormDefinition.Create(project.TenantId, host.Actor.Id, null, null, project.Id,
@@ -284,7 +363,10 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
                     [new SurveyOption("blue-key", "Dark blue")]),
                 new SurveyField("materials", "Materials", SurveyFieldType.MultipleChoice, true,
                     [new SurveyOption("front", "Front sheet"), new SurveyOption("rear", "Rear sheet")])
-            ] : [rating], now);
+            ] : includeChoice
+            ? [rating, new SurveyField("rating-choice", "Choose a view", SurveyFieldType.SingleChoice, true,
+                [new("river", "River"), new("sky", "Sky")])]
+            : [rating], now);
         definition.AdvancePublicationVersion(definition.VersionNo);
         var presentation = Presentation.Create(activity, "Synthetic presentation", null, activity.StartsAt, activity.EndsAt);
         var campaign = SurveyCampaign.Create(activity, project, definition);
