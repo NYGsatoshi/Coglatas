@@ -222,7 +222,15 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 Assert.True(programQr.Headers.CacheControl?.NoStore is true);
                 var programUrl = new Uri(host.Client.BaseAddress!, "/app/aq/events/" + program.GetProperty("entryRef").GetString());
                 Assert.Equal(Coglatas.Web.Models.AqQrDocuments.Png(programUrl.AbsoluteUri), await programQr.Content.ReadAsByteArrayAsync());
+                using var svgQr = await host.Client.GetAsync(programQrPath + "?format=svg");
+                Assert.Equal(HttpStatusCode.OK, svgQr.StatusCode);
+                Assert.Equal("image/svg+xml", svgQr.Content.Headers.ContentType?.MediaType);
+                Assert.True(svgQr.Headers.CacheControl?.NoStore is true);
+                Assert.Equal("event-program-qr.svg", svgQr.Content.Headers.ContentDisposition?.FileNameStar);
+                Assert.Equal(Coglatas.Web.Models.AqQrDocuments.Svg(programUrl.AbsoluteUri), await svgQr.Content.ReadAsByteArrayAsync());
             }
+            using (var invalidQr = await host.Client.GetAsync(programQrPath + "?format=pdf"))
+                Assert.Equal(HttpStatusCode.BadRequest, invalidQr.StatusCode);
             var otherPublicPath = "/api/v1/public/surveys/" + otherCode;
             var otherForm = await GetAsync(guest, otherPublicPath);
             var listing = await GetAsync(guest, publicProgramPath);
@@ -386,6 +394,8 @@ public sealed class AqOperatorHostedPostgreSqlTests
             });
             using (var revokedQr = await host.Client.GetAsync(programQrPath))
                 Assert.Equal(HttpStatusCode.NotFound, revokedQr.StatusCode);
+            using (var revokedSvgQr = await host.Client.GetAsync(programQrPath + "?format=svg"))
+                Assert.Equal(HttpStatusCode.NotFound, revokedSvgQr.StatusCode);
             using (var revokedLink = await guest.GetAsync(publicProgramPath))
                 Assert.Equal(HttpStatusCode.NotFound, revokedLink.StatusCode);
 

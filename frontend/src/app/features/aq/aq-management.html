@@ -66,7 +66,8 @@
         }
         <button type="button" (click)="rotateProgram()">発表一覧リンクを発行または更新</button>
         @if (event.settings.programPublished) {
-          <button type="button" (click)="downloadProgramQr()">{{ copy.downloadProgramQr }}</button>
+          <button type="button" (click)="downloadProgramQr('png')">{{ copy.downloadProgramQr }} PNG</button>
+          <button type="button" (click)="downloadProgramQr('svg')">{{ copy.downloadProgramQr }} SVG</button>
         }
         @if (programCode()) { <p><a [routerLink]="['/aq/events', programCode()]">発表一覧の公開リンク</a></p> }
       </fieldset>
