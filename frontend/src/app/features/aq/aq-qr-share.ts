@@ -183,14 +183,16 @@ export class AqQrShare {
     }
   }
 
-  protected downloadProgram(format: 'png' | 'svg' | 'pdf'): void {
+  protected downloadProgram(format: 'png' | 'svg' | 'pdf', layout?: string): void {
     const event = this.eventId();
     if (!event || !this.share() || this.downloading() || this.suspended()) return;
 
     const generation = this.generation;
     this.clearMessages();
     this.downloading.set(true);
-    this.api.download(this.programPath(event) + '/qr-export', { format }).pipe(
+    const params: Record<string, string> = { format };
+    if (format === 'pdf' && layout === 'poster') params['layout'] = layout;
+    this.api.download(this.programPath(event) + '/qr-export', params).pipe(
       takeUntilDestroyed(this.destroyRef),
       finalize(() => {
         if (generation === this.generation) this.downloading.set(false);

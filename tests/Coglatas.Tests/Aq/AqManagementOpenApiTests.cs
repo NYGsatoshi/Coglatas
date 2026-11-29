@@ -67,7 +67,9 @@ public sealed class AqManagementOpenApiTests
         var programShareData = EnvelopeData(root, programShare, "200");
         Assert.True(programShareData.TryGetProperty("programUrl", out _));
         Assert.True(programShareData.TryGetProperty("pngBase64", out _));
-        var programExport = paths.GetProperty(programCode + "/qr-export").GetProperty("get").GetProperty("responses");
+        var programExportOperation = paths.GetProperty(programCode + "/qr-export").GetProperty("get");
+        Assert.Contains(programExportOperation.GetProperty("parameters").EnumerateArray(), IsOptionalPrintLayout);
+        var programExport = programExportOperation.GetProperty("responses");
         Assert.Equal(["application/pdf", "image/png", "image/svg+xml"], programExport.GetProperty("200").GetProperty("content")
             .EnumerateObject().Select(item => item.Name).Order(StringComparer.Ordinal));
         foreach (var path in new[] { programCode + "/qr-history", "/api/v1/core/survey-campaigns/{campaignId}/qr-history" })
@@ -82,8 +84,9 @@ public sealed class AqManagementOpenApiTests
         Assert.True(shareData.TryGetProperty("title", out _));
         Assert.True(shareData.TryGetProperty("surveyUrl", out _));
         Assert.True(shareData.TryGetProperty("pngBase64", out _));
-        var qr = paths.GetProperty("/api/v1/core/survey-campaigns/{campaignId}/qr-export")
-            .GetProperty("get").GetProperty("responses");
+        var exportOperation = paths.GetProperty("/api/v1/core/survey-campaigns/{campaignId}/qr-export").GetProperty("get");
+        Assert.Contains(exportOperation.GetProperty("parameters").EnumerateArray(), IsOptionalPrintLayout);
+        var qr = exportOperation.GetProperty("responses");
         var media = qr.GetProperty("200").GetProperty("content");
         Assert.Equal(["application/pdf", "image/png", "image/svg+xml"],
             media.EnumerateObject().Select(item => item.Name).Order(StringComparer.Ordinal));
@@ -95,6 +98,10 @@ public sealed class AqManagementOpenApiTests
         }
         Assert.True(JsonSchema(root, qr.GetProperty("413")).TryGetProperty("error", out _));
     }
+
+    private static bool IsOptionalPrintLayout(JsonElement parameter) =>
+        parameter.GetProperty("name").GetString() == "layout" && parameter.GetProperty("in").GetString() == "query" &&
+        (!parameter.TryGetProperty("required", out var required) || !required.GetBoolean());
 
     private static JsonElement EnvelopeData(JsonElement root, JsonElement responses, string status)
     {

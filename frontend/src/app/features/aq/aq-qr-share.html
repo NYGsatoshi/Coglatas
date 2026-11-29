@@ -39,7 +39,15 @@
       <div class="qr-actions">
         <button type="button" [disabled]="downloading()" (click)="downloadProgram('png')">発表一覧QR画像 PNG</button>
         <button type="button" [disabled]="downloading()" (click)="downloadProgram('svg')">発表一覧QR画像 SVG</button>
-        <button type="button" [disabled]="downloading()" (click)="downloadProgram('pdf')">発表一覧QR 印刷用PDF</button>
+      </div>
+      <div class="qr-actions">
+        <label>発表一覧QRの印刷レイアウト
+          <select #programPrintLayout [disabled]="downloading()">
+            <option value="compact">A4 コンパクト</option>
+            <option value="poster">A4 大判QR</option>
+          </select>
+        </label>
+        <button type="button" [disabled]="downloading()" (click)="downloadProgram('pdf', programPrintLayout.value)">発表一覧QR 印刷用PDF</button>
       </div>
     } @else {
       <fieldset class="qr-poster">

@@ -59,14 +59,14 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
     [HttpGet("events/{eventId:guid}/program-code/qr-export")]
     [ProducesResponseType<Stream>(StatusCodes.Status200OK, "image/png", "image/svg+xml", "application/pdf")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
-    public async Task<IActionResult> ExportProgramQr(Guid eventId, string format, CancellationToken ct)
+    public async Task<IActionResult> ExportProgramQr(Guid eventId, string format, CancellationToken ct, string? layout = null)
     {
-        if (ExportFormat(format) is not { } export)
-            return Respond(Result<byte[]>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select a QR format.")));
+        if (ExportFormat(format) is not { } export || PrintLayout(layout, export) is not { } printLayout)
+            return Respond(Result<byte[]>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select a QR format and a supported PDF layout.")));
         var artifact = await GenerateProgramQrAsync(eventId, export, entry => WithQrOrigin(origin =>
         {
             var title = entry.Title.Length == 0 ? "Event program" : $"Event program: {entry.Title}";
-            return RenderQrExport(export, [(title, ProgramUrl(origin, entry.EntryRef))], "event-program-qr");
+            return RenderQrExport(export, [(title, ProgramUrl(origin, entry.EntryRef))], "event-program-qr", printLayout);
         }), ct);
         return RespondQr(artifact);
     }
@@ -125,23 +125,33 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
     [ProducesResponseType<Stream>(StatusCodes.Status200OK, "image/png", "image/svg+xml", "application/pdf")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status413PayloadTooLarge, "application/json")]
-    public async Task<IActionResult> ExportQr(Guid campaignId, string format, Guid? targetId, CancellationToken ct)
+    public async Task<IActionResult> ExportQr(Guid campaignId, string format, Guid? targetId, CancellationToken ct, string? layout = null)
     {
-        if (ExportFormat(format) is not { } export || (export != AqQrArtifactFormat.Pdf && !targetId.HasValue))
-            return Respond(Result<byte[]>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select a QR format and any required target.")));
+        if (ExportFormat(format) is not { } export || (export != AqQrArtifactFormat.Pdf && !targetId.HasValue) ||
+            PrintLayout(layout, export) is not { } printLayout)
+            return Respond(Result<byte[]>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select a QR format, a supported PDF layout and any required target.")));
         var artifact = await service.GenerateSurveyQrArtifactAsync(campaignId, targetId, export,
             entries => WithQrOrigin(origin => RenderQrExport(export,
-                entries.Select(row => (row.Title, SurveyUrl(origin, row.EntryRef))).ToArray(), "survey-qr")), ct);
+                entries.Select(row => (row.Title, SurveyUrl(origin, row.EntryRef))).ToArray(), "survey-qr", printLayout)), ct);
         return RespondQr(artifact);
     }
 
-    private FileContentResult RenderQrExport(AqQrArtifactFormat format, IReadOnlyList<(string Title, string SurveyUrl)> entries, string name) =>
+    private FileContentResult RenderQrExport(AqQrArtifactFormat format, IReadOnlyList<(string Title, string SurveyUrl)> entries,
+        string name, AqQrPrintLayout printLayout) =>
         format switch
         {
             AqQrArtifactFormat.Png => File(AqQrDocuments.Png(entries[0].SurveyUrl), "image/png", name + ".png"),
             AqQrArtifactFormat.Svg => File(AqQrDocuments.Svg(entries[0].SurveyUrl), "image/svg+xml", name + ".svg"),
-            _ => File(AqQrDocuments.Pdf(entries), "application/pdf", name + ".pdf")
+            _ => File(AqQrDocuments.Pdf(entries, printLayout), "application/pdf", name + ".pdf")
         };
+
+    private static AqQrPrintLayout? PrintLayout(string? layout, AqQrArtifactFormat format) => layout switch
+    {
+        null => AqQrPrintLayout.Compact,
+        "compact" when format == AqQrArtifactFormat.Pdf => AqQrPrintLayout.Compact,
+        "poster" when format == AqQrArtifactFormat.Pdf => AqQrPrintLayout.Poster,
+        _ => null
+    };
 
     private static AqQrArtifactFormat? ExportFormat(string format) => format switch
     {

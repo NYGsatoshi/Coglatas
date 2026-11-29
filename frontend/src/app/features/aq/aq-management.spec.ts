@@ -13,6 +13,7 @@ describe('AqManagement workspace navigation', () => {
       options: [{ optionKey: 'a', label: 'Option A' }, { optionKey: 'b', label: 'Option B' }] },
   ];
   const command = vi.fn();
+  const download = vi.fn();
   let shareCode = 'a';
   let programPublished = false;
   const surveyUrl = () => 'https://example.test/app/aq/surveys/' + shareCode.repeat(64);
@@ -52,13 +53,14 @@ describe('AqManagement workspace navigation', () => {
 
   beforeEach(() => {
     command.mockReset();
+    download.mockReset();
     shareCode = 'a';
     programPublished = false;
     read.mockClear();
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'manage/:eventId', component: AqManagement }]),
-        { provide: AqApi, useValue: { read, command, eventScope: () => of({ projectId: 'project' }) } },
+        { provide: AqApi, useValue: { read, command, download, eventScope: () => of({ projectId: 'project' }) } },
       ],
     });
   });
@@ -106,6 +108,27 @@ describe('AqManagement workspace navigation', () => {
     expect(read).toHaveBeenCalledWith(path, { cursor: 'second-page' });
     expect(history.textContent).toContain('SVG');
     expect(history.textContent).not.toContain('PNG');
+  });
+
+  it('downloads the campaign batch in the selected print layout without a target filter', async () => {
+    download.mockReturnValue(of(new Blob(['%PDF-1.4'], { type: 'application/pdf' })));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement as HTMLElement;
+    const layout = Array.from(root.querySelectorAll('select')).find(select =>
+      Array.from(select.options).some(option => option.value === 'poster'))!;
+    const batch = Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === '一括印刷用PDF')!;
+    try {
+      expect(layout.value).toBe('compact');
+      batch.click();
+      expect(download).toHaveBeenLastCalledWith('survey-campaigns/campaign/qr-export', { format: 'pdf' });
+      layout.value = 'poster';
+      batch.click();
+      expect(download).toHaveBeenLastCalledWith('survey-campaigns/campaign/qr-export', { format: 'pdf', layout: 'poster' });
+      expect(click).toHaveBeenCalledTimes(2);
+    } finally {
+      click.mockRestore();
+    }
   });
 
   it('starts at the first page on a target change and ignores the previous target response', () => {

@@ -110,8 +110,12 @@ describe('AqQrShare', () => {
       names.push(this.download);
     });
     vi.useFakeTimers();
+    const layout = root.querySelector('select')!;
+    expect(layout.value).toBe('compact');
+    layout.value = 'poster';
     button(root, '発表一覧QR 印刷用PDF').click();
     fixture.detectChanges();
+    expect(download).toHaveBeenCalledWith('events/event-a/program-code/qr-export', { format: 'pdf', layout: 'poster' });
     expect(createUrl).toHaveBeenCalledWith(pdf);
     expect(names).toEqual(['event-program-qr.pdf']);
     expect(root.textContent).toContain('発表一覧のQR資料を保存しました');
