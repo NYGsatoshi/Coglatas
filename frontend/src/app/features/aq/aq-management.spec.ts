@@ -245,12 +245,18 @@ describe('AqManagement workspace navigation', () => {
       color.dispatchEvent(new Event('input'));
       harness.detectChanges();
       expect(preview.querySelector('.preview-phone')?.getAttribute('data-preset')).toBe('school');
-      expect(preview.querySelector('[role=status]')).not.toBeNull();
-      background.value = '#000000';
-      background.dispatchEvent(new Event('input'));
+      const contrastStatus = preview.querySelector('[role=status]')!;
+      expect(contrastStatus.textContent).toContain('文字色 / 背景色');
+      expect(contrastStatus.textContent).toContain('現在 1:1、必要 4.5:1');
       i18n.setLocale('en');
       harness.detectChanges();
-      expect(preview.querySelector('[role=status]')).toBeNull();
+      expect(contrastStatus.textContent).toContain('Text color / Background color');
+      expect(contrastStatus.textContent).toContain('Current 1:1, required 4.5:1');
+      background.value = '#000000';
+      background.dispatchEvent(new Event('input'));
+      harness.detectChanges();
+      expect(preview.querySelector('[role=status]')).toBe(contrastStatus);
+      expect(contrastStatus.textContent?.trim()).toBe('');
       expect(preview.textContent).toContain('Option A');
 
       const label = Array.from(root.querySelectorAll<HTMLInputElement>('.aq-list input')).find(input => input.value === 'First')!;
