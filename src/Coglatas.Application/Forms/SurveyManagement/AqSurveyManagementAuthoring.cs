@@ -109,7 +109,8 @@ public sealed partial class AqSurveyManagementService
             form.AdvancePublicationVersion(request.ExpectedVersionNo);
             draft?.AdvancePublicationRevision();
             store.Add(version);
-            await AuditAsync(currentUser.UserId!.Value, "aq.form.version.publish", version.Id, token);
+            await AuditQuestionVersionAsync(currentUser.UserId!.Value, "aq.form.version.publish", version.Id, formId,
+                nextNumber, request.ExpectedDraftRevision, token);
             return Success(new AqVersionSummary(version.Id, "published", version.Number));
         }, cancellationToken);
 
@@ -346,7 +347,8 @@ public sealed partial class AqSurveyManagementService
             await store.FlushAsync(token);
             target.Publish(request.ExpectedVersionNo, composition);
             draft?.AdvancePublicationRevision();
-            await AuditAsync(scope.Actor, "aq.target.questions.publish", addition.Id, token);
+            await AuditQuestionVersionAsync(scope.Actor, "aq.target.questions.publish", addition.Id, targetId,
+                nextNumber, request.ExpectedDraftRevision, token);
             return Success(new AqVersionSummary(addition.Id, "published", addition.Number));
         }, cancellationToken);
 

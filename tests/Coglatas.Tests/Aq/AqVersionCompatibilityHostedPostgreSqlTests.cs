@@ -379,6 +379,69 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
                 field => field.GetProperty("fieldKey").GetString() == "rating-choice");
         });
 
+    [PostgreSqlFact]
+    public Task ReviewedTargetDraftRequiresPublicationAuthority() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity, includeChoiceFixtures: false);
+            var targetRoute = $"{Core}/survey-targets/{survey.Target.Id:D}";
+            var draftRoute = targetRoute + "/question-draft";
+            var versionsRoute = targetRoute + "/question-set-versions";
+            var publicRoute = "/api/v1/public/surveys/" + survey.EntryCode;
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            var original = await GetDataAsync(guest, publicRoute);
+            var originalDigest = original.GetProperty("schemaDigest").GetString();
+            await host.LoginAsync();
+            await GrantAuthoringAsync(database, host, project, editOnly: true);
+
+            var fields = new[]
+            {
+                new { fieldKey = "target-comment", label = "Presentation comment", type = "text", required = false }
+            };
+            using var save = await SendAsync(host.Client, HttpMethod.Put, draftRoute, new { expectedVersionNo = 0, fields });
+            var draft = (await ReadAsync(save, HttpStatusCode.OK)).GetProperty("data");
+            var reviewedRevision = draft.GetProperty("revision").GetInt64();
+            using var unchangedSave = await SendAsync(host.Client, HttpMethod.Put, draftRoute,
+                new { expectedVersionNo = reviewedRevision, fields });
+            var unchanged = (await ReadAsync(unchangedSave, HttpStatusCode.OK)).GetProperty("data");
+            Assert.Equal(reviewedRevision, unchanged.GetProperty("revision").GetInt64());
+            var publish = new { expectedVersionNo = survey.Target.VersionNo, expectedDraftRevision = reviewedRevision, action = "publish" };
+            using var denied = await SendAsync(host.Client, HttpMethod.Post, versionsRoute, publish);
+            Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+            var afterDenied = await GetDataAsync(guest, publicRoute);
+            Assert.Equal(originalDigest, afterDenied.GetProperty("schemaDigest").GetString());
+            Assert.Equal(reviewedRevision, (await GetDataAsync(host.Client, draftRoute)).GetProperty("revision").GetInt64());
+
+            await GrantCapabilityAsync(database, host, project, "survey.manage");
+            using var accepted = await SendAsync(host.Client, HttpMethod.Post, versionsRoute, publish);
+            var newVersion = (await ReadAsync(accepted, HttpStatusCode.Created)).GetProperty("data").GetProperty("id").GetGuid();
+            var detail = await GetDataAsync(host.Client, $"{versionsRoute}/{newVersion:D}");
+            Assert.Equal("Presentation comment", Assert.Single(detail.GetProperty("fields").EnumerateArray()).GetProperty("label").GetString());
+            Assert.Equal(reviewedRevision + 1, (await GetDataAsync(host.Client, draftRoute)).GetProperty("revision").GetInt64());
+            var current = await GetDataAsync(guest, publicRoute);
+            Assert.NotEqual(originalDigest, current.GetProperty("schemaDigest").GetString());
+            Assert.Equal(["Raiting", "Presentation comment"], current.GetProperty("fields").EnumerateArray()
+                .Select(field => field.GetProperty("label").GetString()));
+
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var savedAudit = await db.Set<AuditLog>().SingleAsync(x =>
+                x.Action == "aq.target.draft.save" && x.EntityId == survey.Target.Id);
+            Assert.Equal(host.Actor.Id, savedAudit.ActorUserId);
+            Assert.NotEqual(default, savedAudit.CreatedAt);
+            using var savedMetadata = JsonDocument.Parse(Assert.IsType<string>(savedAudit.MetadataJson));
+            Assert.Equal(reviewedRevision, savedMetadata.RootElement.GetProperty("draftRevision").GetInt64());
+            Assert.Single(savedMetadata.RootElement.EnumerateObject());
+
+            var publishedAudit = await db.Set<AuditLog>().SingleAsync(x => x.Action == "aq.target.questions.publish");
+            Assert.Equal(newVersion, publishedAudit.EntityId);
+            Assert.Equal(host.Actor.Id, publishedAudit.ActorUserId);
+            using var publishedMetadata = JsonDocument.Parse(Assert.IsType<string>(publishedAudit.MetadataJson));
+            Assert.Equal(survey.Target.Id, publishedMetadata.RootElement.GetProperty("ownerId").GetGuid());
+            Assert.Equal(survey.Target.VersionNo, publishedMetadata.RootElement.GetProperty("publishedVersion").GetInt64());
+            Assert.Equal(reviewedRevision, publishedMetadata.RootElement.GetProperty("reviewedDraftRevision").GetInt64());
+            Assert.Equal(3, publishedMetadata.RootElement.EnumerateObject().Count());
+        });
+
     private static object Correction(long expectedVersionNo, object? constraints = null) => new
     {
         expectedVersionNo,
