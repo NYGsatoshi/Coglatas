@@ -442,6 +442,63 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             Assert.Equal(3, publishedMetadata.RootElement.EnumerateObject().Count());
         });
 
+    [PostgreSqlFact]
+    public Task ReviewedPublicationRaceCommitsOneVersionAndPreservesNewDraftEdits() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity, includeChoiceFixtures: false);
+            var formRoute = $"{Core}/forms/{survey.Definition.Id:D}";
+            var drafts = formRoute + "/question-draft";
+            var versions = formRoute + "/versions";
+            var publicationVersion = survey.Definition.VersionNo;
+            await host.LoginAsync();
+            await GrantAuthoringAsync(database, host, project);
+
+            async Task<long> SaveDraft(long expectedRevision, string label)
+            {
+                using var save = await SendAsync(host.Client, HttpMethod.Put, drafts, new
+                {
+                    expectedVersionNo = expectedRevision,
+                    fields = new[] { new { fieldKey = "rating", label, type = "number", required = true } }
+                });
+                return (await ReadAsync(save, HttpStatusCode.OK)).GetProperty("data").GetProperty("revision").GetInt64();
+            }
+
+            object PublishRequest(long revision) => new
+            {
+                expectedVersionNo = publicationVersion, expectedDraftRevision = revision, action = "publish"
+            };
+
+            var firstRevision = await SaveDraft(0, "Original draft edit");
+            var reviewedRevision = await SaveDraft(firstRevision, "Reviewed change");
+            using var stale = await SendAsync(host.Client, HttpMethod.Post, versions, PublishRequest(firstRevision));
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+
+            var first = SendAsync(host.Client, HttpMethod.Post, versions, PublishRequest(reviewedRevision));
+            var second = SendAsync(host.Client, HttpMethod.Post, versions, PublishRequest(reviewedRevision));
+            await Task.WhenAll(first, second);
+            using var firstResponse = await first;
+            using var secondResponse = await second;
+            Assert.Equal([HttpStatusCode.Created, HttpStatusCode.Conflict],
+                new[] { firstResponse.StatusCode, secondResponse.StatusCode }.Order());
+            var successful = firstResponse.StatusCode == HttpStatusCode.Created ? firstResponse : secondResponse;
+            var version = (await ReadAsync(successful, HttpStatusCode.Created)).GetProperty("data").GetProperty("id").GetGuid();
+
+            Assert.Equal(reviewedRevision + 2, await SaveDraft(reviewedRevision + 1, "Next unpublished edit"));
+            var published = await GetDataAsync(host.Client, $"{versions}/{version:D}");
+            Assert.Equal("Reviewed change", Assert.Single(published.GetProperty("fields").EnumerateArray()).GetProperty("label").GetString());
+            var prior = await GetDataAsync(host.Client, $"{versions}/{survey.Common.Id:D}");
+            Assert.Equal("Raiting", Assert.Single(prior.GetProperty("fields").EnumerateArray()).GetProperty("label").GetString());
+
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            Assert.Equal(2, await db.Set<FormVersion>().CountAsync(x => x.FormDefinitionId == survey.Definition.Id));
+            var audit = await db.Set<AuditLog>().SingleAsync(x => x.Action == "aq.form.version.publish");
+            Assert.Equal(version, audit.EntityId);
+            Assert.Equal(host.Actor.Id, audit.ActorUserId);
+            using var metadata = JsonDocument.Parse(Assert.IsType<string>(audit.MetadataJson));
+            Assert.Equal(reviewedRevision, metadata.RootElement.GetProperty("reviewedDraftRevision").GetInt64());
+        });
+
     private static object Correction(long expectedVersionNo, object? constraints = null) => new
     {
         expectedVersionNo,
