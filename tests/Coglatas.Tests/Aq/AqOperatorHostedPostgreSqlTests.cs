@@ -221,13 +221,27 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 Assert.StartsWith("%PDF-1.4", Encoding.ASCII.GetString(await pdf.Content.ReadAsByteArrayAsync()), StringComparison.Ordinal);
             }
 
+            var posterRoute = campaignRoute + "/qr-export?format=pdf&layout=poster";
+            using (var poster = await host.Client.GetAsync(posterRoute + $"&targetId={targetId:D}"))
+            {
+                Assert.Equal(HttpStatusCode.OK, poster.StatusCode);
+                Assert.True(poster.Headers.CacheControl?.NoStore is true);
+                var document = await poster.Content.ReadAsStringAsync();
+                Assert.Contains("/MediaBox [0 0 595 842]", document, StringComparison.Ordinal);
+                Assert.Contains("BT /F1 12 Tf", document, StringComparison.Ordinal);
+            }
+            using (var anonymousPoster = await guest.GetAsync(posterRoute))
+                Assert.Equal(HttpStatusCode.Unauthorized, anonymousPoster.StatusCode);
+            using (var invalidLayout = await host.Client.GetAsync(campaignRoute + "/qr-export?format=pdf&layout=unknown"))
+                Assert.Equal(HttpStatusCode.BadRequest, invalidLayout.StatusCode);
+
             var activeCampaign = await GetAsync(host.Client, campaignRoute);
             var unpublishedCampaign = await WriteAsync(host.Client, HttpMethod.Patch, campaignRoute, new
             {
                 expectedVersionNo = activeCampaign.GetProperty("versionNo").GetInt64(),
                 published = false
             });
-            foreach (var path in new[] { shareRoute, campaignRoute + "/qr-export?format=pdf" })
+            foreach (var path in new[] { shareRoute, campaignRoute + "/qr-export?format=pdf", posterRoute })
             {
                 using var unavailableQr = await host.Client.GetAsync(path);
                 Assert.Equal(HttpStatusCode.NotFound, unavailableQr.StatusCode);

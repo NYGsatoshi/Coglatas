@@ -77,10 +77,11 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
     [ProducesResponseType<Stream>(StatusCodes.Status200OK, "image/png", "image/svg+xml", "application/pdf")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status413PayloadTooLarge, "application/json")]
-    public async Task<IActionResult> ExportQr(Guid campaignId, string format, Guid? targetId, CancellationToken ct)
+    public async Task<IActionResult> ExportQr(Guid campaignId, string format, Guid? targetId, CancellationToken ct, string? layout = null)
     {
-        if (format is not ("png" or "svg" or "pdf") || (format != "pdf" && !targetId.HasValue))
-            return Respond(Result<byte[]>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select a QR format and any required target.")));
+        if (format is not ("png" or "svg" or "pdf") || (format != "pdf" && !targetId.HasValue) ||
+            (layout is not null && (format != "pdf" || layout is not ("compact" or "poster"))))
+            return Respond(Result<byte[]>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select a QR format, a supported PDF layout and any required target.")));
         var selected = await service.ListQrEntriesAsync(campaignId, targetId, ct);
         if (!selected.IsSuccess)
             return Respond(selected);
@@ -92,7 +93,8 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
         {
             "png" => File(AqQrDocuments.Png(entries[0].SurveyUrl), "image/png", "survey-qr.png"),
             "svg" => File(AqQrDocuments.Svg(entries[0].SurveyUrl), "image/svg+xml", "survey-qr.svg"),
-            _ => File(AqQrDocuments.Pdf(entries), "application/pdf", "survey-qr.pdf")
+            _ => File(AqQrDocuments.Pdf(entries, layout == "poster" ? AqQrPrintLayout.Poster : AqQrPrintLayout.Compact),
+                "application/pdf", "survey-qr.pdf")
         };
     }
 
