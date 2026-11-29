@@ -386,13 +386,19 @@ describe('AqPublicSurvey', () => {
   });
 
   it('ignores a successful replacement lookup after survey navigation', () => {
-    const { http, retryReplacement } = beginPendingAttempt();
+    const { fixture, root, http, retryReplacement } = beginPendingAttempt();
     retryReplacement('/app/aq/surveys/' + replacementCode);
     const check = http.expectOne(replacementRoute);
 
     route.next(convertToParamMap({ code: 'other-survey-code' }));
-    http.expectOne('/api/v1/public/surveys/other-survey-code').flush({ data: survey });
+    http.expectOne('/api/v1/public/surveys/other-survey-code').flush({
+      data: { ...survey, title: 'Another synthetic survey' },
+    });
     check.flush({ data: survey });
+    fixture.detectChanges();
+
+    expect(root.querySelector('h1')?.textContent?.trim()).toBe('Another synthetic survey');
+    expect(root.querySelector('input[name="replacementLink"]')).toBeNull();
     http.expectNone(request => request.method === 'POST');
   });
 
