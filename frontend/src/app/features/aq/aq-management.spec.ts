@@ -88,6 +88,30 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('publishes choice-order metadata through the normal explicit correction workflow', async () => {
+    command.mockReturnValue(of({ id: 'new-version' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+    const toggles = root.querySelectorAll<HTMLInputElement>('[data-testid=aq-choice-order]');
+    expect(toggles).toHaveLength(1);
+    toggles[0].click();
+    const reason = root.querySelector<HTMLInputElement>('[data-testid=aq-version-reason]')!;
+    reason.value = 'Vary display order';
+    reason.dispatchEvent(new Event('input'));
+    root.querySelector<HTMLInputElement>('[data-testid=aq-compatible-correction]')!.click();
+    harness.detectChanges();
+    const publish = root.querySelector<HTMLButtonElement>('[data-testid=aq-publish-common]')!;
+    expect(publish.disabled).toBe(false);
+    publish.click();
+    expect(command).toHaveBeenCalledWith('POST', 'forms/form/versions', expect.objectContaining({
+      changeReason: 'Vary display order',
+      fields: [fields[0], { ...fields[1], constraints: { choiceOrderVersion: 1 } }],
+      compatibility: fields.map(({ fieldKey }) => ({ previousFieldKey: fieldKey, fieldKey })),
+    }));
+  });
+
   it('duplicates a question with fresh keys and publishes edits independently of the original', async () => {
     command.mockReturnValue(of({ id: 'new-version' }));
     const harness = await RouterTestingHarness.create('/manage/event');

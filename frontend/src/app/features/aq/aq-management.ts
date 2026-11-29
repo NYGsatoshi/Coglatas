@@ -7,6 +7,7 @@ import { AqApi, ManageableEventCandidate, Page, SurveyField, aqSegment } from '.
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
+import { currentSurveyOrderAlgorithmVersion } from './aq-attempt-order';
 
 interface EventSettings {
   nameMode: 'anonymous' | 'optionalName' | 'requiredName';
@@ -50,11 +51,12 @@ function sameAnswerContract(previous: SurveyField, next: SurveyField): boolean {
   if (previous.fieldKey !== next.fieldKey || previous.type !== next.type || previous.required !== next.required) return false;
   const earlier = previous.constraints;
   const later = next.constraints;
-  if (Boolean(earlier) !== Boolean(later)) return false;
-  if (earlier && later) {
-    const keys = new Set([...Object.keys(earlier), ...Object.keys(later)] as (keyof typeof earlier)[]);
-    if ([...keys].some(key => (earlier[key] ?? undefined) !== (later[key] ?? undefined))) return false;
-  }
+  if (earlier?.choiceOrderVersion == null && later?.choiceOrderVersion == null &&
+      Boolean(earlier) !== Boolean(later)) return false;
+  type ConstraintKey = keyof NonNullable<SurveyField['constraints']>;
+  const keys = new Set([...Object.keys(earlier ?? {}), ...Object.keys(later ?? {})] as ConstraintKey[]);
+  if ([...keys].some(key => key !== 'choiceOrderVersion' &&
+      (earlier?.[key] ?? undefined) !== (later?.[key] ?? undefined))) return false;
 
   const previousOptions = previous.options ?? [];
   const nextOptions = next.options ?? [];
@@ -547,6 +549,16 @@ export class AqManagement {
 
   protected renameField(key: string, label: string): void {
     this.fields.update(items => items.map(item => item.fieldKey === key ? { ...item, label } : item));
+  }
+
+  protected setChoiceOrder(key: string, enabled: boolean): void {
+    this.fields.update(fields => fields.map(field => {
+      if (field.fieldKey !== key || !this.isChoiceField(field)) return field;
+      const constraints = { ...field.constraints };
+      if (enabled) constraints.choiceOrderVersion = currentSurveyOrderAlgorithmVersion;
+      else delete constraints.choiceOrderVersion;
+      return { ...field, constraints: Object.keys(constraints).length ? constraints : undefined };
+    }));
   }
 
   protected duplicateField(key: string): void {
