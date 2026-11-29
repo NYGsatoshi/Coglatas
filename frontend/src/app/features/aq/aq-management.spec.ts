@@ -18,6 +18,7 @@ describe('AqManagement workspace navigation', () => {
   const command = vi.fn();
   const download = vi.fn();
   let catchUp: RealtimeCatchUpCallback;
+  let programPublished = false;
   let shareCode = 'a';
   const surveyUrl = () => 'https://example.test/app/aq/surveys/' + shareCode.repeat(64);
   const share = () => of({ title: '発表 A', surveyUrl: surveyUrl(),
@@ -27,7 +28,7 @@ describe('AqManagement workspace navigation', () => {
       case 'events/event/feedback-settings':
       case 'events/other/feedback-settings':
         return of({ versionNo: 1, programCodeState: 'unissued', settings: {
-          nameMode: 'anonymous', publicFields: [], programTargets: [], programPublished: false,
+          nameMode: 'anonymous', publicFields: [], programTargets: [], programPublished,
           receptionStopped: false, resultsStopped: false, accountBindingAllowed: false, timeZone: 'Asia/Tokyo',
           startAt: '2026-11-29T00:00:00Z', endAt: '2026-11-29T08:00:00Z',
         } });
@@ -58,6 +59,7 @@ describe('AqManagement workspace navigation', () => {
   beforeEach(() => {
     command.mockReset();
     download.mockReset();
+    programPublished = false;
     shareCode = 'a';
     read.mockReset();
     TestBed.configureTestingModule({
@@ -997,6 +999,25 @@ describe('AqManagement workspace navigation', () => {
     expect(harness.routeNativeElement!.querySelector('[data-testid="aq-common-form"]')).toBeNull();
     expect(harness.routeNativeElement!.querySelector('[role="alert"]')).not.toBeNull();
   });
+  it('downloads a published program QR through the Event route', async () => {
+    download.mockReturnValue(of(new Blob(['PNG'], { type: 'image/png' })));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      const harness = await RouterTestingHarness.create('/manage/event');
+      const button = () => [...harness.routeNativeElement!.querySelectorAll('button')]
+        .find(item => item.textContent?.trim() === '発表一覧のQR画像を保存');
+      expect(button()).toBeUndefined();
+      programPublished = true;
+      [...harness.routeNativeElement!.querySelectorAll('button')].find(item => item.textContent?.trim() === '更新')!.click();
+      harness.detectChanges();
+      button()!.click();
+      expect(download).toHaveBeenCalledExactlyOnceWith('events/event/program-code/qr-export');
+      expect(click).toHaveBeenCalledOnce();
+    } finally {
+      click.mockRestore();
+    }
+  });
+
   it('downloads a campaign PDF in the selected layout without filtering by the selected target', async () => {
     download.mockReturnValue(of(new Blob(['%PDF-1.4'], { type: 'application/pdf' })));
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
