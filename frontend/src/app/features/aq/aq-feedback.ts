@@ -4,9 +4,11 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { EMPTY, catchError, distinctUntilChanged, filter, forkJoin, fromEvent, interval, map, merge, Observable } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
+import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createCryptographicUuid, createLocalOpaqueId } from '../../core/security/client-id';
 import { AnswerValue, AqApi, Page, aqSegment } from './aq-api';
+import { AQ_FEEDBACK_EXPORT_COPY, type AqFeedbackExportStatus } from './aq-feedback-export-copy';
 import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 
@@ -367,8 +369,10 @@ export class AqFeedbackHome {
             </div>
           </form>
         }
-        @if (actionMessage()) { <p role="status">{{ actionMessage() }}</p> }
-        @if (actionFailed()) { <p role="alert">操作を完了できませんでした。</p> }
+        @if (actionMessage(); as message) {
+          <p role="status" [attr.lang]="message.language">{{ message.text }}</p>
+        }
+        @if (actionFailed()) { <p role="alert" [attr.lang]="i18n.localeTag()">{{ exportCopy.actionFailed }}</p> }
         @if (capabilities()?.invite) {
           <h2>閲覧招待</h2>
           @if (recipients().length) {
@@ -432,18 +436,20 @@ export class AqFeedbackHome {
           @for (note of privateNotes(); track $index) { <p class="aq-panel">{{ note.body }}</p> }
         }
         @if (capabilities()?.exportAggregate || capabilities()?.exportDetail) {
-          <h2>フィードバックの出力</h2>
-          @if (capabilities()?.exportAggregate) {
-            <button type="button" [disabled]="actionBusy()" (click)="requestExport('aggregate')">集計を準備</button>
-          }
-          @if (capabilities()?.exportDetail) {
-            <button type="button" [disabled]="actionBusy()" (click)="requestExport('detail')">詳細を準備</button>
-          }
-          @if (exportId()) {
-            <button type="button" [disabled]="actionBusy()" (click)="receiveExport('csv')">CSVを確認・保存</button>
-            <button type="button" [disabled]="actionBusy()" (click)="receiveExport('json')">JSONを確認・保存</button>
-            <button type="button" [disabled]="actionBusy()" (click)="receiveExport('xlsx')">XLSXを確認・保存</button>
-          }
+          <div [attr.lang]="i18n.localeTag()">
+            <h2>{{ exportCopy.title }}</h2>
+            @if (capabilities()?.exportAggregate) {
+              <button type="button" [disabled]="actionBusy()" (click)="requestExport('aggregate')">{{ exportCopy.prepareAggregate }}</button>
+            }
+            @if (capabilities()?.exportDetail) {
+              <button type="button" [disabled]="actionBusy()" (click)="requestExport('detail')">{{ exportCopy.prepareDetail }}</button>
+            }
+            @if (exportId()) {
+              <button type="button" [disabled]="actionBusy()" (click)="receiveExport('csv')">{{ exportCopy.saveCsv }}</button>
+              <button type="button" [disabled]="actionBusy()" (click)="receiveExport('json')">{{ exportCopy.saveJson }}</button>
+              <button type="button" [disabled]="actionBusy()" (click)="receiveExport('xlsx')">{{ exportCopy.saveXlsx }}</button>
+            }
+          </div>
         }
         @if (shared().length) {
           <h2>共有された講評</h2>
@@ -458,7 +464,9 @@ export class AqFeedbackHome {
 export class AqFeedbackDetail {
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly i18n = inject(I18nService);
   protected readonly copy = AQ_WORKSPACE_COPY;
+  protected get exportCopy() { return AQ_FEEDBACK_EXPORT_COPY[this.i18n.locale()]; }
   protected readonly display = displayFeedbackAnswer;
   protected readonly summary = signal<Summary | null>(null);
   protected readonly selectedQuestion = signal('');
@@ -491,7 +499,12 @@ export class AqFeedbackDetail {
   protected readonly noteKind = signal('private-notes');
   protected readonly actionBusy = signal(false);
   protected readonly actionFailed = signal(false);
-  protected readonly actionMessage = signal('');
+  private readonly actionResult = signal<string | { exportStatus: AqFeedbackExportStatus }>('');
+  protected readonly actionMessage = computed(() => {
+    const result = this.actionResult();
+    if (typeof result === 'string') return result ? { text: result, language: 'ja' } : null;
+    return { text: this.exportCopy.status[result.exportStatus], language: this.i18n.localeTag() };
+  });
   protected readonly exportId = signal('');
   private generation = 0;
   private id = '';
@@ -690,22 +703,23 @@ export class AqFeedbackDetail {
     const columns = mode === 'aggregate' ? ['questionLabel', 'choiceCount'] : ['questionLabel', 'answerValue'];
     this.perform(this.api.command<ExportRequest>('POST', this.presentationPath() + '/feedback-export', {
       mode, columns,
-    }, createCryptographicUuid()), '出力を要求しました。', result => this.exportId.set(result.exportRequestId));
+    }, createCryptographicUuid()), { exportStatus: 'requested' }, result => this.exportId.set(result.exportRequestId));
   }
 
   protected receiveExport(format: ExportFormat): void {
     const path = 'presentation-feedback-exports/' + aqSegment(this.exportId());
-    this.perform(this.api.read<ExportStatus>(path), '出力状態を確認しました。', result => {
+    this.perform(this.api.read<ExportStatus>(path), { exportStatus: 'checked' }, result => {
       if (result.state !== 'ready') {
-        this.actionMessage.set(result.state === 'queued' || result.state === 'building'
-          ? '出力を準備中です。' : 'この出力を保存できません。');
+        this.actionResult.set({
+          exportStatus: result.state === 'queued' || result.state === 'building' ? 'preparing' : 'unavailable',
+        });
         return;
       }
       this.perform(this.api.command<{ grantId: string }>(
         'POST', path + '/download-grants', {}, createCryptographicUuid()),
-        '保存の準備ができました。', grant => {
+        { exportStatus: 'saveReady' }, grant => {
           this.perform(this.api.download(path + '/download-grants/' + aqSegment(grant.grantId) + '/content', { format }),
-            '出力を保存しました。', blob => {
+            { exportStatus: 'saved' }, blob => {
               const url = URL.createObjectURL(blob);
               const link = document.createElement('a');
               link.href = url;
@@ -721,7 +735,7 @@ export class AqFeedbackDetail {
     return 'presentations/' + aqSegment(this.id);
   }
 
-  private perform<T>(operation: Observable<T>, message: string, done: (data: T) => void,
+  private perform<T>(operation: Observable<T>, message: string | { exportStatus: AqFeedbackExportStatus }, done: (data: T) => void,
     onError?: (error: unknown) => void): void {
     if (this.actionBusy()) return;
     const generation = this.generation;
@@ -731,7 +745,7 @@ export class AqFeedbackDetail {
       next: data => {
         if (generation !== this.generation) return;
         this.actionBusy.set(false);
-        this.actionMessage.set(message);
+        this.actionResult.set(message);
         done(data);
       },
       error: error => {
