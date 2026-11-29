@@ -1,10 +1,14 @@
 using System.Text.Json;
+using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Search;
 using Coglatas.Application.Security.Redaction;
 using Coglatas.Domain.Enums;
+using Coglatas.Web.Controllers;
 using Coglatas.Web.Middleware;
 using Coglatas.Web.Security;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Coglatas.Tests.Security;
@@ -12,6 +16,49 @@ namespace Coglatas.Tests.Security;
 [Trait("Scope", "WPC02E")]
 public sealed class Wpc02ECanonicalRedactionProjectionTests
 {
+    [Theory]
+    [InlineData(SearchResultType.File)]
+    [InlineData(SearchResultType.All)]
+    public async Task SearchResponseRedactsFileAliasesWithoutChangingOtherResults(SearchResultType type)
+    {
+        var file = new SearchResultItemResponse(
+            SearchResultType.File, Guid.NewGuid(), "private-filename.pdf", null, "/files",
+            Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, "Private Uploader", SizeBytes: 4096);
+        var post = new SearchResultItemResponse(
+            SearchResultType.Post, Guid.NewGuid(), "Post title", "Confidential snippet", "/posts",
+            file.WorkspaceId, null, null, file.CreatedAt, "Post Author");
+        SearchResultItemResponse[] items = type == SearchResultType.File ? [file] : [file, post];
+        var controller = new SearchController(new TestSearchService(
+            new SearchResponse(null, 1, 20, items.Length, items)))
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = CreateHttpContext(new CanonicalFileMetadataRedactionService(new CanonicalRedactionService()))
+            }
+        };
+
+        var response = Assert.IsType<OkObjectResult>(await controller.Search(
+            new SearchRequest(Type: type, WorkspaceId: file.WorkspaceId), CancellationToken.None));
+        var payload = JsonSerializer.SerializeToElement(response.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var projectedItems = payload.GetProperty("items");
+        Assert.Equal(items.Length, payload.GetProperty("totalCount").GetInt32());
+        Assert.Equal(items.Length, projectedItems.GetArrayLength());
+        var projectedFile = projectedItems[0];
+        Assert.Equal(file.Id, projectedFile.GetProperty("id").GetGuid());
+        Assert.Equal(file.Route, projectedFile.GetProperty("route").GetString());
+        Assert.Equal(4096, projectedFile.GetProperty("sizeBytes").GetInt64());
+        Assert.Equal("[redacted:file]", projectedFile.GetProperty("title").GetString());
+        Assert.Equal("[redacted:confidential]", projectedFile.GetProperty("authorDisplayName").GetString());
+
+        if (type == SearchResultType.All)
+        {
+            var projectedPost = projectedItems[1];
+            Assert.Equal(post.Title, projectedPost.GetProperty("title").GetString());
+            Assert.Equal(post.AuthorDisplayName, projectedPost.GetProperty("authorDisplayName").GetString());
+            Assert.Equal("[redacted:restricted]", projectedPost.GetProperty("snippet").GetString());
+        }
+    }
+
     [Theory]
     [InlineData(RedactionProfile.UiList)]
     [InlineData(RedactionProfile.UiDetail)]
@@ -262,6 +309,16 @@ public sealed class Wpc02ECanonicalRedactionProjectionTests
     }
 
     private sealed record ProjectionProbe(string Value);
+
+    private sealed class TestSearchService(SearchResponse response) : ISearchService
+    {
+        public Task<Result<SearchResponse>> SearchAsync(SearchRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult(Result<SearchResponse>.Success(response));
+
+        public Task<Result<MessageAuthorOptionsResponse>> SearchMessageAuthorsAsync(
+            MessageAuthorOptionsRequest request, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
 
     private sealed class TestCurrentUser(Guid userId) : ICurrentUser
     {
