@@ -1,5 +1,9 @@
 // AQ-P0 workspace copy follows the existing Japanese-first product locale.
 export const AQ_WORKSPACE_COPY = {
+  formTemplate: '作成方法',
+  blankForm: '空のフォーム',
+  standardTemplates: '標準テンプレート',
+  presentationFeedbackTemplate: '発表へのフィードバック（第1版）',
   managementSections: '運営画面のセクション',
   reception: '公開と受付',
   questions: '共通フォームと設問',

@@ -18,6 +18,44 @@ namespace Coglatas.Tests.Aq;
 public sealed class AqOperatorHostedPostgreSqlTests
 {
     [PostgreSqlFact]
+    public Task StandardTemplateCreatesIndependentProjectDraftsUnderExistingCreationAuthority() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, _) =>
+        {
+            const string forms = "/api/v1/core/forms";
+            await host.LoginAsync();
+            var request = new AqCreateFormRequest(new("project", project.Id), "survey", "Template draft", null,
+                StandardTemplateVersion: "presentation-feedback-v1");
+            using (var denied = await SendAsync(host.Client, HttpMethod.Post, forms, request))
+                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+
+            await GrantOperatorAsync(database, host, project);
+            using (var unknown = await SendAsync(host.Client, HttpMethod.Post, forms,
+                       request with { StandardTemplateVersion = "presentation-feedback-v2" }))
+                Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+            using (var ambiguous = await SendAsync(host.Client, HttpMethod.Post, forms,
+                       request with { CopyFrom = new(Guid.NewGuid(), Guid.NewGuid()) }))
+                Assert.Equal(HttpStatusCode.BadRequest, ambiguous.StatusCode);
+
+            var first = await WriteAsync(host.Client, HttpMethod.Post, forms, request, HttpStatusCode.Created);
+            var second = await WriteAsync(host.Client, HttpMethod.Post, forms, request with { Title = "Second draft" }, HttpStatusCode.Created);
+            var firstId = first.GetProperty("id").GetGuid();
+            var secondId = second.GetProperty("id").GetGuid();
+            Assert.NotEqual(firstId, secondId);
+            Assert.Equal("draft", first.GetProperty("state").GetString());
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var drafts = await db.Set<SurveyQuestionDraft>().AsNoTracking().Where(draft =>
+                draft.FormDefinitionId == firstId || draft.FormDefinitionId == secondId).ToArrayAsync();
+            Assert.Equal(2, drafts.Length);
+            var firstFields = drafts.Single(draft => draft.FormDefinitionId == firstId).ReadQuestions();
+            var secondFields = drafts.Single(draft => draft.FormDefinitionId == secondId).ReadQuestions();
+            Assert.Equal(2, firstFields.Count);
+            Assert.Equal("What stood out from the presentation?", firstFields[0].Field.Constraints?.LabelTranslations?.En);
+            Assert.Empty(firstFields.Select(question => question.Field.FieldKey)
+                .Intersect(secondFields.Select(question => question.Field.FieldKey), StringComparer.Ordinal));
+            Assert.False(await db.Set<FormVersion>().AnyAsync(row => row.FormDefinitionId == firstId || row.FormDefinitionId == secondId));
+        });
+
+    [PostgreSqlFact]
     public Task CopiesAnAuthorizedCommonVersionIntoAnIndependentDraft() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, _) =>
         {
