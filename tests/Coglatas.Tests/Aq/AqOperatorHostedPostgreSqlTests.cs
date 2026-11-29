@@ -221,6 +221,28 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 Assert.StartsWith("%PDF-1.4", Encoding.ASCII.GetString(await pdf.Content.ReadAsByteArrayAsync()), StringComparison.Ordinal);
             }
 
+            var activeCampaign = await GetAsync(host.Client, campaignRoute);
+            var unpublishedCampaign = await WriteAsync(host.Client, HttpMethod.Patch, campaignRoute, new
+            {
+                expectedVersionNo = activeCampaign.GetProperty("versionNo").GetInt64(),
+                published = false
+            });
+            foreach (var path in new[] { shareRoute, campaignRoute + "/qr-export?format=pdf" })
+            {
+                using var unavailableQr = await host.Client.GetAsync(path);
+                Assert.Equal(HttpStatusCode.NotFound, unavailableQr.StatusCode);
+            }
+            using (var unavailableForm = await guest.GetAsync("/api/v1/public/surveys/" + code))
+                Assert.Equal(HttpStatusCode.NotFound, unavailableForm.StatusCode);
+
+            await WriteAsync(host.Client, HttpMethod.Patch, campaignRoute, new
+            {
+                expectedVersionNo = unpublishedCampaign.GetProperty("versionNo").GetInt64(),
+                published = true
+            });
+            var restoredShare = await GetAsync(host.Client, shareRoute);
+            Assert.Equal(share.GetProperty("surveyUrl").GetString(), restoredShare.GetProperty("surveyUrl").GetString());
+
             var previousForm = await GetAsync(guest, "/api/v1/public/surveys/" + code);
             var targetRoute = $"{core}/survey-targets/{targetId:D}";
             var limited = await WriteAsync(host.Client, HttpMethod.Patch, targetRoute, new

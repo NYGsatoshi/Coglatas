@@ -66,6 +66,9 @@ public sealed partial class AqSurveyManagementService
         var scoped = await RequireCampaignAsync(campaignId, Manage, cancellationToken);
         if (!scoped.IsSuccess)
             return Failure<IReadOnlyList<AqPresentationQrEntry>>(scoped.ErrorDetail!);
+        if (!scoped.Value.Campaign.IsPublished)
+            return NotFound<IReadOnlyList<AqPresentationQrEntry>>();
+
         var items = await store.PageAsync<SurveyTarget>(x => x.CampaignId == campaignId && x.PublishedSchemaId != null
             && (!targetId.HasValue || x.Id == targetId), null, AssignmentLimit + 1, cancellationToken);
         if (items.Count > AssignmentLimit)
