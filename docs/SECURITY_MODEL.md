@@ -261,8 +261,20 @@ participant ReadOnly changes override earlier tracked values. Canonical replies
 require a current non-deleted root in that same Conversation; the first durable
 reply requires current CanCreateThread. A soft-deleted existing reply still
 counts as durable, so it does not reset the thread to first-reply permission.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ebfdf7a730b681607b8a3d0b7ee998fc1c0c1f4868e66df9ca191641ad919560 -->
+
 These checks also precede replay of an existing client request identity. Mutable
 repository reads used by other commands retain their existing tracking behavior.
+
+Uploading or deleting an attachment owned by a WorkspaceChannel Message also
+requires current posting and Workspace contribution authority. Upload checks
+this before storing bytes and again before persisting metadata. Deletion still
+requires the existing attachment identity checks. Attachment reads retain the
+existing visibility rules.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 The existing active SystemAdmin contribution compatibility still requires
 current exact Workspace membership and authorized Conversation participation.

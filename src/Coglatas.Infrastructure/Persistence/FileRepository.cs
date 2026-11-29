@@ -395,7 +395,8 @@ public sealed class FileRepository(AppDbContext dbContext) : IFileRepository
         return dbContext.Messages
             .AsNoTracking()
             .Where(message => message.Id == messageId && !message.DeletedAt.HasValue)
-            .Select(message => new FileOwnerContext(message.Conversation!.WorkspaceId, null, message.ConversationId, null, message.AuthorUserId))
+            .Select(message => new FileOwnerContext(message.Conversation!.WorkspaceId, null, message.ConversationId,
+                null, message.AuthorUserId, message.Conversation.Type))
             .FirstOrDefaultAsync(cancellationToken);
     }
 
