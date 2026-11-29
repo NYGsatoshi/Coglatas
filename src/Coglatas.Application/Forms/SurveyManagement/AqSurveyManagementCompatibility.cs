@@ -11,6 +11,7 @@ public sealed partial class AqSurveyManagementService
         AqUpdateTargetRequest request, CancellationToken token)
     {
         if (versionId == Guid.Empty || request.Enabled is not null || request.ResultsStopped is not null || request.ResponseCapacity is not null ||
+            request.ReceptionStopped is not null || request.RequiresConfirmation is not null ||
             request.StartAt.ValueKind != JsonValueKind.Undefined || request.EndAt.ValueKind != JsonValueKind.Undefined)
         {
             return Invalid<AqTargetSummary>("Select the common version separately from target reception and result settings.");

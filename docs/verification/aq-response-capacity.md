@@ -4,6 +4,10 @@ Campaigns and targets each have an optional response limit. A new acceptance mus
 
 The public submission transaction validates the code authority and locks the campaign before the target. A valid 24-hour replay returns the original receipt before the new-intent capacity check. The database accounts for the canonical insert in the same transaction as the submission, required audit and invalidation. The accounting marker on each new survey acceptance is immutable. Void and erasure leave the accepted count intact. Reducing a cap also preserves that count.
 
+Operators can stop and resume reception for a target independently of its results. Public form and submission responses distinguish manual stops, deactivation, the reception window and exhausted capacity. Existing clients can continue to use the `open` and `closed` states and `InvalidStateTransition` error code.
+
+An optional target setting enables a review of the selected answers in the Web interface. The review checks the current publication and reception before creating an idempotent submission attempt. Review and reconnect checks use memory only. Confirmation neither reserves capacity nor changes the submission request shape.
+
 ## Upgrading existing scopes
 
 The schema adds nullable limits and empty counters. The migration leaves existing campaign and target history unresolved, with uncapped admission through the capacity-aware application. Counters on unresolved scopes initially cover acceptances committed after the writer fence. New scopes created by the capacity-aware application have an exact initial count of zero.

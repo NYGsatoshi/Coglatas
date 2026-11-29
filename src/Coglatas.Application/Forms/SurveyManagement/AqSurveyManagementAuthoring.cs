@@ -218,7 +218,8 @@ public sealed partial class AqSurveyManagementService
                 return Conflict<AqTargetSummary>("The campaign already has a target for this presentation.");
 
             var target = SurveyTarget.Create(campaign, presentation, NewOpaqueToken());
-            target.Configure(target.VersionNo, settings, boundaries.StartAt, boundaries.EndAt, boundaries.Enabled, boundaries.ResultsStopped);
+            target.Configure(target.VersionNo, settings, boundaries.StartAt, boundaries.EndAt, boundaries.Enabled, boundaries.ResultsStopped,
+                receptionStopped: boundaries.ReceptionStopped, requiresConfirmation: boundaries.RequiresConfirmation);
             store.Add(target);
             await store.FlushAsync(token);
             var now = clock.UtcNow;
@@ -263,7 +264,8 @@ public sealed partial class AqSurveyManagementService
             var readers = await CaptureFeedbackAccessAsync(affected, token);
             target.Configure(request.ExpectedVersionNo, settings, start, end,
                 request.Enabled ?? target.IsEnabled, desiredResultsStop,
-                request.ResponseCapacity is { } capacity ? new SurveyResponseLimitChange(capacity.Limit) : null);
+                request.ResponseCapacity is { } capacity ? new SurveyResponseLimitChange(capacity.Limit) : null,
+                request.ReceptionStopped, request.RequiresConfirmation);
             await AuditAsync(scope.Actor, "aq.target.settings.update", target.Id, token);
             await PublishFeedbackAccessChangesAsync(affected, readers, token);
             return Success(ToTarget(target, publication, settings));
@@ -471,7 +473,8 @@ public sealed partial class AqSurveyManagementService
                 window = SurveyReceptionWindow.Intersect(settings, item);
         }
         return new(item.Id, item.CampaignId, item.PresentationId, schema?.FormVersionId ?? Guid.Empty, item.VersionNo,
-            new(item.IsEnabled, item.ResultsStopped, item.StartsAtUtc, item.EndsAtUtc), window?.StartsAtUtc, window?.EndsAtUtc,
+            new(item.IsEnabled, item.ResultsStopped, item.StartsAtUtc, item.EndsAtUtc,
+                item.ReceptionStopped, item.RequiresConfirmation), window?.StartsAtUtc, window?.EndsAtUtc,
             ResponseCapacity: new(item.ResponseLimit, item.ResponseCapacityHistoryReconciled));
     }
 

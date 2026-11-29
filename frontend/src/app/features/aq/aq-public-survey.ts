@@ -3,11 +3,11 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
-import { AnswerValue, AqApi, PublicSurvey, Submission, SurveyField } from './aq-api';
+import { AnswerValue, AqApi, PublicSurvey, ReceptionReason, Submission, SurveyField } from './aq-api';
 import { AQ_PUBLIC_COPY } from './aq-public-copy';
 import { createCryptographicUuid } from '../../core/security/client-id';
 
-type SubmissionState = 'ready' | 'sending' | 'pending' | 'expired' | 'accepted' | 'rejected' | 'capacityExhausted';
+type SubmissionState = 'ready' | 'review' | 'checking' | 'closed' | 'sending' | 'pending' | 'expired' | 'accepted' | 'rejected';
 interface Attempt { key: string; body: Submission; startedAt: number; outcomeUnknown: boolean }
 const REPLAY_DURATION_MS = 24 * 60 * 60 * 1000;
 
@@ -26,11 +26,23 @@ export class AqPublicSurvey {
   protected readonly state = signal<SubmissionState>('ready');
   protected readonly marked = signal(false);
   protected readonly invalidFields = signal<ReadonlySet<string>>(new Set());
+  protected readonly reviewBody = signal<Submission | null>(null);
+  protected readonly confirmationUnavailable = signal(false);
+  protected readonly formChanged = signal(false);
+  protected readonly submissionClosedReason = signal<ReceptionReason | undefined>(undefined);
+  protected readonly reviewAnswers = computed(() => {
+    const selected = new Map(this.reviewBody()?.answers.map(answer => [answer.fieldKey, answer.value] as const));
+    return (this.survey()?.fields ?? []).flatMap(field => {
+      const value = selected.get(field.fieldKey);
+      return this.hasAnswer(value) ? [{ key: field.fieldKey, label: field.label, value: this.reviewValue(field, value) }] : [];
+    });
+  });
   protected readonly answeredQuestions = computed(() => {
     const values = this.answers();
     return (this.survey()?.fields ?? []).filter(field => this.hasAnswer(values.get(field.fieldKey))).length;
   });
   private readonly outcome = viewChild<ElementRef<HTMLElement>>('outcome');
+  private readonly responseForm = viewChild<ElementRef<HTMLFormElement>>('responseForm');
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
   private code = '';
@@ -45,6 +57,10 @@ export class AqPublicSurvey {
     ).subscribe(code => {
       this.code = code;
       this.attempt = undefined;
+      this.reviewBody.set(null);
+      this.confirmationUnavailable.set(false);
+      this.formChanged.set(false);
+      this.submissionClosedReason.set(undefined);
       this.answers.set(new Map());
       this.displayName.set('');
       this.consent.set(false);
@@ -118,6 +134,70 @@ export class AqPublicSurvey {
       ...(name ? { name } : {}),
       ...(survey.nameMode !== 'anonymous' && survey.accountOptInAvailable && this.consent() ? { accountOptIn: true } : {}),
     };
+    this.formChanged.set(false);
+    if (survey.requiresConfirmation) {
+      this.reviewBody.set(body);
+      this.confirmationUnavailable.set(false);
+      this.showOutcome('review');
+      return;
+    }
+    this.startAttempt(body);
+  }
+
+  protected cancelReview(): void {
+    if (this.state() !== 'review') return;
+    this.reviewBody.set(null);
+    this.state.set('ready');
+    setTimeout(() => this.responseForm()?.nativeElement.focus());
+  }
+
+  protected confirm(): void {
+    const body = this.reviewBody();
+    const previous = this.survey();
+    if (!body || !previous || this.state() !== 'review') return;
+    const generation = this.generation;
+    this.confirmationUnavailable.set(false);
+    this.state.set('checking');
+    this.api.form(this.code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: current => {
+        if (generation !== this.generation) return;
+        this.reviewBody.set(null);
+        this.survey.set(current);
+        this.marked.set(this.readMarker(current.localMarkerKey));
+        if (current.receptionState === 'closed') {
+          this.submissionClosedReason.set(current.receptionReason);
+          this.showOutcome('closed');
+          return;
+        }
+        if (current.versionRef !== body.versionRef || current.schemaDigest !== body.schemaDigest ||
+            current.title !== previous.title || current.nameMode !== previous.nameMode ||
+            current.accountOptInAvailable !== previous.accountOptInAvailable) {
+          this.answers.set(new Map());
+          this.displayName.set('');
+          this.consent.set(false);
+          this.formChanged.set(true);
+          this.showOutcome('ready');
+          return;
+        }
+        if (this.marked()) {
+          this.state.set('ready');
+          return;
+        }
+        this.startAttempt(body);
+      },
+      error: () => {
+        if (generation !== this.generation) return;
+        this.confirmationUnavailable.set(true);
+        this.showOutcome('review');
+      },
+    });
+  }
+
+  protected receptionMessage(reason?: ReceptionReason): string {
+    return reason && Object.hasOwn(this.copy.receptionReasons, reason) ? this.copy.receptionReasons[reason] : this.copy.closed;
+  }
+
+  private startAttempt(body: Submission): void {
     let key: string;
     try {
       key = createCryptographicUuid();
@@ -164,9 +244,11 @@ export class AqPublicSurvey {
           return;
         }
         this.attempt = undefined;
-        if (error.error?.error?.code === 'InvalidStateTransition' &&
-            error.error?.error?.target === 'responseCapacityExhausted') {
-          this.showOutcome('capacityExhausted');
+        const reason: unknown = error.error?.error?.target;
+        if (error.error?.error?.code === 'InvalidStateTransition' && typeof reason === 'string' &&
+            Object.hasOwn(this.copy.receptionReasons, reason)) {
+          this.submissionClosedReason.set(reason as ReceptionReason);
+          this.showOutcome('closed');
         } else {
           this.showOutcome('rejected');
         }
@@ -184,6 +266,14 @@ export class AqPublicSurvey {
     if (Array.isArray(value)) return value.length > 0;
     if (typeof value === 'number') return Number.isFinite(value);
     return typeof value === 'boolean';
+  }
+
+  private reviewValue(field: SurveyField, value: AnswerValue): string {
+    if (field.type === 'singleChoice' || field.type === 'multipleChoice') {
+      const selected = Array.isArray(value) ? value : [value];
+      return selected.map(key => field.options?.find(option => option.optionKey === key)?.label ?? this.copy.unavailableOption).join('、');
+    }
+    return typeof value === 'boolean' ? (value ? this.copy.yes : this.copy.no) : String(value);
   }
 
   private validField(field: SurveyField, value: AnswerValue | undefined): boolean {

@@ -237,6 +237,18 @@
         </label>
         @if (targetId()) {
           @for (target of targets(); track target.id) {
+            @if (target.id === targetId() && target.settings.receptionStopped !== undefined) {
+              <div class="aq-panel aq-actions">
+                <button type="button" [disabled]="busy()" (click)="updateTargetReception(target, {receptionStopped: !target.settings.receptionStopped})">
+                  {{ target.settings.receptionStopped ? copy.resumeTargetReception : copy.stopTargetReception }}
+                </button>
+                @if (target.settings.requiresConfirmation !== undefined) {
+                  <button type="button" [disabled]="busy()" (click)="updateTargetReception(target, {requiresConfirmation: !target.settings.requiresConfirmation})">
+                    {{ target.settings.requiresConfirmation ? copy.disableConfirmation : copy.enableConfirmation }}
+                  </button>
+                }
+              </div>
+            }
             @if (target.id === targetId() && target.responseCapacity; as capacity) {
               @if (capacity.historyReconciled) {
                 <form class="aq-panel aq-grid" (submit)="saveResponseLimit($event, 'survey-targets', target, targetLimit.value)">

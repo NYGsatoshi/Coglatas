@@ -161,9 +161,27 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 responseCapacity = new { limit = (long?)null }
             });
             Assert.Equal(JsonValueKind.Null, unlimited.GetProperty("responseCapacity").GetProperty("limit").ValueKind);
+            var stopped = await WriteAsync(host.Client, HttpMethod.Patch, targetRoute, new
+            {
+                expectedVersionNo = unlimited.GetProperty("versionNo").GetInt64(),
+                receptionStopped = true,
+                requiresConfirmation = true
+            });
+            Assert.False(stopped.GetProperty("settings").GetProperty("resultsStopped").GetBoolean());
+            var pausedForm = await GetAsync(guest, "/api/v1/public/surveys/" + code);
+            Assert.Equal("manualStop", pausedForm.GetProperty("receptionReason").GetString());
+            Assert.True(pausedForm.GetProperty("requiresConfirmation").GetBoolean());
+            var resumed = await WriteAsync(host.Client, HttpMethod.Patch, targetRoute, new
+            {
+                expectedVersionNo = stopped.GetProperty("versionNo").GetInt64(),
+                receptionStopped = false
+            });
+            Assert.True(resumed.GetProperty("settings").GetProperty("requiresConfirmation").GetBoolean());
+            var resumedForm = await GetAsync(guest, "/api/v1/public/surveys/" + code);
+            Assert.Equal("open", resumedForm.GetProperty("receptionState").GetString());
             var rotation = await WriteAsync(host.Client, HttpMethod.Post, targetRoute + "/public-code/rotate", new
             {
-                expectedVersionNo = unlimited.GetProperty("versionNo").GetInt64()
+                expectedVersionNo = resumed.GetProperty("versionNo").GetInt64()
             });
             var newCode = rotation.GetProperty("entryRef").GetString();
             Assert.NotEqual(code, newCode);

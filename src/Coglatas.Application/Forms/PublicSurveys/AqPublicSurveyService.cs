@@ -30,8 +30,9 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
             return null;
         }
         var fields = survey.Fields.Select(ToPublicField).ToArray();
-        var receptionOpen = IsOpen(survey, clock.UtcNow);
-        var capacityExhausted = receptionOpen && IsCapacityExhausted(survey);
+        var receptionReason = ClosedReason(survey, clock.UtcNow);
+        if (receptionReason is null && IsCapacityExhausted(survey))
+            receptionReason = ResponseCapacityExhausted;
         return new AqPublicForm(
             survey.Definition.Title, survey.Schema.VersionRef, survey.Schema.SchemaDigest, fields,
             survey.Settings.NameMode switch
@@ -42,12 +43,12 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
                 _ => throw new InvalidOperationException("Unknown name mode.")
             },
             CanOptIn(survey),
-            receptionOpen && !capacityExhausted ? "open" : "closed",
+            receptionReason is null ? "open" : "closed",
             survey.Target.LocalMarkerKey,
             survey.Settings.NameMode == SurveyNameMode.Anonymous
                 ? "回答は、閲覧権限のある発表者や審査員などに表示されます。自由記述には個人情報を書かないでください。"
                 : "回答は、閲覧権限のある発表者や審査員などに表示されます。入力した氏名や連携したアカウントの情報は、本人情報の閲覧権限を持つ担当者にのみ表示されます。自由記述には個人情報を書かないでください。",
-            capacityExhausted ? ResponseCapacityExhausted : null);
+            receptionReason, survey.Target.RequiresConfirmation);
     }
 
     public Task<AqPublicCommandResult> SubmitAsync(
@@ -105,11 +106,12 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
         }
 
         if (!string.Equals(input.VersionRef, survey.Schema.VersionRef, StringComparison.Ordinal) ||
-            !string.Equals(input.SchemaDigest, survey.Schema.SchemaDigest, StringComparison.Ordinal) ||
-            !IsOpen(survey, now))
+            !string.Equals(input.SchemaDigest, survey.Schema.SchemaDigest, StringComparison.Ordinal))
         {
             return Reject("InvalidStateTransition");
         }
+        if (ClosedReason(survey, now) is { } closedReason)
+            return Reject("InvalidStateTransition", closedReason);
         if (input.AccountOptIn && !CanOptIn(survey))
         {
             return Reject("ValidationFailed");
@@ -125,30 +127,39 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
             return Reject("ValidationFailed");
         }
         var acceptedAt = clock.UtcNow;
-        if (!IsOpen(survey, acceptedAt) || acceptedAt < survey.Schema.PublishedAtUtc)
+        if (acceptedAt < survey.Schema.PublishedAtUtc)
         {
             return Reject("InvalidStateTransition");
         }
+        if (ClosedReason(survey, acceptedAt) is { } currentReason)
+            return Reject("InvalidStateTransition", currentReason);
         if (IsCapacityExhausted(survey))
         {
-            return new AqPublicWriteDecision(AqPublicCommandResult.Reject("InvalidStateTransition", ResponseCapacityExhausted));
+            return Reject("InvalidStateTransition", ResponseCapacityExhausted);
         }
         var plan = new AqPublicWritePlan(
             intentDigest, requestId, input.Name, linkedAccount, answers, acceptedAt);
         return new AqPublicWriteDecision(AqPublicCommandResult.Accept(new AqPublicReceipt(requestId)), plan);
     }
 
-    private static AqPublicWriteDecision Reject(string code) => new(AqPublicCommandResult.Reject(code));
+    private static AqPublicWriteDecision Reject(string code, string? reason = null) => new(AqPublicCommandResult.Reject(code, reason));
 
     private static bool CanOptIn(AqPublicSurveyTarget survey) =>
         survey.AccountEligible && survey.Settings.NameMode != SurveyNameMode.Anonymous &&
         survey.Settings.AccountBinding == SurveyAccountBinding.ExplicitOptIn;
 
-    private static bool IsOpen(AqPublicSurveyTarget survey, DateTimeOffset now) =>
-        survey is { ParentCanReceive: true, Settings.ReceptionStopped: false, Campaign.IsEnabled: true, Target.IsEnabled: true } &&
-        survey.Settings.StartsAtUtc <= now && now < survey.Settings.EndsAtUtc &&
-        (survey.Target.StartsAtUtc is not { } start || start <= now) &&
-        (survey.Target.EndsAtUtc is not { } end || now < end);
+    private static string? ClosedReason(AqPublicSurveyTarget survey, DateTimeOffset now)
+    {
+        if (!survey.ParentCanReceive || !survey.Campaign.IsEnabled || !survey.Target.IsEnabled)
+            return "deactivated";
+        if (survey.Settings.ReceptionStopped || survey.Target.ReceptionStopped)
+            return "manualStop";
+        if (now >= survey.Settings.EndsAtUtc || now >= survey.Target.EndsAtUtc)
+            return "windowExpired";
+        if (now < survey.Settings.StartsAtUtc || now < survey.Target.StartsAtUtc)
+            return "notStarted";
+        return null;
+    }
 
     private static bool IsCapacityExhausted(AqPublicSurveyTarget survey) =>
         survey.Campaign.IsResponseCapacityExhausted || survey.Target.IsResponseCapacityExhausted;

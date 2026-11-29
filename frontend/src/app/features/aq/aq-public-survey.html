@@ -1,6 +1,6 @@
 <main lang="ja" class="aq-page aq-audience">
   <header class="aq-header">
-    <h1>{{ survey()?.title ?? copy.survey }}</h1>
+    <h1 id="aq-survey-title">{{ survey()?.title ?? copy.survey }}</h1>
     @if (survey(); as form) {
       <p class="aq-meta">{{ form.nameMode === 'anonymous' ? copy.anonymousMode :
         form.nameMode === 'optionalName' ? copy.optionalNameMode : copy.requiredNameMode }}</p>
@@ -20,12 +20,37 @@
         <button type="button" (click)="retry()">{{ copy.retrySubmit }}</button>
       }
       @case ('expired') { <p #outcome tabindex="-1" role="alert">{{ copy.expired }}</p> }
-      @case ('capacityExhausted') { <p #outcome tabindex="-1" role="alert">{{ copy.capacityExhausted }}</p> }
+      @case ('closed') { <p #outcome tabindex="-1" role="alert">{{ receptionMessage(submissionClosedReason()) }}</p> }
+    }
+    @if (state() === 'review' || state() === 'checking') {
+      <section class="aq-panel aq-grid" aria-labelledby="aq-review-title">
+        <h2 id="aq-review-title" #outcome tabindex="-1">{{ copy.review }}</h2>
+        <p>{{ form.title }}</p>
+        <dl>
+          @if (reviewBody()?.name; as name) {
+            <dt>{{ copy.name }}</dt><dd>{{ name }}</dd>
+          }
+          @if (reviewBody()?.accountOptIn) {
+            <dt>{{ copy.linkedAccount }}</dt><dd>{{ copy.yes }}</dd>
+          }
+          @for (answer of reviewAnswers(); track answer.key) {
+            <dt>{{ answer.label }}</dt><dd>{{ answer.value }}</dd>
+          }
+        </dl>
+        @if (confirmationUnavailable()) { <p role="alert">{{ copy.confirmationUnavailable }}</p> }
+        <div class="aq-actions">
+          <button type="button" [disabled]="state() === 'checking'" (click)="cancelReview()">{{ copy.editResponse }}</button>
+          <button type="button" class="aq-primary" [disabled]="state() === 'checking'" (click)="confirm()">
+            {{ state() === 'checking' ? copy.checkingReception : copy.confirmSubmission }}
+          </button>
+        </div>
+      </section>
     }
     @if (state() === 'ready' || state() === 'sending' || state() === 'rejected') {
       @if (state() === 'rejected') { <p #outcome tabindex="-1" role="alert">{{ copy.rejected }}</p> }
+      @if (formChanged()) { <p #outcome tabindex="-1" role="alert">{{ copy.formChanged }}</p> }
       @if (form.receptionState === 'closed') {
-        <p role="status">{{ form.receptionReason === 'responseCapacityExhausted' ? copy.capacityExhausted : copy.closed }}</p>
+        <p role="status">{{ receptionMessage(form.receptionReason) }}</p>
       } @else if (marked()) {
         <p role="status">{{ copy.alreadyAccepted }}</p>
       } @else {
@@ -36,7 +61,7 @@
               [attr.max]="form.fields.length"></progress>
           </div>
         }
-        <form (submit)="submit($event)">
+        <form #responseForm tabindex="-1" aria-labelledby="aq-survey-title" (submit)="submit($event)">
           <fieldset [disabled]="state() === 'sending'" class="aq-grid aq-form-fields">
             @if (form.nameMode !== 'anonymous') {
               <label>{{ copy.name }} @if (form.nameMode === 'requiredName') { ({{ copy.required }}) }
@@ -92,7 +117,8 @@
                 }
               </fieldset>
             }
-            <button type="submit" class="aq-primary aq-submit">{{ state() === 'sending' ? copy.submitting : copy.submit }}</button>
+            <button type="submit" class="aq-primary aq-submit">{{ state() === 'sending' ? copy.submitting :
+              form.requiresConfirmation ? copy.review : copy.submit }}</button>
           </fieldset>
         </form>
       }

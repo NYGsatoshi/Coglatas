@@ -6600,6 +6600,12 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("PublishedSchemaId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("ReceptionStopped")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("RequiresConfirmation")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("ResponseCapacityHistoryReconciled")
                         .HasColumnType("boolean");
 

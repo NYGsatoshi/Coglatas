@@ -81,12 +81,13 @@ public sealed record AqResponseCapacitySettings(long? Limit, bool HistoryReconci
 public sealed record AqCampaignSummary(
     Guid Id, Guid EventId, Guid FormDefinitionId, long VersionNo, bool Enabled, bool Published, Guid? RetentionPolicyRef,
     AqResponseCapacitySettings? ResponseCapacity = null);
-public sealed record AqTargetSettings(bool Enabled, bool ResultsStopped, DateTimeOffset? StartAt, DateTimeOffset? EndAt);
+public sealed record AqTargetSettings(bool Enabled, bool ResultsStopped, DateTimeOffset? StartAt, DateTimeOffset? EndAt,
+    bool ReceptionStopped = false, bool RequiresConfirmation = false);
 public sealed record AqCreateTargetRequest(Guid PresentationId, Guid CommonVersionId, AqTargetSettings? Settings);
 public sealed record AqUpdateTargetRequest(
     long ExpectedVersionNo, bool? Enabled, bool? ResultsStopped,
     System.Text.Json.JsonElement StartAt, System.Text.Json.JsonElement EndAt, Guid? CommonVersionId = null,
-    AqResponseCapacityChange? ResponseCapacity = null);
+    AqResponseCapacityChange? ResponseCapacity = null, bool? ReceptionStopped = null, bool? RequiresConfirmation = null);
 public sealed record AqTargetSummary(
     Guid Id, Guid CampaignId, Guid PresentationId, Guid CommonVersionId, long VersionNo,
     AqTargetSettings Settings, DateTimeOffset? EffectiveStartsAt, DateTimeOffset? EffectiveEndsAt,

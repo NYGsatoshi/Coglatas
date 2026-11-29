@@ -146,4 +146,61 @@ describe('AqPublicSurvey', () => {
     expect(root.querySelector('form')).toBeNull();
     expect(localStorage.getItem('coglatas.aq.submitted.fixture-marker')).toBeNull();
   });
+
+  it('reviews the selected label and rechecks current reception before sending', () => {
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const http = TestBed.inject(HttpTestingController);
+    const reviewable: PublicSurvey = { ...survey, requiresConfirmation: true, fields: [
+      { ...survey.fields[0], type: 'singleChoice', options: [{ optionKey: 'choice-token', label: 'Visible choice label' }] },
+    ] };
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: reviewable });
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLInputElement>('input[type="radio"]')!.click();
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+
+    const review = root.querySelector('[aria-labelledby="aq-review-title"]')!;
+    expect(review.textContent).toContain('Visible choice label');
+    expect(review.textContent).not.toContain('choice-token');
+    http.expectNone(request => request.method === 'POST');
+    review.querySelectorAll('button')[1].click();
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: reviewable });
+    http.expectOne('/api/security/csrf-token').flush({ token: 'test-token' });
+    const sent = http.expectOne('/api/v1/public/surveys/survey-code/submissions');
+    expect(sent.request.body.answers).toEqual([{ fieldKey: 'feedback', value: 'choice-token' }]);
+    sent.flush({ data: { accepted: true } }, { status: 201, statusText: 'Created' });
+    fixture.detectChanges();
+    expect(localStorage.getItem('coglatas.aq.submitted.fixture-marker')).toBe('1');
+  });
+
+  it('keeps the review in memory when the reception check fails and sends nothing after closure', () => {
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const http = TestBed.inject(HttpTestingController);
+    const reviewable: PublicSurvey = { ...survey, requiresConfirmation: true };
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: reviewable });
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const answer = root.querySelector('textarea')!;
+    answer.value = 'Synthetic review answer';
+    answer.dispatchEvent(new Event('input'));
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+    const confirm = () => root.querySelectorAll<HTMLButtonElement>('[aria-labelledby="aq-review-title"] button')[1].click();
+    confirm();
+    http.expectOne('/api/v1/public/surveys/survey-code').error(new ProgressEvent('error'));
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Synthetic review answer');
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('受付状況を確認できませんでした');
+    expect(localStorage.length).toBe(0);
+
+    confirm();
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: {
+      ...reviewable, receptionState: 'closed', receptionReason: 'manualStop',
+    } });
+    fixture.detectChanges();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('受付は停止中');
+    expect(root.querySelector('form')).toBeNull();
+    http.expectNone(request => request.method === 'POST');
+  });
 });

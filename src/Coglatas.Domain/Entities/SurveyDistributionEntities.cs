@@ -419,6 +419,8 @@ public sealed class SurveyTarget : AuditableEntity, ITenantEntity
     public DateTimeOffset? EndsAtUtc { get; private set; }
     public bool IsEnabled { get; private set; }
     public bool ResultsStopped { get; private set; }
+    public bool ReceptionStopped { get; private set; }
+    public bool RequiresConfirmation { get; private set; }
     public long? ResponseLimit { get; private set; }
     public long AcceptedResponseCount { get; private set; }
     public bool ResponseCapacityHistoryReconciled { get; private init; }
@@ -449,7 +451,7 @@ public sealed class SurveyTarget : AuditableEntity, ITenantEntity
 
     public void Configure(long expectedVersionNo, EventFeedbackSettings settings,
         DateTimeOffset? startsAt, DateTimeOffset? endsAt, bool enabled, bool resultsStopped,
-        SurveyResponseLimitChange? capacity = null)
+        SurveyResponseLimitChange? capacity = null, bool? receptionStopped = null, bool? requiresConfirmation = null)
     {
         var nextVersion = SurveyVersion.Next(VersionNo, expectedVersionNo);
         if (settings.TenantId != TenantId || settings.EventId != EventId)
@@ -462,6 +464,8 @@ public sealed class SurveyTarget : AuditableEntity, ITenantEntity
         EndsAtUtc = endsAt?.ToUniversalTime();
         IsEnabled = enabled;
         ResultsStopped = resultsStopped;
+        ReceptionStopped = receptionStopped ?? ReceptionStopped;
+        RequiresConfirmation = requiresConfirmation ?? RequiresConfirmation;
         VersionNo = nextVersion;
     }
 

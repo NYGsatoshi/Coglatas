@@ -30,7 +30,8 @@ describe('AqManagement workspace navigation', () => {
           responseCapacity: { limit: 5, historyReconciled: true } }] });
       case 'survey-campaigns/campaign/targets':
         return of({ items: [{ id: 'target', presentationId: 'presentation', versionNo: 3,
-          settings: { enabled: true, resultsStopped: false }, responseCapacity: { limit: null, historyReconciled: false } }] });
+          settings: { enabled: true, resultsStopped: false, receptionStopped: false, requiresConfirmation: false },
+          responseCapacity: { limit: null, historyReconciled: false } }] });
       default:
         return of({ items: [] });
     }
@@ -107,6 +108,25 @@ describe('AqManagement workspace navigation', () => {
     limitControls[0].form!.dispatchEvent(new Event('submit', { cancelable: true }));
     expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'survey-campaigns/campaign', {
       expectedVersionNo: 2, responseCapacity: { limit: null },
+    });
+  });
+
+  it('saves a target reception stop without changing results or confirmation', async () => {
+    command.mockReturnValue(of({}));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement as HTMLElement;
+    for (const value of ['campaign', 'target']) {
+      const control = root.querySelector(`option[value="${value}"]`)!.parentElement as HTMLSelectElement;
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      harness.detectChanges();
+    }
+    const stop = [...root.querySelectorAll<HTMLButtonElement>('button')]
+      .find(button => button.textContent?.includes('この発表の回答受付を停止'));
+    expect(stop).toBeDefined();
+    stop!.click();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'survey-targets/target', {
+      expectedVersionNo: 3, receptionStopped: true,
     });
   });
 });

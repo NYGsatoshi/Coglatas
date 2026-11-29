@@ -51,7 +51,8 @@ public sealed record AqPublicForm(
     string ReceptionState,
     string LocalMarkerKey,
     string Notice,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReceptionReason = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReceptionReason = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RequiresConfirmation = false);
 
 public sealed record AqPublicReceipt(string RequestId);
 

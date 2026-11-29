@@ -25,7 +25,13 @@ interface Presentation {
 }
 interface ResponseCapacity { limit: number | null; historyReconciled: boolean }
 interface Campaign { id: string; formDefinitionId: string; enabled: boolean; published: boolean; versionNo: number; responseCapacity?: ResponseCapacity }
-interface Target { id: string; presentationId: string; versionNo: number; settings: { enabled: boolean; resultsStopped: boolean }; responseCapacity?: ResponseCapacity }
+interface Target {
+  id: string;
+  presentationId: string;
+  versionNo: number;
+  settings: { enabled: boolean; resultsStopped: boolean; receptionStopped?: boolean; requiresConfirmation?: boolean };
+  responseCapacity?: ResponseCapacity;
+}
 interface FormSummary { id: string; title: string; versionNo: number }
 interface QuestionVersion { id: string; versionNo: number; state: string }
 interface Approval {
@@ -491,6 +497,12 @@ export class AqManagement {
     this.act(this.api.command('PATCH', path + '/' + aqSegment(scope.id), {
       expectedVersionNo: scope.versionNo, responseCapacity: { limit },
     }), this.copy.responseLimitSaved);
+  }
+
+  protected updateTargetReception(target: Target, settings: { receptionStopped?: boolean; requiresConfirmation?: boolean }): void {
+    this.act(this.api.command('PATCH', 'survey-targets/' + aqSegment(target.id), {
+      expectedVersionNo: target.versionNo, ...settings,
+    }), this.copy.targetReceptionSaved);
   }
 
   protected createTarget(): void {
