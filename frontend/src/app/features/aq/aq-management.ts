@@ -172,6 +172,7 @@ export class AqManagement {
   private readonly presentationSearchResults = new ManagementList<Presentation>(item => item.presentation.id, () => this.clearEventAccess());
   protected readonly presentationSearchText = signal('');
   protected readonly presentationSearch = signal('');
+  protected readonly presentationView = signal<'list' | 'grid'>('list');
   protected readonly presentationList = computed(() => this.presentationSearch() ? this.presentationSearchResults : this.presentations);
   protected readonly campaigns = new ManagementList<Campaign>(item => item.id, () => this.clearEventAccess());
   protected readonly targets = new ManagementList<Target>(item => item.id, () => this.selectTarget(''));

@@ -532,7 +532,7 @@ describe('AqManagement workspace navigation', () => {
     expect(more(harness, 'presentations')).toBeNull();
   });
 
-  it('pages server search results without changing an active target and discards stale results', async () => {
+  it('keeps filtered pages and the active target across list and grid views and discards stale results', async () => {
     const baseline = { presentation: { id: 'baseline-talk', title: 'Unfiltered presentation' }, versionNo: 1 };
     const poster = { presentation: { id: 'title-match', title: 'Poster session' }, versionNo: 1 };
     const venue = { presentation: { id: 'venue-match', title: 'Opening', venue: 'Poster venue' }, versionNo: 1 };
@@ -559,6 +559,8 @@ describe('AqManagement workspace navigation', () => {
     select(harness, 'aq-target', 'target');
     const root = harness.routeNativeElement!;
     const rows = root.querySelector('[data-testid="aq-presentation-list"]')!;
+    const listView = root.querySelector<HTMLButtonElement>('[data-testid="aq-presentation-list-view"]')!;
+    const gridView = root.querySelector<HTMLButtonElement>('[data-testid="aq-presentation-grid-view"]')!;
     const input = root.querySelector<HTMLInputElement>('[data-testid="aq-presentation-search"]')!;
     const search = (value: string) => {
       input.value = value;
@@ -572,11 +574,31 @@ describe('AqManagement workspace navigation', () => {
     expect(read).toHaveBeenCalledWith('events/event/presentations', { search: 'Poster' });
     expect(rows.textContent).toContain('Poster session');
     expect(rows.textContent).not.toContain('Unfiltered presentation');
+    const posterLink = rows.querySelector<HTMLAnchorElement>('a')!;
+    const calls = read.mock.calls.length;
+    expect(listView.getAttribute('aria-pressed')).toBe('true');
+    expect(gridView.getAttribute('aria-pressed')).toBe('false');
+    gridView.focus();
+    gridView.click();
+    harness.detectChanges();
+    expect(document.activeElement).toBe(gridView);
+    expect(gridView.getAttribute('aria-pressed')).toBe('true');
+    expect(listView.getAttribute('aria-pressed')).toBe('false');
+    expect(rows.classList.contains('aq-presentation-grid')).toBe(true);
+    expect(rows.querySelector('a')).toBe(posterLink);
+    expect(posterLink.getAttribute('href')).toBe('/aq/feedback/title-match');
+    expect(read.mock.calls).toHaveLength(calls);
+
     more(harness, 'presentations')!.click();
     harness.detectChanges();
     expect(read).toHaveBeenCalledWith('events/event/presentations', { search: 'Poster', cursor: 'poster-cursor' });
     expect(rows.textContent).toContain('Poster venue');
     expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-target"]')?.value).toBe('target');
+    listView.click();
+    harness.detectChanges();
+    expect(rows.classList.contains('aq-presentation-grid')).toBe(false);
+    expect(rows.textContent).toContain('Poster venue');
+    expect(more(harness, 'presentations')).toBeNull();
 
     late.next({ items: [{ presentation: { id: 'late', title: 'Late presentation' }, versionNo: 1 }] });
     late.complete();

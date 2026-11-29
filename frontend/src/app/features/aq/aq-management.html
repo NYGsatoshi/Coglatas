@@ -73,11 +73,18 @@
       @if (presentationSearch() && presentationList().loading()) {
         <p role="status">{{ copy.presentationSearchLoading }}</p>
       }
-      <ul class="aq-list" data-testid="aq-presentation-list">
+      <div class="aq-actions aq-presentation-view" role="group" [attr.aria-label]="copy.presentationView">
+        <button type="button" data-testid="aq-presentation-list-view" [attr.aria-pressed]="presentationView() === 'list'"
+          (click)="presentationView.set('list')">{{ copy.presentationListView }}</button>
+        <button type="button" data-testid="aq-presentation-grid-view" [attr.aria-pressed]="presentationView() === 'grid'"
+          (click)="presentationView.set('grid')">{{ copy.presentationGridView }}</button>
+      </div>
+      <ul class="aq-list" role="list" data-testid="aq-presentation-list"
+        [class.aq-presentation-grid]="presentationView() === 'grid' && presentationList().items().length > 0">
         @for (row of presentationList().items(); track row.presentation.id) {
           <li>
-            <a [routerLink]="['/aq/feedback', row.presentation.id]">{{ row.presentation.title }}</a>
-            @if (row.presentation.venue) { · {{ row.presentation.venue }} }
+            <a class="aq-presentation-title" [routerLink]="['/aq/feedback', row.presentation.id]">{{ row.presentation.title }}</a>
+            @if (row.presentation.venue) { <p>{{ row.presentation.venue }}</p> }
           </li>
         } @empty {
           @if (!presentationList().loading() && !failed()) {
