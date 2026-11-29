@@ -46,6 +46,22 @@ function isAccessLost(error: unknown): boolean {
   return httpStatus === 401 || httpStatus === 403 || httpStatus === 404;
 }
 
+function sameAnswerContract(previous: SurveyField, next: SurveyField): boolean {
+  if (previous.fieldKey !== next.fieldKey || previous.type !== next.type || previous.required !== next.required) return false;
+  const earlier = previous.constraints;
+  const later = next.constraints;
+  if (Boolean(earlier) !== Boolean(later)) return false;
+  if (earlier && later) {
+    const keys = new Set([...Object.keys(earlier), ...Object.keys(later)] as (keyof typeof earlier)[]);
+    if ([...keys].some(key => (earlier[key] ?? undefined) !== (later[key] ?? undefined))) return false;
+  }
+
+  const previousOptions = previous.options ?? [];
+  const nextOptions = next.options ?? [];
+  return previousOptions.length === nextOptions.length
+    && previousOptions.every((option, index) => option.optionKey === nextOptions[index].optionKey);
+}
+
 class ManagementList<T> {
   readonly items = signal<T[]>([]);
   readonly nextCursor = signal('');
@@ -130,7 +146,16 @@ export class AqManagement {
   protected readonly invalidQuestionLabels = computed(() => this.fields().some(field =>
     !field.label.trim() || field.options?.some(option => !option.label.trim())));
   protected readonly editingKind = signal<'common' | 'target'>('common');
-  protected readonly previousFieldKeys = signal<string[]>([]);
+  protected readonly previousFields = signal<SurveyField[]>([]);
+  protected readonly correctionAvailable = computed(() => {
+    const previous = this.previousFields();
+    const current = this.fields();
+    return previous.length > 0 && previous.length === current.length
+      && previous.every((field, index) => sameAnswerContract(field, current[index]));
+  });
+  protected readonly compatibleCorrection = signal(false);
+  protected readonly invalidCorrection = computed(() =>
+    this.compatibleCorrection() && (!this.versionReason().trim() || !this.correctionAvailable()));
   protected readonly questionLabel = signal('');
   protected readonly questionKind = signal<SurveyField['type']>('text');
   protected readonly options = signal('');
@@ -470,7 +495,8 @@ export class AqManagement {
     this.formId.set(id);
     this.versions.reset();
     this.fields.set([]);
-    this.previousFieldKeys.set([]);
+    this.previousFields.set([]);
+    this.compatibleCorrection.set(false);
     this.editingKind.set('common');
     if (!id) return;
     this.api.read<Page<QuestionVersion>>(this.versionsPath(id))
@@ -495,7 +521,8 @@ export class AqManagement {
       '公開版を読み込みました。', version => {
         this.editingKind.set('common');
         this.fields.set(version.fields);
-        this.previousFieldKeys.set(version.fields.map(field => field.fieldKey));
+        this.previousFields.set(version.fields);
+        this.compatibleCorrection.set(false);
       }, false);
   }
 
@@ -555,7 +582,7 @@ export class AqManagement {
 
   protected canRemoveOption(field: SurveyField): boolean {
     const remaining = (field.options?.length ?? 0) - 1;
-    return remaining >= Math.max(2, field.constraints?.minChoices ?? 0, field.constraints?.maxChoices ?? 0);
+    return remaining >= Math.max(1, field.constraints?.minChoices ?? 0, field.constraints?.maxChoices ?? 0);
   }
 
   protected removeOption(fieldKey: string, optionKey: string): void {
@@ -606,7 +633,8 @@ export class AqManagement {
   protected editQuestions(kind: 'common' | 'target'): void {
     this.editingKind.set(kind);
     this.fields.set([]);
-    this.previousFieldKeys.set([]);
+    this.previousFields.set([]);
+    this.compatibleCorrection.set(false);
     this.versionReason.set('');
     if (kind !== 'target' || !this.targetId()) return;
     const target = this.targetId();
@@ -620,7 +648,8 @@ export class AqManagement {
           '発表の設問を読み込みました。', version => {
             if (this.editingKind() === 'target' && this.targetId() === target) {
               this.fields.set(version.fields);
-              this.previousFieldKeys.set(version.fields.map(field => field.fieldKey));
+              this.previousFields.set(version.fields);
+              this.compatibleCorrection.set(false);
             }
           }, false);
       },
@@ -636,14 +665,13 @@ export class AqManagement {
     if (!version || this.invalidQuestionLabels()) return;
     const path = kind === 'common' ? 'forms/' + aqSegment(form!.id) + '/versions'
       : 'survey-targets/' + aqSegment(target!.id) + '/question-set-versions';
-    const currentKeys = new Set(this.fields().map(field => field.fieldKey));
-    const compatibility = this.previousFieldKeys().filter(key => currentKeys.has(key))
-      .map(fieldKey => ({ previousFieldKey: fieldKey, fieldKey }));
+    if (this.invalidCorrection()) return;
     const reason = this.versionReason().trim();
+    const compatibility = this.previousFields().map(({ fieldKey }) => ({ previousFieldKey: fieldKey, fieldKey }));
     this.act(this.api.command('POST', path, {
       expectedVersionNo: version, action: 'publish', fields: this.fields(),
       ...(reason ? { changeReason: reason } : {}),
-      ...(reason && compatibility.length ? { compatibility } : {}),
+      ...(this.compatibleCorrection() ? { compatibility } : {}),
     }), '設問の版を公開しました。', () => {
       if (kind === 'common') this.selectForm(this.formId());
       this.versionReason.set('');

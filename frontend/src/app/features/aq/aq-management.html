@@ -206,14 +206,31 @@
           <label><input type="checkbox" [checked]="questionRequired()" (change)="questionRequired.set($any($event.target).checked)"> 必須</label>
           <button type="submit" [disabled]="busy()">設問を追加</button>
         </form>
-        <label>版を更新する理由 <input type="text" [value]="versionReason()" (input)="versionReason.set($any($event.target).value)"></label>
+        <label>{{ copy.versionReason }}
+          <input type="text" data-testid="aq-version-reason" [value]="versionReason()"
+            (input)="versionReason.set($any($event.target).value)">
+        </label>
+        @if (previousFields().length) {
+          <label>
+            <input type="checkbox" data-testid="aq-compatible-correction" [checked]="compatibleCorrection()"
+              [disabled]="busy()" (change)="compatibleCorrection.set($any($event.target).checked)">
+            {{ copy.compatibleCorrection }}
+          </label>
+        }
+        @if (compatibleCorrection()) {
+          @if (!correctionAvailable()) {
+            <p role="status">{{ copy.incompatibleCorrection }}</p>
+          } @else if (!versionReason().trim()) {
+            <p role="status">{{ copy.correctionReasonRequired }}</p>
+          }
+        }
         @if (invalidQuestionLabels()) { <p role="status">{{ copy.missingQuestionLabels }}</p> }
         <div class="aq-actions">
           @if (editingKind() === 'common') {
             <button type="button" data-testid="aq-publish-common"
-              [disabled]="busy() || !fields().length || invalidQuestionLabels()" (click)="publishQuestions('common')">共通設問を公開</button>
+              [disabled]="busy() || !fields().length || invalidQuestionLabels() || invalidCorrection()" (click)="publishQuestions('common')">共通設問を公開</button>
           } @else {
-            <button type="button" [disabled]="busy() || !targetId() || invalidQuestionLabels()" (click)="publishQuestions('target')">この発表の追加設問を公開</button>
+            <button type="button" [disabled]="busy() || !targetId() || invalidQuestionLabels() || invalidCorrection()" (click)="publishQuestions('target')">この発表の追加設問を公開</button>
           }
           @if (editingKind() === 'common' && formId()) {
             <button type="button" [disabled]="busy()" (click)="createCampaign()">このフォームでアンケートを作る</button>
