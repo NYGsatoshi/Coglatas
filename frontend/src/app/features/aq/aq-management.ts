@@ -6,6 +6,7 @@ import { catchError, distinctUntilChanged, forkJoin, map, Observable, of } from 
 import { AqApi, ManageableEventCandidate, Page, SurveyField, aqSegment } from './aq-api';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
+import { formatReceptionTime, receptionInstant } from './aq-reception-time';
 
 interface EventSettings {
   nameMode: 'anonymous' | 'optionalName' | 'requiredName';
@@ -16,6 +17,8 @@ interface EventSettings {
   receptionStopped: boolean;
   resultsStopped: boolean;
   programPublished: boolean;
+  startAt: string;
+  endAt: string;
   timeZone: string;
 }
 interface EventManagement { settings: EventSettings; versionNo: number; programCodeState: string }
@@ -29,7 +32,12 @@ interface Target {
   id: string;
   presentationId: string;
   versionNo: number;
-  settings: { enabled: boolean; resultsStopped: boolean; receptionStopped?: boolean; requiresConfirmation?: boolean };
+  settings: {
+    enabled: boolean; resultsStopped: boolean; receptionStopped?: boolean; requiresConfirmation?: boolean;
+    startAt?: string | null; endAt?: string | null;
+  };
+  effectiveStartsAt?: string | null;
+  effectiveEndsAt?: string | null;
   responseCapacity?: ResponseCapacity;
 }
 interface FormSummary { id: string; title: string; versionNo: number }
@@ -88,6 +96,8 @@ export class AqManagement {
   protected readonly questionRequired = signal(false);
   protected readonly versionReason = signal('');
   protected readonly timeZone = signal(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  protected readonly formatReceptionTime = formatReceptionTime;
+  protected readonly receptionWindowError = signal<string | null>(null);
   protected readonly publicEntry = signal('');
   protected readonly invitesEnabled = signal(false);
   protected readonly decisionDays = signal('7');
@@ -114,6 +124,7 @@ export class AqManagement {
       this.programCode.set('');
       this.campaignId.set('');
       this.targetId.set('');
+      this.receptionWindowError.set(null);
       this.load();
     });
   }
@@ -184,20 +195,42 @@ export class AqManagement {
 
   protected initializeReception(event: Event): void {
     event.preventDefault();
-    const start = new Date(this.start());
-    const end = new Date(this.end());
     const zone = this.timeZone().trim();
-    if (!Number.isFinite(start.getTime()) || !(start < end) || !zone) {
-      this.failed.set(true);
+    const startAt = this.start().trim();
+    const endAt = this.end().trim();
+    const start = receptionInstant(startAt, zone);
+    const end = receptionInstant(endAt, zone);
+    if (start === null || end === null || start >= end) {
+      this.receptionWindowError.set('event');
       return;
     }
+    this.receptionWindowError.set(null);
     this.act(this.api.command('PATCH', this.eventPath() + '/feedback-settings', {
-      expectedVersionNo: 1, startAt: start.toISOString(), endAt: end.toISOString(),
+      expectedVersionNo: 1, startAt, endAt,
       timeZone: zone, publicFields: ['title', 'time', 'venue', 'timeZone'],
     }), 'アンケートの受付を設定しました。', () => {
       this.start.set('');
       this.end.set('');
     });
+  }
+
+  protected saveReceptionWindow(event: Event, target: Target | null, startValue: string, endValue: string): void {
+    event.preventDefault();
+    const current = this.data();
+    if (!current || this.busy()) return;
+    const zone = current.settings.timeZone;
+    const startAt = startValue.trim() || null;
+    const endAt = endValue.trim() || null;
+    const start = receptionInstant(startAt ?? formatReceptionTime(current.settings.startAt, zone), zone);
+    const end = receptionInstant(endAt ?? formatReceptionTime(current.settings.endAt, zone), zone);
+    if ((!target && (!startAt || !endAt)) || start === null || end === null || start >= end) {
+      this.receptionWindowError.set(target?.id ?? 'event');
+      return;
+    }
+    this.receptionWindowError.set(null);
+    const path = target ? 'survey-targets/' + aqSegment(target.id) : this.eventPath() + '/feedback-settings';
+    this.act(this.api.command('PATCH', path, { expectedVersionNo: target?.versionNo ?? current.versionNo, startAt, endAt }),
+      this.copy.receptionWindowSaved);
   }
 
   protected saveInvitationPolicy(event: Event): void {

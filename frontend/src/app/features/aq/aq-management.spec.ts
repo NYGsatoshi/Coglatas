@@ -18,6 +18,7 @@ describe('AqManagement workspace navigation', () => {
         return of({ versionNo: 1, programCodeState: 'unissued', settings: {
           nameMode: 'anonymous', publicFields: [], programTargets: [], programPublished: false,
           receptionStopped: false, resultsStopped: false, accountBindingAllowed: false, timeZone: 'Asia/Tokyo',
+          startAt: '2026-11-29T00:00:00Z', endAt: '2026-11-29T08:00:00Z',
         } });
       case 'forms':
         return of({ items: [{ id: 'form', title: 'Form', versionNo: 1 }] });
@@ -31,6 +32,7 @@ describe('AqManagement workspace navigation', () => {
       case 'survey-campaigns/campaign/targets':
         return of({ items: [{ id: 'target', presentationId: 'presentation', versionNo: 3,
           settings: { enabled: true, resultsStopped: false, receptionStopped: false, requiresConfirmation: false },
+          effectiveStartsAt: '2026-11-29T00:00:00Z', effectiveEndsAt: '2026-11-29T08:00:00Z',
           responseCapacity: { limit: null, historyReconciled: false } }] });
       default:
         return of({ items: [] });
@@ -127,6 +129,34 @@ describe('AqManagement workspace navigation', () => {
     stop!.click();
     expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'survey-targets/target', {
       expectedVersionNo: 3, receptionStopped: true,
+    });
+  });
+
+  it('edits reception in the Event time zone and saves an inherited target boundary', async () => {
+    command.mockReturnValue(of({}));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement as HTMLElement;
+    const eventForm = root.querySelector<HTMLFormElement>('[data-testid="aq-event-reception-window"]')!;
+    const eventFields = eventForm.querySelectorAll('input');
+    expect(eventFields[0].value).toBe('2026-11-29T09:00:00+09:00');
+    eventFields[0].value = '2026-11-29T09:00:00+08:00';
+    eventForm.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(command).not.toHaveBeenCalled();
+
+    for (const value of ['campaign', 'target']) {
+      const control = root.querySelector(`option[value="${value}"]`)!.parentElement as HTMLSelectElement;
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      harness.detectChanges();
+    }
+    const targetForm = root.querySelector<HTMLFormElement>('[data-testid="aq-target-reception-window"]')!;
+    const targetFields = targetForm.querySelectorAll('input');
+    expect(targetFields[0].value).toBe('');
+    expect(targetForm.querySelector('time')?.textContent).toContain('2026-11-29T09:00:00+09:00');
+    targetFields[1].value = '2026-11-29T16:00:00+09:00';
+    targetForm.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'survey-targets/target', {
+      expectedVersionNo: 3, startAt: null, endAt: '2026-11-29T16:00:00+09:00',
     });
   });
 });
