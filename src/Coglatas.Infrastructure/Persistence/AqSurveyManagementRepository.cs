@@ -40,6 +40,16 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         Rows<TargetQuestionSetVersion>().Include(x => x.Fields)
             .SingleOrDefaultAsync(x => x.Id == versionId && x.SurveyTargetId == targetId, cancellationToken);
 
+    public async Task<IReadOnlySet<Guid>> ReadSchemasWithQuestionsAsync(Guid[] schemaIds, CancellationToken cancellationToken)
+    {
+        var ids = await Rows<PublishedSurveySchemaField>()
+            .Where(field => schemaIds.Contains(field.PublishedSurveySchemaId))
+            .Select(field => field.PublishedSurveySchemaId)
+            .Distinct()
+            .ToArrayAsync(cancellationToken);
+        return ids.ToHashSet();
+    }
+
     public void Add<T>(T entity) where T : Entity, ITenantEntity
     {
         RequireMutationScope(entity);

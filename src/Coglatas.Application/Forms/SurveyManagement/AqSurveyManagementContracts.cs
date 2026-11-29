@@ -21,6 +21,7 @@ public interface IAqSurveyManagementStore
 
     Task<FormVersion?> FindCommonVersionAsync(Guid formId, Guid versionId, CancellationToken cancellationToken);
     Task<TargetQuestionSetVersion?> FindAdditionalVersionAsync(Guid targetId, Guid versionId, CancellationToken cancellationToken);
+    Task<IReadOnlySet<Guid>> ReadSchemasWithQuestionsAsync(Guid[] schemaIds, CancellationToken cancellationToken);
     void Add<T>(T entity) where T : Entity, ITenantEntity;
     void Remove<T>(T entity) where T : Entity, ITenantEntity;
     Task FlushAsync(CancellationToken cancellationToken);

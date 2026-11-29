@@ -943,8 +943,9 @@ describe('AqManagement workspace navigation', () => {
 
   it('displays the server readiness findings and publishes only the checked event version', async () => {
     let ready = false;
+    let checkedVersion = 1;
     read.mockImplementation(path => path === 'events/event/program-readiness'
-      ? of({ expectedVersionNo: 1, ready, issues: [ready
+      ? of({ expectedVersionNo: checkedVersion, ready, issues: [ready
         ? { code: 'ProgramReviewerAssignmentMissing', blocking: false, presentationTitle: 'Synthetic talk' }
         : { code: 'ProgramCampaignUnpublished', blocking: true, presentationTitle: 'Synthetic talk' }] })
       : readDefault(path));
@@ -962,6 +963,12 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
 
     ready = true;
+    checkedVersion = 2;
+    check.click();
+    harness.detectChanges();
+    expect(publish.disabled).toBe(true);
+
+    checkedVersion = 1;
     check.click();
     harness.detectChanges();
     expect(publish.disabled).toBe(false);

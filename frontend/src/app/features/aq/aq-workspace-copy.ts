@@ -62,6 +62,7 @@ export const AQ_WORKSPACE_COPY = {
   programReadinessCheck: '公開前の確認を実行',
   programReadinessReady: '公開できます。',
   programReadinessBlocked: '公開するには修正が必要です。',
+  programReadinessChanged: 'イベントの設定が変更されました。画面を更新して、公開前の確認を実行してください。',
   programReadinessRequired: '修正が必要',
   programReadinessWarning: '要確認',
   programReadinessUnknown: '公開に必要な設定を確認してください。',
