@@ -34,7 +34,10 @@
           }
         </div>
         @if (programReadiness(); as readiness) {
-          <p role="status">{{ readiness.ready ? copy.programReadinessReady : copy.programReadinessBlocked }}</p>
+          <p role="status">
+            @if (readiness.expectedVersionNo !== event.versionNo) { {{ copy.programReadinessChanged }} }
+            @else { {{ readiness.ready ? copy.programReadinessReady : copy.programReadinessBlocked }} }
+          </p>
           @if (readiness.issues.length) {
             <ul class="aq-list" data-testid="aq-program-readiness-issues">
               @for (issue of readiness.issues; track $index) {

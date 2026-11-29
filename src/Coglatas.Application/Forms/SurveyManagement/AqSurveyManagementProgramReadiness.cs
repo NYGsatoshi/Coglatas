@@ -61,6 +61,7 @@ public sealed partial class AqSurveyManagementService
             && row.DeletedAt == null && row.Purpose == FormPurpose.Survey, null, definitionIds.Length, token);
         var schemaIds = targets.Select(target => target.PublishedSchemaId).OfType<Guid>().Distinct().ToArray();
         var schemas = await store.PageAsync<PublishedSurveySchema>(row => schemaIds.Contains(row.Id), null, schemaIds.Length, token);
+        var withQuestions = await store.ReadSchemasWithQuestionsAsync(schemaIds, token);
         var publicCodes = await store.PageAsync<SurveyPublicCode>(row => row.SurveyTargetId.HasValue
             && targetIds.Contains(row.SurveyTargetId.Value) && row.EventId == null && row.RevokedAtUtc == null,
             null, targetIds.Length, token);
@@ -81,7 +82,7 @@ public sealed partial class AqSurveyManagementService
             var presentation = presentationsById.GetValueOrDefault(id);
             if (presentation is null || !targetsById.TryGetValue(entry.SurveyTargetId, out var target) || target.PresentationId != id)
             {
-                issues.Add(new("ProgramTargetUnavailable", true, id, presentation?.Title));
+                issues.Add(new("ProgramTargetUnavailable", true, presentation?.Id, presentation?.Title));
                 continue;
             }
 
@@ -92,8 +93,7 @@ public sealed partial class AqSurveyManagementService
                 issues.Add(new("ProgramCampaignUnpublished", true, id, title));
             var schema = schemaByTarget[target.Id].SingleOrDefault(row => row.Id == target.PublishedSchemaId
                 && row.FormDefinitionId == target.FormDefinitionId);
-            if (schema is null || !await store.AnyAsync<PublishedSurveySchemaField>(
-                    row => row.PublishedSurveySchemaId == schema.Id, token))
+            if (schema is null || !withQuestions.Contains(schema.Id))
                 issues.Add(new("ProgramQuestionsUnpublished", true, id, title));
             if (!publicCodesByTarget[target.Id].Any(IsReadableProgramTargetCode))
                 issues.Add(new("ProgramTargetLinkMissing", true, id, title));

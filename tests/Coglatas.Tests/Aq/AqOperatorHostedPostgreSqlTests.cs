@@ -156,7 +156,10 @@ public sealed class AqOperatorHostedPostgreSqlTests
             var publicProgramPath = "/api/v1/public/events/" + program.GetProperty("entryRef").GetString() + "/presentations";
             using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
             var listing = await GetAsync(guest, publicProgramPath);
-            Assert.Equal(code, Assert.Single(listing.GetProperty("presentations").EnumerateArray()).GetProperty("surveyEntryRef").GetString());
+            var publicPresentation = Assert.Single(listing.GetProperty("presentations").EnumerateArray());
+            Assert.Equal(code, publicPresentation.GetProperty("surveyEntryRef").GetString());
+            Assert.Equal("合成発表", publicPresentation.GetProperty("title").GetString());
+            Assert.False(publicPresentation.TryGetProperty("presenterNames", out _));
 
             using (var png = await host.Client.GetAsync(campaignRoute + $"/qr-export?format=png&targetId={targetId:D}"))
             {
