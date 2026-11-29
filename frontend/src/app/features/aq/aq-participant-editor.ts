@@ -24,6 +24,7 @@ export class AqParticipantEditor implements OnInit {
   readonly title = input.required<string>();
   readonly projectId = input.required<string>();
   readonly closed = output<void>();
+  readonly accessLost = output<void>();
 
   protected readonly copy = AQ_WORKSPACE_COPY.participants;
   private readonly api = inject(AqApi);
@@ -161,6 +162,9 @@ export class AqParticipantEditor implements OnInit {
       this.directoryRequest?.unsubscribe();
       this.current.set(null);
       this.people.set([]);
+      queueMicrotask(() => {
+        if (!this.destroyRef.destroyed) this.accessLost.emit();
+      });
     }
   }
 }

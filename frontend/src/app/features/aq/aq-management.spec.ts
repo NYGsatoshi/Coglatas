@@ -283,4 +283,28 @@ describe('AqManagement workspace navigation', () => {
     await harness.navigateByUrl('/manage/other');
     expect(harness.routeNativeElement!.querySelector('app-aq-participant-editor')).toBeNull();
   });
+
+  it('revalidates the event when participant access is denied and removes the protected workspace on event denial', async () => {
+    let revoked = false;
+    read.mockImplementation(path => {
+      switch (path) {
+        case 'events/event/presentations':
+          return revoked ? throwError(() => new HttpErrorResponse({ status: 404 }))
+            : of({ items: [{ presentation: { id: 'talk', title: 'Previously visible presentation' }, versionNo: 1 }] });
+        case 'presentations/talk/participants':
+          revoked = true;
+          return throwError(() => new HttpErrorResponse({ status: 404 }));
+        default:
+          return readDefault(path);
+      }
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    harness.routeNativeElement!.querySelector<HTMLButtonElement>('[data-testid="aq-assign-participants"]')!.click();
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect(read.mock.calls.filter(([path]) => path === 'events/event/presentations')).toHaveLength(2);
+    expect(memberReader).not.toHaveBeenCalled();
+    expect(harness.routeNativeElement!.textContent).not.toContain('Previously visible presentation');
+  });
 });
