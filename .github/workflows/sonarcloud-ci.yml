@@ -62,7 +62,8 @@ jobs:
           # GitHub Apps (including dependency-update bots) can push to branches
           # in the upstream repository. Such push access does not mean the
           # branch's dependencies or build code are safe to execute with a
-          # SonarCloud token. Only the designated maintainer (NYGsatoshi) may trigger PR analysis.
+          # SonarCloud token. Only the designated maintainer (GitHub user ID
+          # 285141121) may trigger PR analysis.
           if [[ "$GITHUB_ACTOR_ID" != "285141121" ]]; then
             echo "Untrusted actor on branch push: skipping token-backed Sonar analysis."
             echo "should_scan=false" >> "$GITHUB_OUTPUT"

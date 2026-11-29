@@ -326,7 +326,7 @@ class AssignmentTransitionTests(unittest.TestCase):
         calls = []
         campaign.review_comment(REPOSITORY, reference, lambda repo, path: calls.append((repo, path)))
         self.assertEqual([(REPOSITORY, "/issues/comments/6016721971")], calls)
-        for invalid in (reference.replace("6016721971", "111"), reference.replace("NYGsatoshi", "foreign")):
+        for invalid in (reference.replace("6016721971", "111"), "https://github.com/foreign/Coglatas/issues/1105#issuecomment-6016721971"):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(PerformanceContractError, "owner-reference-invalid"):
                 campaign.review_comment(REPOSITORY, invalid, self.api)
 

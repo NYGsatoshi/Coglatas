@@ -63,7 +63,7 @@ jobs:
         run: bash scripts/ci/restore-main-dotnet-build.sh "$RUNNER_TEMP/main-build-artifacts" "$GITHUB_SHA" "$GITHUB_WORKSPACE"
 
       # The reusable workflow itself is invoked from an immutable commit. For
-      # PRs from anyone except the designated maintainer (NYGsatoshi, user ID
+      # PRs from anyone except the designated maintainer (GitHub user ID
       # 285141121), restore every repository-controlled Qodana executable,
       # configuration, toolchain, and canonical solution input to its immutable
       # PR-base state before it is used. A path absent from base is removed so a

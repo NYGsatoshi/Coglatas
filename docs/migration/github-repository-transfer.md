@@ -15,7 +15,7 @@ git remote -v
 - Use `github.repository_id` or `GITHUB_REPOSITORY_ID` to identify an execution
   in the canonical repository. Construct same-repository PR queries, workflow
   refs and API URLs from GitHub's current repository name.
-- `NYGsatoshi` (user ID `285141121`) remains the designated individual for
+- GitHub account `NYGsatoshi` (GitHub user ID `285141121`) remains the designated individual for
   maintainer-only analysis and recovery. The PR head owner for branches in
   this repository is the organization `Coglatate`.
 - The required contexts and producers are listed in
