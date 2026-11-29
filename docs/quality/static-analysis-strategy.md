@@ -94,23 +94,26 @@ The new Sonar workflow declares `contents: read` and
 permission grants are not used; this resolves the SonarCloud finding
 about globally declared GitHub Actions permissions.
 
-The new Sonar workflow uses only **`push` events in this repository**.
-A read-only routing job first distinguishes:
+The Sonar workflow uses only **`push` events in this repository**.
+It pins the immutable GitHub repository ID and the current owning organization
+ID before routing. The read-only routing job then distinguishes:
 
 - `main`: scan the exact pushed Main SHA.
-- Another branch: only owner-initiated pushes are eligible. Query GitHub
-  for an open PR targeting `main` and require the exact same upstream
-  repository, head branch and pushed SHA. Only one uniquely verified PR
+- Another branch: only pushes by the previously authorized repository owner
+  account, `NYGsatoshi`, are eligible. The workflow pins its actor ID after
+  the move to the Coglatate organization. Query GitHub for an open PR targeting
+  `main` and require the exact upstream repository ID for both head and base,
+  the head branch and the pushed SHA. Only one uniquely verified PR
   is eligible; explicit Sonar PR identifiers are then supplied by the workflow.
   Renovate/other GitHub App branch pushes are intentionally skipped.
 - No matching PR (including fork PRs and obsolete heads): skip analysis,
   without accessing `SONAR_TOKEN`.
 
-This covers owner-pushed updates to PR branches in `NYGsatoshi/Coglatas`,
-not arbitrary external contributor forks or bot-pushed PR heads.
+This covers eligible updates to same-repository PR branches in
+`Coglatate/Coglatas`.
 Main is analyzed regardless of actor because it is the protected integration
-branch. The owner-actor check is defense in depth, **not an authorization
-boundary**: an actor who can edit and push workflow YAML can change it.
+branch. The actor check provides defense in depth because an actor who can
+edit and push workflow YAML can also change the check.
 
 Owner direction on October 28 superseded the earlier exact-branch/required-
 reviewer environment proposal: keep no environment admission restrictions and
@@ -185,7 +188,7 @@ not promise the unchanged 80% New Code Coverage condition will pass.
 
 ### One-time SonarCloud/GitHub activation
 
-1. Keep the current SonarCloud project bound to `NYGsatoshi/Coglatas`
+1. Keep the current SonarCloud project bound to `Coglatate/Coglatas`
    and retain the official SonarQube Cloud GitHub App integration.
 2. In **Administration > Analysis Method**, **disable Automatic Analysis**
    before enabling the CI-based GitHub Actions method. Do not run both
