@@ -39,8 +39,10 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await db.SaveChangesAsync();
             _ = await AssertOneCapacityWinnerAsync(database, campaign.Id, guestA, guestB, first, second, "campaign");
 
+            var beforeReplay = await CaptureReplayStateAsync(database, 2, first.TargetId, second.TargetId);
             using var replay = await SubmitAsync(guestA, first.TargetCode, firstKey.Key, Payload(first));
             Assert.Equal(firstKey.Receipt, await ReadMinimalReceiptAsync(replay));
+            Assert.Equal(beforeReplay, await CaptureReplayStateAsync(database, 2, first.TargetId, second.TargetId));
             using var changed = await SubmitAsync(guestA, first.TargetCode, firstKey.Key, Payload(first, "Different synthetic text"));
             await AssertErrorAsync(changed, HttpStatusCode.Conflict, "IdempotencyConflict");
 
