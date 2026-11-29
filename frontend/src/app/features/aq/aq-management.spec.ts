@@ -367,4 +367,32 @@ describe('AqManagement workspace navigation', () => {
     expect(root.textContent).not.toContain(second.presentation.title);
     expect(root.querySelector('[role="alert"]')).not.toBeNull();
   });
+
+  it('duplicates only reviewed schedule fields into a new presentation and preserves the source row', async () => {
+    const original = { presentation: { id: 'source', title: 'Original presentation', venue: 'Synthetic venue',
+      startAt: '2026-11-29T08:00:30.123+09:00', endAt: '2026-11-29T09:00:00+09:00' }, versionNo: 6,
+      participantSettings: { assignments: [{ personRef: 'synthetic-person', role: 'presenter' }] } };
+    read.mockImplementation(path => path === 'events/event/presentations' ? of({ items: [original] }) : readDefault(path));
+    command.mockReturnValue(of({ presentation: { ...original.presentation, id: 'duplicate', title: 'Reviewed copy' }, versionNo: 1 }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-duplicate-presentation"]')!.click();
+    harness.detectChanges();
+
+    const title = root.querySelector<HTMLInputElement>('[data-testid="aq-presentation-edit-title"]')!;
+    expect(title.value).toContain(original.presentation.title);
+    expect(command).not.toHaveBeenCalled();
+    title.value = 'Reviewed copy';
+    title.dispatchEvent(new Event('input'));
+    title.form!.requestSubmit();
+    harness.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'events/event/presentations', {
+      schedule: { title: 'Reviewed copy', venue: original.presentation.venue,
+        startAt: original.presentation.startAt, endAt: original.presentation.endAt },
+    });
+    expect(root.textContent).toContain('Original presentation');
+    expect(root.textContent).toContain('Reviewed copy');
+    expect(root.querySelectorAll('[data-testid="aq-edit-presentation"]')).toHaveLength(2);
+  });
 });

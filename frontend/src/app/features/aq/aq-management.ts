@@ -26,6 +26,7 @@ interface Presentation {
 }
 interface PresentationEdit {
   source: Presentation;
+  mode: 'edit' | 'duplicate';
   title: string;
   venue: string;
   start: string;
@@ -356,12 +357,15 @@ export class AqManagement {
     });
   }
 
-  protected beginPresentationEdit(source: Presentation, trigger?: HTMLButtonElement): void {
+  protected beginPresentationEdit(source: Presentation, trigger?: HTMLButtonElement, mode: PresentationEdit['mode'] = 'edit'): void {
     if (this.busy()) return;
     if (trigger) this.presentationEditTrigger = trigger;
     const { title, venue, startAt, endAt } = source.presentation;
+    const duplicateTitle = title + this.copy.presentationDuplicateSuffix;
     this.presentationConflict.set(false);
-    this.presentationEdit.set({ source, title, venue: venue ?? '', start: utcDateTime(startAt), end: utcDateTime(endAt) });
+    this.presentationEdit.set({ source, mode,
+      title: mode === 'duplicate' && duplicateTitle.length <= 200 ? duplicateTitle : title,
+      venue: venue ?? '', start: utcDateTime(startAt), end: utcDateTime(endAt) });
     afterNextRender(() => this.presentationEditTitle()?.nativeElement.focus(), { injector: this.injector });
   }
 
@@ -379,7 +383,7 @@ export class AqManagement {
 
   protected reloadPresentationEdit(): void {
     const edit = this.presentationEdit();
-    if (!edit) return;
+    if (!edit || edit.mode !== 'edit') return;
     const id = edit.source.presentation.id;
     this.act(this.api.read<Presentation>(this.presentationPath(id)), this.copy.presentationReloaded, result => {
       this.replacePresentation(result);
@@ -402,17 +406,20 @@ export class AqManagement {
       this.failed.set(true);
       return;
     }
-    this.act(this.api.command<Presentation>('PATCH', this.presentationPath(id), {
-      expectedVersionNo: edit.source.versionNo,
-      schedule: {
-        title, venue: venue || null,
-        startAt: unchangedStart ? startAt : start.toISOString(),
-        endAt: unchangedEnd ? endAt : end.toISOString(),
-      },
-    }), this.copy.presentationSaved, result => {
-      this.replacePresentation(result);
+    const schedule = {
+      title, venue: venue || null,
+      startAt: unchangedStart ? startAt : start.toISOString(),
+      endAt: unchangedEnd ? endAt : end.toISOString(),
+    };
+    const duplicate = edit.mode === 'duplicate';
+    const request = duplicate
+      ? this.api.command<Presentation>('POST', this.eventPath() + '/presentations', { schedule })
+      : this.api.command<Presentation>('PATCH', this.presentationPath(id), { expectedVersionNo: edit.source.versionNo, schedule });
+    this.act(request, duplicate ? this.copy.presentationDuplicated : this.copy.presentationSaved, result => {
+      if (duplicate) this.presentations.items.update(items => [...items, result]);
+      else this.replacePresentation(result);
       this.cancelPresentationEdit(true);
-    }, false, error => this.handlePresentationEditError(error));
+    }, false, error => this.handlePresentationEditError(error, !duplicate));
   }
 
   private presentationPath(id: string): string {
@@ -423,9 +430,9 @@ export class AqManagement {
     this.presentations.items.update(items => items.map(row => row.presentation.id === item.presentation.id ? item : row));
   }
 
-  private handlePresentationEditError(error: unknown): void {
+  private handlePresentationEditError(error: unknown, edit = true): void {
     const { httpStatus } = normalizeApiError(error);
-    if (httpStatus === 409) this.presentationConflict.set(true);
+    if (edit && httpStatus === 409) this.presentationConflict.set(true);
     if (isAccessLost(error)) this.clearEventAccess();
   }
 
