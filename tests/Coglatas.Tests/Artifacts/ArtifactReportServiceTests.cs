@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Coglatas.Application.Artifacts;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Files;
@@ -5,7 +6,9 @@ using Coglatas.Application.Projects;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Infrastructure.Persistence;
+using Coglatas.Tests.PostgreSql;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Coglatas.Tests.Artifacts;
 
@@ -70,6 +73,76 @@ public sealed class ArtifactReportServiceTests
             });
     }
 
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
+    public Task GetAsync_FetchesSectionTextAndSharedClaimEvidenceWithoutCitationFanout() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+            {
+                var capture = new ReportReadCapture();
+                var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database).AddInterceptors(capture).Options;
+                await using var fixture = await Fixture.CreateAsync(options);
+                fixture.Context.Set<ArtifactEvidence>().Add(new ArtifactEvidence
+                {
+                    TenantId = fixture.Claim.TenantId,
+                    ArtifactClaimId = fixture.Claim.Id,
+                    Ordinal = 2,
+                    SourceKind = ArtifactEvidenceSourceKind.WebSnapshot,
+                    SourceReference = "https://example.invalid/second",
+                    PassageSnapshot = "Second passage"
+                });
+                fixture.Context.Set<ArtifactEvidence>().Add(new ArtifactEvidence
+                {
+                    TenantId = fixture.Claim.TenantId,
+                    ArtifactClaimId = fixture.Claim.Id,
+                    Ordinal = 3,
+                    SourceKind = ArtifactEvidenceSourceKind.FileAttachment,
+                    SourceReference = fixture.Version.AttachmentId.ToString(),
+                    PassageSnapshot = "Restricted passage"
+                });
+                await fixture.Context.SaveChangesAsync();
+
+                const string body = "First and second.";
+                var attached = await fixture.Service.AttachAsync(fixture.Version.Id, new("Evidence report",
+                    [new(null, 1, "Summary", body,
+                        [new(1, 0, 5, fixture.Claim.Id), new(2, 10, 6, fixture.Claim.Id)])]));
+                Assert.True(attached.IsSuccess, attached.Error ?? attached.ErrorDetail?.Message);
+
+                capture.TextReads.Clear();
+                capture.EvidenceReads.Clear();
+                var report = await fixture.Service.GetAsync(fixture.ProjectId, fixture.Version.Id, null);
+
+                Assert.True(report.IsSuccess, report.Error ?? report.ErrorDetail?.Message);
+                var runs = Assert.Single(report.Value!.Sections).Runs;
+                Assert.Equal(body, string.Concat(runs.Select(run => run.Text)));
+                var citations = runs.Where(run => run.Citation is not null).Select(run => run.Citation!).ToArray();
+                Assert.Equal(2, citations.Length);
+                Assert.All(citations, citation =>
+                {
+                    Assert.Equal(fixture.Claim.Id, citation.ClaimId);
+                    Assert.Equal(new[] { "Source passage", "Second passage" }, citation.Evidence.Select(e => e.Passage));
+                });
+                Assert.DoesNotContain("artifact_report_citations", Assert.Single(capture.TextReads));
+                Assert.DoesNotContain("artifact_report_citations", Assert.Single(capture.EvidenceReads));
+            });
+
+    private sealed class ReportReadCapture : DbCommandInterceptor
+    {
+        public List<string> TextReads { get; } = [];
+        public List<string> EvidenceReads { get; } = [];
+
+        public override ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
+            DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            for (var i = 0; i < result.FieldCount; i++)
+            {
+                if (result.GetName(i) == "BodyText") TextReads.Add(command.CommandText);
+                if (result.GetName(i) == "PassageSnapshot") EvidenceReads.Add(command.CommandText);
+            }
+            return ValueTask.FromResult(result);
+        }
+    }
+
     private sealed class Fixture(
         AppDbContext context,
         Guid projectId,
@@ -83,14 +156,14 @@ public sealed class ArtifactReportServiceTests
         public ArtifactClaim Claim { get; } = claim;
         public DbArtifactReportService Service { get; } = service;
 
-        public static async Task<Fixture> CreateAsync()
+        public static async Task<Fixture> CreateAsync(DbContextOptions<AppDbContext>? options = null)
         {
             var tenantId = Guid.NewGuid();
             var userId = Guid.NewGuid();
             var projectId = Guid.NewGuid();
             var workspaceId = Guid.NewGuid();
             var context = new AppDbContext(
-                new DbContextOptionsBuilder<AppDbContext>()
+                options ?? new DbContextOptionsBuilder<AppDbContext>()
                     .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
                     .Options,
                 new CurrentTenant(tenantId));
@@ -102,6 +175,14 @@ public sealed class ArtifactReportServiceTests
                 Status = TenantStatus.Active
             });
             await context.SaveChangesAsync();
+
+            if (context.Database.IsRelational())
+            {
+                context.AddRange(
+                    new User { Id = userId, Email = "report@example.invalid", DisplayName = "Report reader", PasswordHash = "synthetic", Status = UserStatus.Active },
+                    new Workspace { Id = workspaceId, TenantId = tenantId, Name = "Reports", Slug = "reports", CreatedByUserId = userId },
+                    new Project { Id = projectId, TenantId = tenantId, WorkspaceId = workspaceId, Name = "Reports", Slug = "reports", OwnerUserId = userId, CreatedByUserId = userId });
+            }
 
             var artifact = new Artifact
             {

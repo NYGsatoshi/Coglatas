@@ -49,8 +49,17 @@ public sealed class DbArtifactReportService(AppDbContext db, IArtifactRepository
         var version = await artifacts.GetVersionAsync(artifactVersionId, ct);
         if (version?.Artifact is null || version.Artifact.ProjectId != projectId || version.DeletedAt.HasValue || version.Artifact.DeletedAt.HasValue || !await artifactAuthorization.CanViewArtifact(userId, version.ArtifactId, ct) || (requiredTaskId.HasValue && version.Artifact.TaskItemId != requiredTaskId)) return Fail<ArtifactReportResponse>();
         if (version.Artifact.TaskItemId is { } taskId && !await db.TaskItems.AsNoTracking().AnyAsync(x => x.Id == taskId && x.ProjectId == projectId && !x.DeletedAt.HasValue, ct)) return Fail<ArtifactReportResponse>();
-        var document = await db.Set<ArtifactReportDocument>().AsNoTracking().Include(x => x.Sections).ThenInclude(x => x.Citations).ThenInclude(x => x.Claim).ThenInclude(x => x!.Evidence).SingleOrDefaultAsync(x => x.ArtifactVersionId == artifactVersionId, ct);
+        // Keep section bodies off citation rows, and load evidence once per cited claim.
+        var document = await db.Set<ArtifactReportDocument>().AsNoTracking().AsSplitQuery()
+            .Include(x => x.Sections).ThenInclude(x => x.Citations)
+            .SingleOrDefaultAsync(x => x.ArtifactVersionId == artifactVersionId, ct);
         if (document is null || document.SchemaVersion != 1) return Fail<ArtifactReportResponse>();
+        var claimIds = document.Sections.SelectMany(x => x.Citations).Select(x => x.ArtifactClaimId).Distinct().ToArray();
+        var claims = claimIds.Length == 0 ? new Dictionary<Guid, ArtifactClaim>() : await db.Set<ArtifactClaim>()
+            .AsNoTracking().AsSplitQuery()
+            .Where(x => x.ArtifactVersionId == artifactVersionId && claimIds.Contains(x.Id))
+            .Include(x => x.Evidence.Where(e => claimIds.Contains(e.ArtifactClaimId)).OrderBy(e => e.Ordinal).Take(20))
+            .ToDictionaryAsync(x => x.Id, ct);
         var sourceAuth = new Dictionary<(ArtifactEvidenceSourceKind, string), bool>();
         async Task<bool> CanSource(ArtifactEvidence e) { var key=(e.SourceKind,e.SourceReference); if(sourceAuth.TryGetValue(key,out var ok)) return ok; ok=e.SourceKind switch { ArtifactEvidenceSourceKind.WebSnapshot => true, ArtifactEvidenceSourceKind.ArtifactVersion when Guid.TryParse(e.SourceReference,out var id) => await artifactAuthorization.CanDownloadArtifactVersion(userId,id,ct), ArtifactEvidenceSourceKind.FileAttachment when Guid.TryParse(e.SourceReference,out var id) => await CanFile(id), _ => false }; sourceAuth[key]=ok; return ok; }
         async Task<bool> CanFile(Guid id) { var attachment=await files.GetAttachmentAsync(id,ct); return attachment is not null && !attachment.DeletedAt.HasValue && await fileAuthorization.CanViewAttachment(userId,attachment,ct); }
@@ -60,10 +69,10 @@ public sealed class DbArtifactReportService(AppDbContext db, IArtifactRepository
             var runs=new List<ArtifactReportRunResponse>(); var cursor=0;
             foreach(var citation in section.Citations.OrderBy(x=>x.AnchorStartUtf16).ThenBy(x=>x.Ordinal))
             {
-                if(citation.Claim?.ArtifactVersionId != artifactVersionId || citation.AnchorStartUtf16 < cursor || citation.AnchorStartUtf16 > section.BodyText.Length-citation.AnchorLengthUtf16) return Fail<ArtifactReportResponse>();
+                if(!claims.TryGetValue(citation.ArtifactClaimId, out var claim) || citation.AnchorStartUtf16 < cursor || citation.AnchorStartUtf16 > section.BodyText.Length-citation.AnchorLengthUtf16) return Fail<ArtifactReportResponse>();
                 if(citation.AnchorStartUtf16>cursor) runs.Add(new("text",section.BodyText[cursor..citation.AnchorStartUtf16],null));
-                var evidence=new List<ArtifactReportEvidenceResponse>(); foreach(var e in citation.Claim.Evidence.OrderBy(x=>x.Ordinal).Take(20)) if(await CanSource(e)) evidence.Add(new(e.Id,e.Ordinal,e.SourceKind.ToString(),e.SourceTitleSnapshot,e.PassageSnapshot,e.LocationSnapshot,null));
-                runs.Add(new("citation",section.BodyText.Substring(citation.AnchorStartUtf16,citation.AnchorLengthUtf16),new(citation.Id,citation.Ordinal,citation.Claim.Id,citation.Claim.LogicalClaimId,evidence))); cursor=citation.AnchorStartUtf16+citation.AnchorLengthUtf16;
+                var evidence=new List<ArtifactReportEvidenceResponse>(); foreach(var e in claim.Evidence.OrderBy(x=>x.Ordinal)) if(await CanSource(e)) evidence.Add(new(e.Id,e.Ordinal,e.SourceKind.ToString(),e.SourceTitleSnapshot,e.PassageSnapshot,e.LocationSnapshot,null));
+                runs.Add(new("citation",section.BodyText.Substring(citation.AnchorStartUtf16,citation.AnchorLengthUtf16),new(citation.Id,citation.Ordinal,claim.Id,claim.LogicalClaimId,evidence))); cursor=citation.AnchorStartUtf16+citation.AnchorLengthUtf16;
             }
             if(cursor<section.BodyText.Length) runs.Add(new("text",section.BodyText[cursor..],null)); sections.Add(new(section.Id,section.LogicalSectionId,section.Ordinal,section.Heading,runs));
         }
