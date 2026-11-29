@@ -27,6 +27,7 @@ public sealed class AnnouncementPaginationSafetyTests
             null!,
             null!,
             null!,
+            null!,
             null!);
 
         var result = await service.ListAsync(new AnnouncementListQuery(
