@@ -262,15 +262,18 @@ public sealed class FormFieldDefinition : AuditableEntity, ITenantEntity
 
     private static bool HasSameAnswerConstraints(SurveyFieldConstraints? previous, SurveyFieldConstraints? next)
     {
-        if (previous?.ChoiceOrderVersion is null && next?.ChoiceOrderVersion is null)
+        if (!HasPresentationSettings(previous) && !HasPresentationSettings(next))
         {
             return previous == next;
         }
 
-        return WithoutChoiceOrder(previous) == WithoutChoiceOrder(next);
+        return WithoutPresentationSettings(previous) == WithoutPresentationSettings(next);
 
-        static SurveyFieldConstraints WithoutChoiceOrder(SurveyFieldConstraints? constraints) =>
-            constraints is null ? new SurveyFieldConstraints() : constraints with { ChoiceOrderVersion = null };
+        static bool HasPresentationSettings(SurveyFieldConstraints? constraints) =>
+            constraints?.ChoiceOrderVersion is not null || constraints?.LabelTranslations is not null;
+
+        static SurveyFieldConstraints WithoutPresentationSettings(SurveyFieldConstraints? constraints) =>
+            constraints is null ? new SurveyFieldConstraints() : constraints with { ChoiceOrderVersion = null, LabelTranslations = null };
     }
 
     public SurveyField ToSurveyField() =>

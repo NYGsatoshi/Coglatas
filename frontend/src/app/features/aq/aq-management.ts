@@ -3,7 +3,8 @@ import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, distinctUntilChanged, forkJoin, map, Observable, of, switchMap } from 'rxjs';
-import { AqApi, ManageableEventCandidate, Page, SurveyField, aqSegment } from './aq-api';
+import { AqApi, ManageableEventCandidate, Page, SurveyField, SurveyLabelTranslations, aqSegment } from './aq-api';
+import type { AppLocale } from '../../core/i18n/i18n.service';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
@@ -51,17 +52,25 @@ function sameAnswerContract(previous: SurveyField, next: SurveyField): boolean {
   if (previous.fieldKey !== next.fieldKey || previous.type !== next.type || previous.required !== next.required) return false;
   const earlier = previous.constraints;
   const later = next.constraints;
-  if (earlier?.choiceOrderVersion == null && later?.choiceOrderVersion == null &&
-      Boolean(earlier) !== Boolean(later)) return false;
+  const hasPresentationSettings = (constraints: SurveyField['constraints']) =>
+    constraints?.choiceOrderVersion != null || constraints?.labelTranslations != null;
+  if (!hasPresentationSettings(earlier) && !hasPresentationSettings(later) && Boolean(earlier) !== Boolean(later)) return false;
   type ConstraintKey = keyof NonNullable<SurveyField['constraints']>;
   const keys = new Set([...Object.keys(earlier ?? {}), ...Object.keys(later ?? {})] as ConstraintKey[]);
-  if ([...keys].some(key => key !== 'choiceOrderVersion' &&
+  if ([...keys].some(key => key !== 'choiceOrderVersion' && key !== 'labelTranslations' &&
       (earlier?.[key] ?? undefined) !== (later?.[key] ?? undefined))) return false;
 
   const previousOptions = previous.options ?? [];
   const nextOptions = next.options ?? [];
   return previousOptions.length === nextOptions.length
     && previousOptions.every((option, index) => option.optionKey === nextOptions[index].optionKey);
+}
+
+function updateLabelTranslation(translations: SurveyLabelTranslations | undefined, locale: AppLocale, label: string): SurveyLabelTranslations | undefined {
+  const updated = { ...translations };
+  if (label.trim()) updated[locale] = label;
+  else delete updated[locale];
+  return updated.ja == null && updated.en == null ? undefined : updated;
 }
 
 class ManagementList<T> {
@@ -551,6 +560,17 @@ export class AqManagement {
     this.fields.update(items => items.map(item => item.fieldKey === key ? { ...item, label } : item));
   }
 
+  protected translateField(key: string, locale: AppLocale, label: string): void {
+    this.fields.update(fields => fields.map(field => {
+      if (field.fieldKey !== key) return field;
+      const constraints = { ...field.constraints };
+      const translated = updateLabelTranslation(constraints.labelTranslations, locale, label);
+      if (translated) constraints.labelTranslations = translated;
+      else delete constraints.labelTranslations;
+      return { ...field, constraints: Object.keys(constraints).length ? constraints : undefined };
+    }));
+  }
+
   protected setChoiceOrder(key: string, enabled: boolean): void {
     this.fields.update(fields => fields.map(field => {
       if (field.fieldKey !== key || !this.isChoiceField(field)) return field;
@@ -582,6 +602,12 @@ export class AqManagement {
   protected renameOption(fieldKey: string, optionKey: string, label: string): void {
     this.updateOptions(fieldKey, options =>
       options.map(option => option.optionKey === optionKey ? { ...option, label } : option));
+  }
+
+  protected translateOption(fieldKey: string, optionKey: string, locale: AppLocale, label: string): void {
+    this.updateOptions(fieldKey, options => options.map(option => option.optionKey === optionKey ? {
+      ...option, labelTranslations: updateLabelTranslation(option.labelTranslations, locale, label),
+    } : option));
   }
 
   protected isChoiceField(field: SurveyField): boolean {

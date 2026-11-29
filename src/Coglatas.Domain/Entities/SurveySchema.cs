@@ -9,7 +9,20 @@ using Coglatas.Domain.Enums;
 
 namespace Coglatas.Domain.Entities;
 
-public sealed record SurveyOption(string OptionKey, string Label);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SurveyLabelTranslations(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Ja = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? En = null)
+{
+    public bool IsValid() => (Ja is not null || En is not null) &&
+        ValidLabel(Ja) && ValidLabel(En);
+
+    private static bool ValidLabel(string? label) =>
+        label is null || label.Length <= 1000 && !string.IsNullOrWhiteSpace(label);
+}
+
+public sealed record SurveyOption(string OptionKey, string Label,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SurveyLabelTranslations? LabelTranslations = null);
 
 public sealed record SurveyFieldConstraints(
     int? MinLength = null,
@@ -21,7 +34,8 @@ public sealed record SurveyFieldConstraints(
     DateOnly? MaximumDate = null,
     int? MinChoices = null,
     int? MaxChoices = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ChoiceOrderVersion = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ChoiceOrderVersion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SurveyLabelTranslations? LabelTranslations = null)
 {
     public bool SupportsChoiceOrder(SurveyFieldType type) =>
         ChoiceOrderVersion is null ||
@@ -55,6 +69,8 @@ public sealed record SurveyField(
         ArgumentException.ThrowIfNullOrWhiteSpace(FieldKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(Label);
         ArgumentNullException.ThrowIfNull(Options);
+        if (!HasValidLabelTranslations())
+            throw new ArgumentException("A translated question or option label must contain 1 to 1000 characters.");
         var isChoice = Type is SurveyFieldType.SingleChoice or SurveyFieldType.MultipleChoice;
         if (!Enum.IsDefined(Type) || isChoice != (Options.Count > 0)
             || Options.Any(option => string.IsNullOrWhiteSpace(option.OptionKey) || string.IsNullOrWhiteSpace(option.Label))
@@ -85,6 +101,9 @@ public sealed record SurveyField(
             throw new ArgumentException("The field has invalid or inapplicable constraints.");
         }
     }
+
+    public bool HasValidLabelTranslations() => Constraints?.LabelTranslations?.IsValid() != false &&
+        Options.All(option => option is not null && option.LabelTranslations?.IsValid() != false);
 
     private bool AcceptsText(string value) =>
         (!Required || !string.IsNullOrWhiteSpace(value))

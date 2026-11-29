@@ -158,6 +158,39 @@ describe('AqManagement workspace navigation', () => {
     expect(new Set(keys).size).toBe(4);
   });
 
+  it('publishes authored translations as an explicit correction with the original keys', async () => {
+    command.mockReturnValue(of({ id: 'new-version' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+    const question = root.querySelector<HTMLInputElement>('input[lang=en]')!;
+    question.value = 'Translated question';
+    question.dispatchEvent(new Event('input'));
+    const translatedOption = root.querySelectorAll<HTMLInputElement>('input[lang=en]')[2];
+    translatedOption.value = 'Translated option';
+    translatedOption.dispatchEvent(new Event('input'));
+    const reason = root.querySelector<HTMLInputElement>('[data-testid=aq-version-reason]')!;
+    reason.value = 'Add translations';
+    reason.dispatchEvent(new Event('input'));
+    root.querySelector<HTMLInputElement>('[data-testid=aq-compatible-correction]')!.click();
+    harness.detectChanges();
+    const publish = root.querySelector<HTMLButtonElement>('[data-testid=aq-publish-common]')!;
+    expect(publish.disabled).toBe(false);
+    publish.click();
+    expect(command).toHaveBeenCalledWith('POST', 'forms/form/versions', expect.objectContaining({
+      changeReason: 'Add translations',
+      fields: [
+        { ...fields[0], constraints: { labelTranslations: { en: 'Translated question' } } },
+        { ...fields[1], options: [
+          { ...fields[1].options![0], labelTranslations: { en: 'Translated option' } },
+          fields[1].options![1],
+        ] },
+      ],
+      compatibility: fields.map(({ fieldKey }) => ({ previousFieldKey: fieldKey, fieldKey })),
+    }));
+  });
+
   it('adds, reorders and removes choices while keeping retained option keys', async () => {
     command.mockReturnValue(of({ id: 'new-version' }));
     const harness = await RouterTestingHarness.create('/manage/event');

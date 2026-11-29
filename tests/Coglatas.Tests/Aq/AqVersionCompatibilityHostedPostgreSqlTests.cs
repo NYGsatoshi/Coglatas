@@ -208,6 +208,71 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             Assert.Equal(1, persistedField.ToSurveyField().Constraints!.ChoiceOrderVersion);
         });
 
+    [PostgreSqlFact]
+    public Task PublishedLabelTranslationsRemainBoundToTheirVersion()
+        => AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity, includeChoice: true);
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            var publicRoute = "/api/v1/public/surveys/" + survey.EntryCode;
+            var versions = $"{Core}/forms/{survey.Definition.Id:D}/versions";
+            var original = await GetDataAsync(guest, publicRoute);
+            await host.LoginAsync();
+            await GrantAuthoringAsync(database, host, project);
+            using var published = await SendAsync(host.Client, HttpMethod.Post, versions, new
+            {
+                expectedVersionNo = survey.Definition.VersionNo,
+                action = "publish",
+                changeReason = "Translate published labels",
+                compatibility = new[]
+                {
+                    new { previousFieldKey = "rating", fieldKey = "rating" },
+                    new { previousFieldKey = "rating-choice", fieldKey = "rating-choice" },
+                },
+                fields = new object[]
+                {
+                    new { fieldKey = "rating", label = "Rating", type = "number", required = true },
+                    new
+                    {
+                        fieldKey = "rating-choice", label = "景色", type = "singleChoice", required = true,
+                        constraints = new { labelTranslations = new { en = "Choose a view" } },
+                        options = new object[]
+                        {
+                            new { optionKey = "river", label = "川", labelTranslations = new { en = "River" } },
+                            new { optionKey = "sky", label = "空" },
+                        },
+                    },
+                },
+            });
+            var next = (await ReadAsync(published, HttpStatusCode.Created)).GetProperty("data").GetProperty("id").GetGuid();
+            using var selected = await SendAsync(host.Client, HttpMethod.Patch, $"{Core}/survey-targets/{survey.Target.Id:D}",
+                new { expectedVersionNo = survey.Target.VersionNo, commonVersionId = next });
+            await ReadAsync(selected, HttpStatusCode.OK);
+
+            var current = await GetDataAsync(guest, publicRoute);
+            Assert.NotEqual(original.GetProperty("schemaDigest").GetString(), current.GetProperty("schemaDigest").GetString());
+            var choice = Choice(current);
+            Assert.Equal("景色", choice.GetProperty("label").GetString());
+            Assert.Equal("Choose a view", choice.GetProperty("constraints").GetProperty("labelTranslations").GetProperty("en").GetString());
+            Assert.Collection(choice.GetProperty("options").EnumerateArray(), river =>
+            {
+                Assert.Equal("river", river.GetProperty("optionKey").GetString());
+                Assert.Equal("River", river.GetProperty("labelTranslations").GetProperty("en").GetString());
+            }, sky =>
+            {
+                Assert.Equal("sky", sky.GetProperty("optionKey").GetString());
+                Assert.False(sky.TryGetProperty("labelTranslations", out _));
+            });
+
+            var previous = Choice(await GetDataAsync(host.Client, $"{versions}/{survey.Common.Id:D}"));
+            Assert.Equal("Choose a view", previous.GetProperty("label").GetString());
+            Assert.All(previous.GetProperty("options").EnumerateArray(), option =>
+                Assert.False(option.TryGetProperty("labelTranslations", out _)));
+
+            static JsonElement Choice(JsonElement data) => Assert.Single(data.GetProperty("fields").EnumerateArray(),
+                field => field.GetProperty("fieldKey").GetString() == "rating-choice");
+        });
+
     private static object Correction(long expectedVersionNo, object? constraints = null) => new
     {
         expectedVersionNo,
