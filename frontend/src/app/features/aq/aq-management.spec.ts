@@ -160,6 +160,31 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('opens the independent saved draft from the selected standard template version', async () => {
+    const draft = { ...fields[0], fieldKey: 'instantiated-question', label: 'Template draft question' };
+    read.mockImplementation(path => path === 'forms/instantiated/question-draft'
+      ? of({ revision: 1, questions: [{ field: draft, versionNo: 1 }] }) : readDefault(path));
+    command.mockReturnValue(of({ id: 'instantiated', state: 'draft', versionNo: 1 }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const picker = root.querySelector<HTMLSelectElement>('[data-testid="aq-standard-template"]')!;
+    expect(picker.querySelector('optgroup')?.label).toBe('標準テンプレート');
+    select(harness, 'aq-standard-template', 'presentation-feedback-v1');
+    const form = picker.closest('form')!;
+    const title = form.querySelector('input')!;
+    title.value = ' Independent survey ';
+    title.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    harness.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
+      owner: { scopeType: 'project', scopeId: 'project' }, purpose: 'survey', title: 'Independent survey',
+      standardTemplateVersion: 'presentation-feedback-v1',
+    });
+    expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-common-form"]')?.value).toBe('instantiated');
+    expect(read.mock.calls.some(([path]) => path === 'forms/instantiated/question-draft')).toBe(true);
+  });
+
   it('duplicates only the loaded published common version into a named draft in the current project', async () => {
     const copied = { ...fields[0], fieldKey: 'copied-question', label: 'Copied draft question' };
     read.mockImplementation(path => path === 'forms/copied/question-draft'

@@ -257,6 +257,17 @@
       @if (projectId()) {
         <form (submit)="createForm($event)">
           <label>新しいフォーム名 <input type="text" required [value]="formTitle()" (input)="formTitle.set($any($event.target).value)"></label>
+          <label>{{ copy.formTemplate }}
+            <select data-testid="aq-standard-template" [disabled]="busy()"
+              (change)="standardTemplateVersion.set($any($event.target).value)">
+              <option value="" [selected]="!standardTemplateVersion()">{{ copy.blankForm }}</option>
+              <optgroup [label]="copy.standardTemplates">
+                <option value="presentation-feedback-v1" [selected]="standardTemplateVersion() === 'presentation-feedback-v1'">
+                  {{ copy.presentationFeedbackTemplate }}
+                </option>
+              </optgroup>
+            </select>
+          </label>
           <button type="submit" [disabled]="busy()">共通フォームを追加</button>
         </form>
       }
