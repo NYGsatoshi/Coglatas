@@ -359,14 +359,22 @@ public sealed class SecurityArchitectureSignalRTests
             using var freshClient = await app.LoginAsync("member", SecurityCiFixtureSeed.TenantASlug, SecurityCiFixtureSeed.TenantAMemberEmail);
             await using var fresh = await app.ConnectAsync(freshClient, "member", SecurityCiFixtureSeed.TenantASlug);
             await SecurityArchitectureSignalREventTests.SubscribeAllAsync(fresh, scope);
-            foreach (var route in routes)
+            // Fresh authority is stable; the old session stays invalid.
+            // Await each bounded resource batch before recording its original
+            // positive and old-session exclusion controls in catalogue order.
+            foreach (var batch in StableNonUserRouteBatches(routes))
             {
-                var restored = await SecurityArchitectureSignalREventTests.EnqueueAsync(database, scope,
-                    SecurityCiFixtureSeed.TenantAMemberUserId, route.EventType, targetOverride: route.Override);
-                await fresh.WaitEventAsync(restored);
-                await app.WaitDeliveredAsync(restored);
-                controls.ObserveIsolation(route.EventType, route.Target, "FRESH_SESSION_DELIVERY_OLD_SESSION_EXCLUDED",
-                    fresh, restored, member, restored);
+                var pending = new Task<Guid>[batch.Length];
+                for (var index = 0; index < batch.Length; index++)
+                    pending[index] = DeliverStableRouteAsync(database, app, scope, fresh, batch[index]);
+                var delivered = await Task.WhenAll(pending);
+                for (var index = 0; index < batch.Length; index++)
+                {
+                    var route = batch[index];
+                    var restored = delivered[index];
+                    controls.ObserveIsolation(route.EventType, route.Target, "FRESH_SESSION_DELIVERY_OLD_SESSION_EXCLUDED",
+                        fresh, restored, member, restored);
+                }
             }
             await controls.SaveAsync();
         });
@@ -594,7 +602,7 @@ public sealed class SecurityArchitectureSignalRTests
             var routes = SecurityArchitectureSignalREventTests.CatalogueRoutes();
             await SecurityArchitectureSignalREventTests.SubscribeAllAsync(alpha, alphaScope, controls);
             await SecurityArchitectureSignalREventTests.SubscribeAllAsync(beta, betaScope);
-            foreach (var batch in TenantSwitchStableBatches(routes))
+            foreach (var batch in StableNonUserRouteBatches(routes))
             {
                 var pending = new Task<(Guid Alpha, Guid Beta)>[batch.Length];
                 for (var index = 0; index < batch.Length; index++)
@@ -644,11 +652,11 @@ public sealed class SecurityArchitectureSignalRTests
             }
             await SecurityArchitectureSignalREventTests.SubscribeAllAsync(alpha, alphaScope);
             var restoredRoutes = routes.Where(item => item.EventType != "Security.AuthorizationStateChanged.v1").ToArray();
-            foreach (var batch in TenantSwitchStableBatches(restoredRoutes))
+            foreach (var batch in StableNonUserRouteBatches(restoredRoutes))
             {
                 var pending = new Task<Guid>[batch.Length];
                 for (var index = 0; index < batch.Length; index++)
-                    pending[index] = DeliverTenantSwitchEventAsync(database, app, alphaScope, alpha, batch[index]);
+                    pending[index] = DeliverStableRouteAsync(database, app, alphaScope, alpha, batch[index]);
                 var delivered = await Task.WhenAll(pending);
                 for (var index = 0; index < batch.Length; index++)
                 {
@@ -662,7 +670,7 @@ public sealed class SecurityArchitectureSignalRTests
         });
     }
 
-    private static IEnumerable<SecurityArchitectureSignalREventTests.EventRoute[]> TenantSwitchStableBatches(
+    private static IEnumerable<SecurityArchitectureSignalREventTests.EventRoute[]> StableNonUserRouteBatches(
         SecurityArchitectureSignalREventTests.EventRoute[] routes)
     {
         // Preserve the order of the catalogue. User-target routes include
@@ -689,12 +697,12 @@ public sealed class SecurityArchitectureSignalRTests
         // Keep each route's original alpha-before-beta completion fence.
         // The caller awaits the entire batch before recording isolation or
         // changing authority; no concurrent socket sends or recorder writes.
-        var alphaEvent = await DeliverTenantSwitchEventAsync(database, app, alphaScope, alpha, route);
-        var betaEvent = await DeliverTenantSwitchEventAsync(database, app, betaScope, beta, route);
+        var alphaEvent = await DeliverStableRouteAsync(database, app, alphaScope, alpha, route);
+        var betaEvent = await DeliverStableRouteAsync(database, app, betaScope, beta, route);
         return (alphaEvent, betaEvent);
     }
 
-    private static async Task<Guid> DeliverTenantSwitchEventAsync(
+    private static async Task<Guid> DeliverStableRouteAsync(
         string database, SecurityArchitectureSignalRFixture app, Scope scope, RealtimeSocket recipient,
         SecurityArchitectureSignalREventTests.EventRoute route)
     {
