@@ -13,14 +13,18 @@ describe('AqManagement workspace navigation', () => {
   ];
   const command = vi.fn();
   let shareCode = 'a';
+  let programPublished = false;
   const surveyUrl = () => 'https://example.test/app/aq/surveys/' + shareCode.repeat(64);
   const read = vi.fn((path: string) => {
     switch (path) {
       case 'events/event/feedback-settings':
-        return of({ versionNo: 1, programCodeState: 'unissued', settings: {
-          nameMode: 'anonymous', publicFields: [], programTargets: [], programPublished: false,
+        return of({ versionNo: 1, settings: {
+          nameMode: 'anonymous', publicFields: [], programTargets: [], programPublished,
           receptionStopped: false, resultsStopped: false, accountBindingAllowed: false, timeZone: 'Asia/Tokyo',
         } });
+      case 'events/event/program-code/qr-share':
+        return of({ title: 'Event', programUrl: 'https://example.test/app/aq/events/' + 'd'.repeat(64),
+          pngBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW5kAAAAASUVORK5CYII=' });
       case 'events/event/presentations':
         return of({ items: [{ presentation: { id: 'presentation', title: '発表 A' }, versionNo: 1 }] });
       case 'events/event/survey-campaigns':
@@ -44,6 +48,7 @@ describe('AqManagement workspace navigation', () => {
   beforeEach(() => {
     command.mockReset();
     shareCode = 'a';
+    programPublished = false;
     read.mockClear();
     TestBed.configureTestingModule({
       providers: [
@@ -63,6 +68,20 @@ describe('AqManagement workspace navigation', () => {
     expect(document.activeElement?.id).toBe('aq-management-questions');
     expect(root.querySelector('#aq-management-reception')).not.toBeNull();
     expect(root.querySelector('#aq-management-reception')?.closest('section')?.hidden).toBe(false);
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it('restores the published program QR from the server on opening Event management', async () => {
+    programPublished = true;
+    const harness = await RouterTestingHarness.create('/manage/event');
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    const root = harness.routeNativeElement as HTMLElement;
+    const reception = root.querySelector('#aq-management-reception')?.closest('section');
+    expect(read).toHaveBeenCalledWith('events/event/program-code/qr-share');
+    expect(reception?.querySelector<HTMLInputElement>('app-aq-qr-share input[type=url]')?.value)
+      .toBe('https://example.test/app/aq/events/' + 'd'.repeat(64));
+    expect(reception?.querySelector('app-aq-qr-share [aria-labelledby="aq-program-qr-share-heading"]')).not.toBeNull();
     expect(command).not.toHaveBeenCalled();
   });
 

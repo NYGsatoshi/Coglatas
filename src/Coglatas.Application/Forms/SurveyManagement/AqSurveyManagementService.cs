@@ -24,6 +24,7 @@ public sealed partial class AqSurveyManagementService(
     IAuditLogger audit,
     IClock clock,
     IAqPublicProjectionCodec codec,
+    AqPublicSurveyService publicSurveys,
     ISurveyFeedbackInvalidation feedbackInvalidation,
     FeedbackEventInvitationPolicyManagement invitationPolicies)
 {

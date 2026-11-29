@@ -218,6 +218,96 @@ public sealed class AqOperatorHostedPostgreSqlTests
         });
 
     [PostgreSqlFact]
+    public Task ProgramQrArtifactsFollowThePublicProgramAndItsCurrentCode() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var eventRoute = $"/api/v1/core/events/{activity.Id:D}";
+            var codeRoute = eventRoute + "/program-code";
+            var shareRoute = codeRoute + "/qr-share";
+            var exportRoute = codeRoute + "/qr-export?format=";
+            await host.LoginAsync();
+            using (var denied = await host.Client.GetAsync(shareRoute))
+                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+            await GrantOperatorAsync(database, host, project);
+
+            var settings = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = 1L, startAt = activity.StartsAt, endAt = activity.EndsAt, timeZone = "UTC"
+            });
+            var issued = await WriteAsync(host.Client, HttpMethod.Post, codeRoute + "/rotate", new
+            {
+                expectedVersionNo = settings.GetProperty("versionNo").GetInt64()
+            });
+            using (var unpublished = await host.Client.GetAsync(shareRoute))
+                Assert.Equal(HttpStatusCode.NotFound, unpublished.StatusCode);
+            using (var unpublished = await host.Client.GetAsync(exportRoute + "pdf"))
+                Assert.Equal(HttpStatusCode.NotFound, unpublished.StatusCode);
+
+            var published = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = issued.GetProperty("versionNo").GetInt64(), programPublished = true,
+                publicFields = Array.Empty<string>()
+            });
+            var code = issued.GetProperty("entryRef").GetString()!;
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            using (var unauthorized = await guest.GetAsync(shareRoute))
+                Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+            using (var unauthorized = await guest.GetAsync(exportRoute + "png"))
+                Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+            using (var badFormat = await host.Client.GetAsync(exportRoute + "unknown"))
+                Assert.Equal(HttpStatusCode.BadRequest, badFormat.StatusCode);
+
+            var share = await GetAsync(host.Client, shareRoute);
+            Assert.Equal(string.Empty, share.GetProperty("title").GetString());
+            Assert.Equal("/app/aq/events/" + code, new Uri(share.GetProperty("programUrl").GetString()!).AbsolutePath);
+            using (var png = await host.Client.GetAsync(exportRoute + "png"))
+            {
+                Assert.Equal(HttpStatusCode.OK, png.StatusCode);
+                Assert.True(png.Headers.CacheControl?.NoStore is true);
+                Assert.Equal("event-program-qr.png", png.Content.Headers.ContentDisposition?.FileName);
+                Assert.Equal(Convert.FromBase64String(share.GetProperty("pngBase64").GetString()!), await png.Content.ReadAsByteArrayAsync());
+            }
+            using (var svg = await host.Client.GetAsync(exportRoute + "svg"))
+            {
+                Assert.Equal(HttpStatusCode.OK, svg.StatusCode);
+                Assert.Equal("image/svg+xml", svg.Content.Headers.ContentType?.MediaType);
+                Assert.StartsWith("<svg", await svg.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            }
+            using (var pdf = await host.Client.GetAsync(exportRoute + "pdf"))
+            {
+                Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
+                Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
+                Assert.StartsWith("%PDF-1.4", Encoding.ASCII.GetString(await pdf.Content.ReadAsByteArrayAsync()), StringComparison.Ordinal);
+            }
+            var publicRoute = "/api/v1/public/events/";
+            Assert.Empty((await GetAsync(guest, publicRoute + code + "/presentations")).GetProperty("presentations").EnumerateArray());
+
+            var titled = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = published.GetProperty("versionNo").GetInt64(), publicFields = new[] { "title" }
+            });
+            Assert.Equal(activity.Title, (await GetAsync(host.Client, shareRoute)).GetProperty("title").GetString());
+            var replacement = await WriteAsync(host.Client, HttpMethod.Post, codeRoute + "/rotate", new
+            {
+                expectedVersionNo = titled.GetProperty("versionNo").GetInt64()
+            });
+            var newCode = replacement.GetProperty("entryRef").GetString()!;
+            using (var oldProgram = await guest.GetAsync(publicRoute + code + "/presentations"))
+                Assert.Equal(HttpStatusCode.NotFound, oldProgram.StatusCode);
+            var newShare = await GetAsync(host.Client, shareRoute);
+            Assert.EndsWith("/app/aq/events/" + newCode, newShare.GetProperty("programUrl").GetString(), StringComparison.Ordinal);
+            Assert.NotEqual(share.GetProperty("pngBase64").GetString(), newShare.GetProperty("pngBase64").GetString());
+            await WriteAsync(host.Client, HttpMethod.Post, codeRoute + "/revoke", new
+            {
+                expectedVersionNo = replacement.GetProperty("versionNo").GetInt64()
+            });
+            using (var revoked = await host.Client.GetAsync(shareRoute))
+                Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
+            using (var revoked = await guest.GetAsync(publicRoute + newCode + "/presentations"))
+                Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
+        });
+
+    [PostgreSqlFact]
     public Task RosterPreviewDoesNotWriteAndCommitUsesConfirmedSourceVersionAndIdempotency() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {

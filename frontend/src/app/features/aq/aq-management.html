@@ -39,8 +39,10 @@
           <label><input type="checkbox" [checked]="event.settings.accountBindingAllowed" (change)="setEventSetting('accountBindingAllowed', $any($event.target).checked)"> 同意によるアカウント連携を許可</label>
         }
         <button type="button" (click)="rotateProgram()">発表一覧リンクを発行または更新</button>
-        @if (programCode()) { <p><a [routerLink]="['/aq/events', programCode()]">発表一覧の公開リンク</a></p> }
       </fieldset>
+      @if (event.settings.programPublished) {
+        <app-aq-qr-share [eventId]="eventId" [suspended]="busy()" />
+      }
     </section>
     <section class="aq-management-section" aria-labelledby="aq-management-presentations">
       <h2 id="aq-management-presentations" #presentationsHeading tabindex="-1">{{ copy.presentations }}</h2>

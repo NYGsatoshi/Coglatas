@@ -19,7 +19,7 @@ interface EventSettings {
   programPublished: boolean;
   timeZone: string;
 }
-interface EventManagement { settings: EventSettings; versionNo: number; programCodeState: string }
+interface EventManagement { settings: EventSettings; versionNo: number }
 interface Presentation {
   presentation: { id: string; title: string };
   versionNo: number;
@@ -56,7 +56,6 @@ export class AqManagement {
   protected readonly targets = signal<Target[]>([]);
   protected readonly approvals = signal<Approval[]>([]);
   protected readonly preview = signal<Preview | null>(null);
-  protected readonly programCode = signal('');
   protected readonly campaignId = signal('');
   protected readonly targetId = signal('');
   protected readonly selectedTarget = computed(() => this.targets().find(target => target.id === this.targetId()));
@@ -86,7 +85,7 @@ export class AqManagement {
   protected readonly invitesEnabled = signal(false);
   protected readonly decisionDays = signal('7');
   protected readonly durationDays = signal('30');
-  private id = '';
+  protected eventId = '';
   private generation = 0;
   private targetGeneration = 0;
   private previewKey = '';
@@ -97,14 +96,13 @@ export class AqManagement {
       distinctUntilChanged(),
       takeUntilDestroyed(),
     ).subscribe(id => {
-      this.id = id;
+      this.eventId = id;
       ++this.targetGeneration;
       this.projectId.set('');
       this.formId.set('');
       this.versions.set([]);
       this.fields.set([]);
       this.preview.set(null);
-      this.programCode.set('');
       this.campaignId.set('');
       this.targetId.set('');
       this.load();
@@ -148,7 +146,7 @@ export class AqManagement {
         this.failed.set(true);
       },
     });
-    this.api.eventScope(this.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.api.eventScope(this.eventId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: scope => {
         if (generation === this.generation) this.projectId.set(scope.projectId ?? '');
       },
@@ -156,7 +154,7 @@ export class AqManagement {
         if (generation === this.generation) this.projectId.set('');
       },
     });
-    this.api.read<Page<FormSummary>>('forms', { eventId: this.id }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.api.read<Page<FormSummary>>('forms', { eventId: this.eventId }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: page => {
         if (generation === this.generation) this.forms.set(page.items);
       },
@@ -250,9 +248,9 @@ export class AqManagement {
   protected rotateProgram(): void {
     const current = this.data();
     if (!current) return;
-    this.act(this.api.command<{ entryRef: string }>('POST', this.eventPath() + '/program-code/rotate', {
+    this.act(this.api.command('POST', this.eventPath() + '/program-code/rotate', {
       expectedVersionNo: current.versionNo,
-    }), '一覧リンクを発行しました。', result => this.programCode.set(result.entryRef));
+    }), '一覧リンクを発行しました。以前の一覧リンクは使用できません。');
   }
 
   protected selectCampaign(id: string): void {
@@ -469,7 +467,7 @@ export class AqManagement {
   protected createCampaign(): void {
     if (!this.formId()) return;
     this.act(this.api.command<Campaign>('POST', this.eventPath() + '/survey-campaigns', {
-      formDefinitionId: this.formId(), policyRef: this.id,
+      formDefinitionId: this.formId(), policyRef: this.eventId,
     }), 'アンケートを作成しました。', result => this.campaignId.set(result.id));
   }
 
@@ -515,7 +513,7 @@ export class AqManagement {
   }
 
   private eventPath(): string {
-    return 'events/' + aqSegment(this.id);
+    return 'events/' + aqSegment(this.eventId);
   }
 
   private act<T>(action: Observable<T>, message: string, done?: (result: T) => void, reload = true): void {

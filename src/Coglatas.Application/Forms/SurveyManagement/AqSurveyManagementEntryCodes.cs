@@ -9,6 +9,7 @@ public sealed record AqChangeCodeRequest(long ExpectedVersionNo, string? Reason)
 public sealed record AqChangedCode(long VersionNo, string State,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EntryRef);
 public sealed record AqPresentationQrEntry(string Title, string EntryRef);
+public sealed record AqProgramQrEntry(string Title, string EntryRef);
 
 public sealed partial class AqSurveyManagementService
 {
@@ -60,6 +61,24 @@ public sealed partial class AqSurveyManagementService
             return Success(new AqChangedCode(target.VersionNo, rotate ? "active" : "revoked", replacement));
         }, cancellationToken);
 
+    public async Task<Result<AqProgramQrEntry>> ReadProgramQrEntryAsync(Guid eventId, CancellationToken token)
+    {
+        var scope = await RequireEventAsync(eventId, Manage, token);
+        if (!scope.IsSuccess)
+            return Failure<AqProgramQrEntry>(scope.ErrorDetail!);
+
+        var binding = await store.FindAsync<SurveyPublicCode>(
+            code => code.EventId == eventId && code.RevokedAtUtc == null, token);
+        var entryRef = ReadQrCode(binding);
+        if (entryRef is null)
+            return NotFound<AqProgramQrEntry>();
+
+        var program = await publicSurveys.ReadProgramAsync(entryRef, cursor: null, pageSize: 1, token);
+        return program is null
+            ? NotFound<AqProgramQrEntry>()
+            : Success(new AqProgramQrEntry(program.Title ?? string.Empty, entryRef));
+    }
+
     public async Task<Result<IReadOnlyList<AqPresentationQrEntry>>> ListQrEntriesAsync(
         Guid campaignId, Guid? targetId, CancellationToken cancellationToken)
     {
@@ -85,19 +104,23 @@ public sealed partial class AqSurveyManagementService
         var entries = new List<AqPresentationQrEntry>();
         foreach (var target in items)
         {
-            if (codesByTarget.GetValueOrDefault(target.Id)?.ProtectedReprintValue is not { } protectedCode
-                || presentationsById.GetValueOrDefault(target.PresentationId) is not { } presentation)
-                continue;
-            var code = codec.UnprotectEntry(protectedCode);
-            if (code is not { Length: 64 } || code.Any(character => character is not (>= '0' and <= '9' or >= 'a' and <= 'f'))
-                || !string.Equals(
-                AqPublicSurveyService.Hash(code), codesByTarget[target.Id].CodeDigest, StringComparison.Ordinal))
-                continue;
-            entries.Add(new AqPresentationQrEntry(presentation.Title, code));
+            var code = ReadQrCode(codesByTarget.GetValueOrDefault(target.Id));
+            if (code is not null && presentationsById.GetValueOrDefault(target.PresentationId) is { } presentation)
+                entries.Add(new AqPresentationQrEntry(presentation.Title, code));
         }
         return entries.Count == 0
             ? NotFound<IReadOnlyList<AqPresentationQrEntry>>()
             : Success<IReadOnlyList<AqPresentationQrEntry>>(entries.OrderBy(x => x.Title, StringComparer.Ordinal).ToArray());
+    }
+
+    private string? ReadQrCode(SurveyPublicCode? binding)
+    {
+        if (binding?.ProtectedReprintValue is not { } protectedCode)
+            return null;
+
+        var code = codec.UnprotectEntry(protectedCode);
+        return code is { Length: 64 } && code.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f') &&
+            string.Equals(AqPublicSurveyService.Hash(code), binding.CodeDigest, StringComparison.Ordinal) ? code : null;
     }
 
     private string IssueTargetCode(SurveyTarget target)
