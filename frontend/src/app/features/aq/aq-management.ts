@@ -10,6 +10,7 @@ import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqQuestionSettingChange, AqQuestionSettings, validQuestionSettings } from './aq-question-settings';
 
 const QUESTION_HISTORY_LIMIT = 50;
+const QUESTION_AUTOSAVE_DELAY_MS = 650;
 
 interface EventSettings {
   nameMode: 'anonymous' | 'optionalName' | 'requiredName';
@@ -31,7 +32,8 @@ interface Campaign { id: string; eventId: string; formDefinitionId: string; enab
 interface Target { id: string; campaignId: string; presentationId: string; versionNo: number; settings: { enabled: boolean; resultsStopped: boolean } }
 interface FormSummary { id: string; title: string; versionNo: number }
 interface QuestionVersion { id: string; versionNo: number; state: string }
-interface QuestionDraft { revision: number; questions: { field: SurveyField; versionNo: number }[] }
+interface DraftQuestion { field: SurveyField; versionNo: number }
+interface QuestionDraft { revision: number; questions: DraftQuestion[] }
 interface Approval {
   invitation: { id: string; versionNo: number };
   presentationLabel: string;
@@ -64,6 +66,11 @@ function sameAnswerContract(previous: SurveyField, next: SurveyField): boolean {
   const nextOptions = next.options ?? [];
   return previousOptions.length === nextOptions.length
     && previousOptions.every((option, index) => option.optionKey === nextOptions[index].optionKey);
+}
+
+function sameQuestion(previous: SurveyField, next: SurveyField): boolean {
+  return previous.label === next.label && sameAnswerContract(previous, next)
+    && (previous.options ?? []).every((option, index) => option.label === next.options?.[index]?.label);
 }
 
 class ManagementList<T> {
@@ -149,9 +156,11 @@ export class AqManagement {
   protected readonly fields = signal<SurveyField[]>([]);
   protected readonly questionUndo = signal<SurveyField[][]>([]);
   protected readonly questionRedo = signal<SurveyField[][]>([]);
-  protected readonly questionDraftStatus = signal<'saved' | 'loaded' | 'missing' | 'unsaved' | 'conflict' | 'failed' | null>(null);
+  protected readonly questionDraftStatus = signal<'saving' | 'loading' | 'saved' | 'loaded' | 'missing' | 'unsaved' | 'conflict' | 'failed' | null>(null);
   private questionDraftPath = '';
   private questionDraftRevision = 0;
+  private draftQuestions: DraftQuestion[] = [];
+  private questionAutosaveTimer: ReturnType<typeof setTimeout> | undefined;
   protected readonly invalidQuestionLabels = computed(() => this.fields().some(field =>
     !field.label.trim() || field.options?.some(option => !option.label.trim())));
   protected readonly invalidQuestionSettings = computed(() => this.fields().some(field => !validQuestionSettings(field)));
@@ -183,6 +192,7 @@ export class AqManagement {
   private previewKey = '';
 
   constructor() {
+    this.destroyRef.onDestroy(() => this.cancelQuestionAutosave());
     inject(ActivatedRoute).paramMap.pipe(
       map(params => params.get('eventId') ?? ''),
       distinctUntilChanged(),
@@ -528,13 +538,14 @@ export class AqManagement {
   protected loadVersion(id: string): void {
     const form = this.formId();
     if (!form || !id) return;
+    this.cancelQuestionAutosave();
     this.act(this.api.read<{ fields: SurveyField[] }>('forms/' + aqSegment(form) + '/versions/' + aqSegment(id)),
       '公開版を読み込みました。', version => {
         this.editingKind.set('common');
         this.resetQuestionHistory(version.fields);
         this.previousFields.set(version.fields);
         this.compatibleCorrection.set(false);
-        if (this.questionDraftRevision > 0) this.markDraftEdited();
+        if (this.questionDraftRevision > 0) this.markDraftEdited(false);
       }, false);
   }
 
@@ -685,9 +696,26 @@ export class AqManagement {
     this.markDraftEdited();
   }
 
-  private markDraftEdited(): void {
+  private markDraftEdited(autosave = true): void {
     const status = this.questionDraftStatus();
-    if (status !== 'conflict' && status !== 'failed') this.questionDraftStatus.set('unsaved');
+    if (status === 'conflict' || status === 'failed') return;
+    this.questionDraftStatus.set('unsaved');
+    if (autosave && this.questionDraftRevision > 0) this.scheduleQuestionAutosave();
+  }
+
+  private scheduleQuestionAutosave(): void {
+    this.cancelQuestionAutosave();
+    this.questionAutosaveTimer = setTimeout(() => {
+      this.questionAutosaveTimer = undefined;
+      if (this.questionDraftStatus() !== 'unsaved') return;
+      if (this.busy()) this.scheduleQuestionAutosave();
+      else this.saveQuestionDraft();
+    }, QUESTION_AUTOSAVE_DELAY_MS);
+  }
+
+  private cancelQuestionAutosave(): void {
+    clearTimeout(this.questionAutosaveTimer);
+    this.questionAutosaveTimer = undefined;
   }
 
   private resetQuestionHistory(fields: SurveyField[]): void {
@@ -731,7 +759,7 @@ export class AqManagement {
   protected loadQuestionDraft(): void {
     const path = this.currentQuestionDraftPath();
     if (!path || this.busy()) return;
-    this.writeQuestionDraftStatus(path, this.api.read<QuestionDraft>(path), draft => {
+    this.writeQuestionDraftStatus(path, 'loading', this.api.read<QuestionDraft>(path), draft => {
       if (!draft.revision) {
         this.questionDraftStatus.set('missing');
         return;
@@ -745,21 +773,44 @@ export class AqManagement {
   protected saveQuestionDraft(): void {
     const path = this.currentQuestionDraftPath();
     if (!path || this.busy()) return;
+    const fields = this.fields();
     const expectedVersionNo = this.questionDraftPath === path ? this.questionDraftRevision : 0;
-    this.writeQuestionDraftStatus(path, this.api.command<QuestionDraft>('PUT', path, {
-      expectedVersionNo, fields: this.fields(),
-    }), () => this.questionDraftStatus.set('saved'));
+    const singleChange = expectedVersionNo > 0 ? this.singleDraftQuestionChange(fields) : undefined;
+    const operation = singleChange
+      ? this.api.command<QuestionDraft>('PATCH', path + '/questions', singleChange)
+      : this.api.command<QuestionDraft>('PUT', path, { expectedVersionNo, fields });
+
+    this.writeQuestionDraftStatus(path, 'saving', operation, draft => {
+      const persisted = draft.questions.map(question => question.field);
+      if (persisted.length !== fields.length || persisted.some((field, index) => !sameQuestion(field, fields[index]))) {
+        this.resetQuestionHistory(persisted);
+      }
+
+      this.questionDraftStatus.set('saved');
+    });
   }
 
-  private writeQuestionDraftStatus(path: string, operation: Observable<QuestionDraft>, apply: (draft: QuestionDraft) => void): void {
+  private singleDraftQuestionChange(fields: SurveyField[]): { expectedVersionNo: number; field: SurveyField } | undefined {
+    if (fields.length !== this.draftQuestions.length ||
+        fields.some((field, index) => field.fieldKey !== this.draftQuestions[index].field.fieldKey)) return undefined;
+    const changes = fields.filter((field, index) => !sameQuestion(this.draftQuestions[index].field, field));
+    if (changes.length !== 1) return undefined;
+
+    const field = changes[0];
+    return { expectedVersionNo: this.draftQuestions.find(question => question.field.fieldKey === field.fieldKey)!.versionNo, field };
+  }
+
+  private writeQuestionDraftStatus(path: string, pending: 'saving' | 'loading',
+                                   operation: Observable<QuestionDraft>, apply: (draft: QuestionDraft) => void): void {
     const generation = this.generation;
     const formGeneration = this.formGeneration;
     const targetGeneration = this.targetGeneration;
     const current = () => generation === this.generation && formGeneration === this.formGeneration
       && targetGeneration === this.targetGeneration && path === this.currentQuestionDraftPath();
 
+    this.cancelQuestionAutosave();
     this.busy.set(true);
-    this.questionDraftStatus.set(null);
+    this.questionDraftStatus.set(pending);
     operation.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: draft => {
         if (generation !== this.generation) return;
@@ -767,6 +818,7 @@ export class AqManagement {
         if (!current()) return;
         this.questionDraftPath = path;
         this.questionDraftRevision = draft.revision;
+        this.draftQuestions = draft.questions;
         apply(draft);
       },
       error: failure => {
@@ -786,8 +838,10 @@ export class AqManagement {
   }
 
   private clearQuestionDraft(): void {
+    this.cancelQuestionAutosave();
     this.questionDraftPath = '';
     this.questionDraftRevision = 0;
+    this.draftQuestions = [];
     this.questionDraftStatus.set(null);
   }
 

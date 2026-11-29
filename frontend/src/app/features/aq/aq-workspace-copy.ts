@@ -24,6 +24,8 @@ export const AQ_WORKSPACE_COPY = {
   saveQuestionDraft: '設問の下書きを保存',
   loadQuestionDraft: '保存した下書きを読み込む',
   questionDraftStatus: {
+    loading: '保存した下書きを読み込んでいます。',
+    saving: '下書きを保存しています。',
     unsaved: '保存していない設問の変更があります。',
     saved: '下書きを保存しました。',
     loaded: '保存した下書きを読み込みました。',

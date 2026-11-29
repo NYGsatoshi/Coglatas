@@ -122,6 +122,40 @@ describe('AqManagement workspace navigation', () => {
     });
   });
 
+  it('autosaves a single question against its own version and keeps a concurrent edit from the server', async () => {
+    read.mockImplementation(path => path === 'forms/form/question-draft'
+      ? of({ revision: 4, questions: [{ field: fields[0], versionNo: 2 }, { field: fields[1], versionNo: 3 }] })
+      : readDefault(path));
+    const saved = new Subject<unknown>();
+    command.mockReturnValueOnce(saved);
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${name}"]`)!;
+    const questionLabel = () => button('aq-question-duplicate').closest('li')!.querySelector<HTMLInputElement>('label input')!;
+    button('aq-load-question-draft').click();
+    harness.detectChanges();
+
+    questionLabel().value = 'Edited first';
+    questionLabel().dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    expect(button('aq-publish-common').disabled).toBe(true);
+    const first = { ...fields[0], label: 'Edited first' };
+    const concurrent = { ...fields[1], label: 'Edited by another operator' };
+    await vi.waitFor(() => expect(command).toHaveBeenCalledWith(
+      'PATCH', 'forms/form/question-draft/questions', { expectedVersionNo: 2, field: first },
+    ), { timeout: 2500 });
+
+    saved.next({ revision: 6, questions: [{ field: first, versionNo: 6 }, { field: concurrent, versionNo: 5 }] });
+    saved.complete();
+    harness.detectChanges();
+    const labels = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-testid="aq-question-duplicate"]'), duplicate =>
+      duplicate.closest('li')!.querySelector<HTMLInputElement>('label input')!.value);
+    expect(labels).toEqual(['Edited first', 'Edited by another operator']);
+    expect(button('aq-undo-question-edit').disabled).toBe(true);
+    expect(button('aq-publish-common').disabled).toBe(false);
+  });
+
   it('undoes and redoes ordered draft edits with the same question keys without publishing', async () => {
     command.mockReturnValue(of({ id: 'new-version' }));
     const harness = await RouterTestingHarness.create('/manage/event');
