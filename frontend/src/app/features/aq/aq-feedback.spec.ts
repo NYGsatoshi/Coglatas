@@ -1,12 +1,15 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { EMPTY, of } from 'rxjs';
+import { EMPTY, of, throwError } from 'rxjs';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { AqApi } from './aq-api';
 import { AqFeedbackDetail, AqFeedbackInbox } from './aq-feedback';
 
 describe('AQ historical answer labels', () => {
+  let feedbackClearer: (() => void) | undefined;
+  let summaryMode: 'empty' | 'available' | 'revoked';
   const answerRow = {
     id: 'synthetic-response',
     presentationId: 'presentation',
@@ -44,6 +47,8 @@ describe('AQ historical answer labels', () => {
   };
 
   beforeEach(() => {
+    feedbackClearer = undefined;
+    summaryMode = 'empty';
     TestBed.configureTestingModule({
       providers: [
         provideRouter([
@@ -52,10 +57,13 @@ describe('AQ historical answer labels', () => {
         ]),
         {
           provide: RealtimeFacade, useValue: {
-            registerProtectedStateClearer: () => () => undefined,
+            registerProtectedStateClearer: (_key: string, clearer: () => void) => {
+              feedbackClearer = clearer;
+              return () => undefined;
+            },
             registerCatchUp: () => () => undefined,
             durableEvents$: EMPTY,
-            initialSynchronizationSettled: () => true,
+            initialSynchronizationSettled: () => summaryMode === 'empty',
           },
         },
         {
@@ -65,6 +73,21 @@ describe('AQ historical answer labels', () => {
                 case 'presentations/presentation/feedback':
                   return of({ items: [answerRow] });
                 case 'presentations/presentation/feedback-summary':
+                  if (summaryMode === 'revoked') {
+                    return throwError(() => new HttpErrorResponse({ status: 403 }));
+                  }
+                  if (summaryMode === 'available') {
+                    return of({
+                      responses: 1,
+                      questions: [{
+                        fieldKey: 'number', labels: ['Withdrawn rating'], denominator: 1, mean: 17,
+                        statistics: {
+                          mean: '17', median: '17', lowerQuartile: '17', upperQuartile: '17',
+                          populationStandardDeviation: 0, modes: ['17'], frequencies: [{ value: '17', responses: 1 }],
+                        },
+                      }],
+                    });
+                  }
                   return of({ responses: 1, questions: [] });
                 case 'feedback/inbox':
                   return of({
@@ -101,5 +124,22 @@ describe('AQ historical answer labels', () => {
     if (path === '/inbox') {
       expect(harness.routeNativeElement!.textContent).not.toContain('Moderated question');
     }
+  });
+
+  it('clears the rendered chart and table when the protected summary refresh is denied', async () => {
+    summaryMode = 'available';
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    expect(root.querySelector('.aq-box-plot')).not.toBeNull();
+    expect(root.querySelector('.aq-box-values')?.textContent).toContain('17');
+
+    summaryMode = 'revoked';
+    feedbackClearer!();
+    harness.detectChanges();
+
+    expect(root.querySelector('.aq-box-plot')).toBeNull();
+    expect(root.querySelector('.aq-box-values')).toBeNull();
+    expect(root.textContent).not.toContain('Withdrawn rating');
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('フィードバックを表示できません');
   });
 });
