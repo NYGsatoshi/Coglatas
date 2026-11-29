@@ -27,6 +27,19 @@ describe('AQ historical answer labels', () => {
         value: ['internal-unavailable-key'],
         choiceLabels: [null],
       },
+      { id: 'answer-legacy-list', fieldKey: 'internal-legacy', visibility: 'visible', value: ['internal-legacy-option'] },
+      { id: 'answer-text', fieldKey: 'internal-text', label: 'Note', visibility: 'visible', value: 'Keep the examples' },
+      { id: 'answer-number', fieldKey: 'internal-number', label: 'Rating', visibility: 'visible', value: 0 },
+      { id: 'answer-true', fieldKey: 'internal-true', label: 'Readable', visibility: 'visible', value: true },
+      { id: 'answer-false', fieldKey: 'internal-false', label: 'Too long', visibility: 'visible', value: false },
+      { id: 'answer-empty', fieldKey: 'internal-empty', label: 'Optional', visibility: 'visible' },
+      {
+        id: 'answer-hidden',
+        fieldKey: 'internal-hidden',
+        label: 'Moderated question',
+        visibility: 'hidden',
+        visibilityVersionNo: 2,
+      },
     ],
   };
 
@@ -74,5 +87,19 @@ describe('AQ historical answer labels', () => {
     expect(text).toContain('Published option label');
     expect(text).toContain('選択肢名を確認できません');
     expect(text).not.toContain('internal-');
+  });
+
+  it.each([
+    ['/feedback/presentation',
+      ['Note Keep the examples', 'Rating 0', 'Readable はい', 'Too long いいえ', 'Optional', 'Moderated question · 非表示']],
+    ['/inbox', ['Keep the examples', '0', 'はい', 'いいえ', '']],
+  ])('preserves ordinary answer rendering and visibility on %s', async (path, expected) => {
+    const harness = await RouterTestingHarness.create(path);
+    const paragraphs = Array.from(harness.routeNativeElement!.querySelectorAll('p'), row => row.textContent!.trim());
+    expect(paragraphs).toEqual(expect.arrayContaining(expected));
+    expect(paragraphs.filter(text => text.includes('選択肢名を確認できません'))).toHaveLength(2);
+    if (path === '/inbox') {
+      expect(harness.routeNativeElement!.textContent).not.toContain('Moderated question');
+    }
   });
 });
