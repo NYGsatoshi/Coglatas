@@ -166,7 +166,7 @@ def normalize_document(document: Any, operations: dict) -> dict:
 
 
 def reference(value: Any) -> bool:
-    return token(value, r'https://github\.com/NYGsatoshi/Coglatas/(?:issues|pull)/[1-9][0-9]*(?:#issuecomment-[1-9][0-9]*)?')
+    return token(value, r'https://github\.com/Coglatate/Coglatas/(?:issues|pull)/[1-9][0-9]*(?:#issuecomment-[1-9][0-9]*)?')
 
 
 def validate_policy(policy: Any, operations: dict, evaluated_at: str) -> list[dict]:
