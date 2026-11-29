@@ -48,6 +48,7 @@ interface ReportQueueEntry {
 }
 interface Recipient { recipientRef: string; label: string }
 interface ExportRequest { exportRequestId: string }
+type ExportFormat = 'csv' | 'json' | 'xlsx';
 interface ExportStatus { state: 'queued' | 'building' | 'ready' | 'failed' | 'expired' | 'revoked' }
 interface Summary { responses: number; questions: QuestionSummary[] }
 interface Comparison {
@@ -413,6 +414,7 @@ export class AqFeedbackHome {
           @if (exportId()) {
             <button type="button" [disabled]="actionBusy()" (click)="receiveExport('csv')">CSVを確認・保存</button>
             <button type="button" [disabled]="actionBusy()" (click)="receiveExport('json')">JSONを確認・保存</button>
+            <button type="button" [disabled]="actionBusy()" (click)="receiveExport('xlsx')">XLSXを確認・保存</button>
           }
         }
         @if (shared().length) {
@@ -586,7 +588,7 @@ export class AqFeedbackDetail {
     }, createCryptographicUuid()), '出力を要求しました。', result => this.exportId.set(result.exportRequestId));
   }
 
-  protected receiveExport(format: 'csv' | 'json'): void {
+  protected receiveExport(format: ExportFormat): void {
     const path = 'presentation-feedback-exports/' + aqSegment(this.exportId());
     this.perform(this.api.read<ExportStatus>(path), '出力状態を確認しました。', result => {
       if (result.state !== 'ready') {

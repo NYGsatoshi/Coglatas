@@ -179,8 +179,12 @@ public sealed class FeedbackCsvService(
         if (!package.IsSuccess)
             return package.ErrorDetail?.Code == "ConcurrentModification" ? Expired<FeedbackCsvFile>() : package;
 
-        var action = format == FeedbackExportFormat.Json
-            ? "SurveyFeedbackJsonDeliveryAuthorized" : "SurveyFeedbackCsvDeliveryAuthorized";
+        var action = format switch
+        {
+            FeedbackExportFormat.Json => "SurveyFeedbackJsonDeliveryAuthorized",
+            FeedbackExportFormat.Xlsx => "SurveyFeedbackXlsxDeliveryAuthorized",
+            _ => "SurveyFeedbackCsvDeliveryAuthorized"
+        };
         await AuditAsync(export.Actor, export.Scope, action, grant.Id, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

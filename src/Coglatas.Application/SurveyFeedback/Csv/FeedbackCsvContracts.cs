@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Coglatas.Application.Common;
 using Coglatas.Domain.Entities;
@@ -26,7 +27,16 @@ public sealed record FeedbackCsvFile(byte[] Content, string SourceDigest);
 public enum FeedbackExportFormat
 {
     Csv,
-    Json
+    Json,
+    Xlsx
+}
+
+internal readonly record struct FeedbackExportCell(string Value, JsonValueKind Kind);
+
+internal interface IFeedbackExportAttachment : IDisposable
+{
+    bool TryWriteRow(FeedbackExportCell[] cells, string[] authorizedValues);
+    bool TryComplete();
 }
 
 public sealed record FeedbackCsvTarget(Guid Id, long VersionNo, bool ResultsStopped);

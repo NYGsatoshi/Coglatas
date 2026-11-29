@@ -114,7 +114,7 @@ describe('AQ historical answer labels', () => {
       expect(harness.routeNativeElement!.textContent).not.toContain('Moderated question');
     }
   });
-  it('prepares authorized aggregate JSON and obtains a keyed grant before saving', async () => {
+  it.each(['json', 'xlsx'])('prepares an authorized aggregate and obtains a keyed grant before saving %s', async format => {
     const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-aq-export');
     let filename = '';
     const linkClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
@@ -126,16 +126,16 @@ describe('AQ historical answer labels', () => {
       const button = (label: string) => [...root.querySelectorAll('button')]
         .find(item => item.textContent?.trim() === label);
       expect(button('詳細を準備')).toBeUndefined();
-      expect(button('JSONを確認・保存')).toBeUndefined();
+      expect(button(format.toUpperCase() + 'を確認・保存')).toBeUndefined();
       button('集計を準備')!.click();
       harness.detectChanges();
-      button('JSONを確認・保存')!.click();
+      button(format.toUpperCase() + 'を確認・保存')!.click();
       expect(command).toHaveBeenNthCalledWith(1, 'POST', 'presentations/presentation/feedback-export',
         expect.objectContaining({ mode: 'aggregate' }), expect.any(String));
       expect(command).toHaveBeenNthCalledWith(2, 'POST', 'presentation-feedback-exports/export/download-grants',
         {}, expect.any(String));
-      expect(download).toHaveBeenCalledWith('presentation-feedback-exports/export/download-grants/grant/content', { format: 'json' });
-      expect(filename).toBe('presentation-feedback.json');
+      expect(download).toHaveBeenCalledWith('presentation-feedback-exports/export/download-grants/grant/content', { format });
+      expect(filename).toBe('presentation-feedback.' + format);
     } finally {
       linkClick.mockRestore();
       createUrl.mockRestore();

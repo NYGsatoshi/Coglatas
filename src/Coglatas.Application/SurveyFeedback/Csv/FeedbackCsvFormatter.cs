@@ -12,7 +12,7 @@ namespace Coglatas.Application.SurveyFeedback.Csv;
 public static class FeedbackCsvFormatter
 {
     internal const int MaxRows = 5_000;
-    private const int MaxBytes = 2 * 1024 * 1024;
+    internal const int MaxBytes = 2 * 1024 * 1024;
     private static readonly UTF8Encoding CsvEncoding = new(encoderShouldEmitUTF8Identifier: true);
     private static readonly JsonSerializerOptions SnapshotOptions = new(JsonSerializerDefaults.Web);
     private static readonly FrozenSet<string> AggregateColumns = FrozenSet.ToFrozenSet(
@@ -47,11 +47,11 @@ public static class FeedbackCsvFormatter
         if (context.AuthorizationState != RedactionAuthorizationState.Allowed ||
             columns.Any(column => !AllowsColumn(context.FieldAccessPolicy, column)))
         {
-            return RestrictedField();
+            return Failure(RestrictedField());
         }
 
         if (source.Targets.Count > MaxRows || source.Submissions.Count > MaxRows || source.Answers.Count > MaxRows)
-            return TooLarge();
+            return Failure(TooLarge());
 
         // The source adapter already removes hidden answers. Keep the output projection
         // fail-closed against alternate adapters and unexpected persisted state.
@@ -61,15 +61,33 @@ public static class FeedbackCsvFormatter
             : DetailRows(source.Submissions, answers, columns);
 
         using var output = new MemoryStream();
-        using var jsonOutput = format == FeedbackExportFormat.Json ? new MemoryStream() : null;
-        using var json = jsonOutput is null ? null : new Utf8JsonWriter(jsonOutput);
-        if (json is not null)
-            StartJson(json, request.Mode!, columns);
-
+        using var alternate = format == FeedbackExportFormat.Csv ? null : new MemoryStream();
+        using var attachment = format switch
+        {
+            FeedbackExportFormat.Json => (IFeedbackExportAttachment)new FeedbackJsonAttachment(alternate!, request.Mode!, columns),
+            FeedbackExportFormat.Xlsx => new FeedbackXlsxAttachment(alternate!, columns),
+            FeedbackExportFormat.Csv => null,
+            _ => throw new ArgumentOutOfRangeException(nameof(format))
+        };
         output.Write(CsvEncoding.GetPreamble());
         if (!TryWrite(output, columns))
-            return TooLarge();
+            return Failure(TooLarge());
 
+        var rejected = WriteAuthorizedRows(rows, columns, redaction, context, output, attachment);
+        if (rejected is not null)
+            return Failure(rejected);
+        if (attachment?.TryComplete() == false)
+            return Failure(TooLarge());
+
+        // The original CSV fingerprint remains the format-independent grant boundary.
+        var csv = output.ToArray();
+        return Result<FeedbackCsvFile>.Success(new FeedbackCsvFile(alternate?.ToArray() ?? csv, DescribeSource(source, csv)));
+    }
+
+    private static ApplicationErrorDetail? WriteAuthorizedRows(IEnumerable<IEnumerable<FeedbackExportCell>> rows,
+        IReadOnlyList<string> columns, IRedactionService redaction, AuthorizationContext context, MemoryStream output,
+        IFeedbackExportAttachment? attachment)
+    {
         var count = 0;
         foreach (var row in rows)
         {
@@ -86,25 +104,13 @@ public static class FeedbackCsvFormatter
                 columns.Any(column => !safe.ContainsKey(RedactionField(column))))
                 return RestrictedField();
 
-            if (!TryWrite(output, columns.Select((column, index) => ToCsv(cells[index], safe[RedactionField(column)]))))
+            var authorized = columns.Select(column => safe[RedactionField(column)]).ToArray();
+            if (!TryWrite(output, authorized.Select((value, index) => ToCsv(cells[index], value))))
                 return TooLarge();
-
-            if (json is not null && !TryWriteJsonRow(json, columns, cells, safe))
-                return TooLarge();
-        }
-
-        if (json is not null)
-        {
-            json.WriteEndArray();
-            json.WriteEndObject();
-            json.Flush();
-            if (json.BytesCommitted > MaxBytes)
+            if (attachment?.TryWriteRow(cells, authorized) == false)
                 return TooLarge();
         }
-
-        // The original CSV fingerprint remains the format-independent grant boundary.
-        var csv = output.ToArray();
-        return Result<FeedbackCsvFile>.Success(new FeedbackCsvFile(jsonOutput?.ToArray() ?? csv, DescribeSource(source, csv)));
+        return null;
     }
 
     private static string RedactionField(string column) => column == "answerValue" ? "body" : column;
@@ -114,11 +120,13 @@ public static class FeedbackCsvFormatter
             column is "answerValue" ? CanonicalDataClassification.Confidential : CanonicalDataClassification.Internal,
             column);
 
-    private static Result<FeedbackCsvFile> RestrictedField() =>
-        Result<FeedbackCsvFile>.Failure(new ApplicationErrorDetail(
-            "RestrictedFieldDenied", "This export field is unavailable."));
+    private static Result<FeedbackCsvFile> Failure(ApplicationErrorDetail detail) =>
+        Result<FeedbackCsvFile>.Failure(detail);
 
-    private static IEnumerable<IEnumerable<ExportCell>> AggregateRows(
+    private static ApplicationErrorDetail RestrictedField() =>
+        new("RestrictedFieldDenied", "This export field is unavailable.");
+
+    private static IEnumerable<IEnumerable<FeedbackExportCell>> AggregateRows(
         int count, FeedbackCsvAnswer[] answers, IReadOnlyList<string> columns)
     {
         var definitions = answers.GroupBy(answer => answer.FieldKey, StringComparer.Ordinal)
@@ -161,7 +169,7 @@ public static class FeedbackCsvFormatter
         }
     }
 
-    private static IEnumerable<IEnumerable<ExportCell>> DetailRows(
+    private static IEnumerable<IEnumerable<FeedbackExportCell>> DetailRows(
         IReadOnlyList<FeedbackCsvSubmission> submissions, FeedbackCsvAnswer[] answers, IReadOnlyList<string> columns)
     {
         var bySubmission = submissions.ToDictionary(item => item.Id);
@@ -181,7 +189,7 @@ public static class FeedbackCsvFormatter
         }
     }
 
-    private static ExportCell FormatAnswer(FeedbackCsvAnswer answer)
+    private static FeedbackExportCell FormatAnswer(FeedbackCsvAnswer answer)
     {
         using var document = JsonDocument.Parse(answer.ValueJson);
         var value = document.RootElement;
@@ -197,54 +205,13 @@ public static class FeedbackCsvFormatter
         };
     }
 
-    private readonly record struct ExportCell(string Value, JsonValueKind Kind);
+    private static readonly FeedbackExportCell Missing = new("", JsonValueKind.Null);
 
-    private static readonly ExportCell Missing = new("", JsonValueKind.Null);
+    private static FeedbackExportCell Text(string value) => new(value, JsonValueKind.String);
+    private static FeedbackExportCell Numeric(string value) => new(value, JsonValueKind.Number);
 
-    private static ExportCell Text(string value) => new(value, JsonValueKind.String);
-    private static ExportCell Numeric(string value) => new(value, JsonValueKind.Number);
-
-    private static string ToCsv(ExportCell cell, string safeValue) =>
+    private static string ToCsv(FeedbackExportCell cell, string safeValue) =>
         cell.Kind is JsonValueKind.String or JsonValueKind.Array ? ProtectText(safeValue) : safeValue;
-
-    private static void StartJson(Utf8JsonWriter writer, string mode, IReadOnlyList<string> columns)
-    {
-        writer.WriteStartObject();
-        writer.WriteNumber("schemaVersion", 1);
-        writer.WriteString("mode", mode);
-        writer.WriteString("timeZone", "UTC");
-        writer.WriteStartArray("columns");
-        foreach (var column in columns)
-            writer.WriteStringValue(column);
-        writer.WriteEndArray();
-        writer.WriteStartArray("rows");
-    }
-
-    private static bool TryWriteJsonRow(Utf8JsonWriter writer, IReadOnlyList<string> columns,
-        ExportCell[] cells, IReadOnlyDictionary<string, string> safe)
-    {
-        writer.WriteStartObject();
-        for (var index = 0; index < columns.Count; index++)
-        {
-            var column = columns[index];
-            writer.WritePropertyName(column);
-            var safeValue = safe[RedactionField(column)];
-            switch (cells[index].Kind)
-            {
-                case JsonValueKind.String:
-                    writer.WriteStringValue(safeValue);
-                    break;
-                case JsonValueKind.Null:
-                    writer.WriteNullValue();
-                    break;
-                default:
-                    writer.WriteRawValue(safeValue);
-                    break;
-            }
-        }
-        writer.WriteEndObject();
-        return writer.BytesCommitted + writer.BytesPending <= MaxBytes;
-    }
 
     private static string ProtectText(string value)
     {
@@ -309,8 +276,8 @@ public static class FeedbackCsvFormatter
         return Convert.ToHexString(SHA256.HashData(version.GetBuffer().AsSpan(0, (int)version.Length)));
     }
 
-    private static Result<FeedbackCsvFile> TooLarge() =>
-        Result<FeedbackCsvFile>.Failure(new ApplicationErrorDetail("ExportTooLarge", "The export exceeds the supported bounds."));
+    private static ApplicationErrorDetail TooLarge() =>
+        new("ExportTooLarge", "The export exceeds the supported bounds.");
 
     private static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);
 }

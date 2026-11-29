@@ -21,6 +21,8 @@ namespace Coglatas.Web.Controllers;
 [ProducesResponseType<RateLimitResponse>(StatusCodes.Status429TooManyRequests, "application/json")]
 public sealed class FeedbackCsvController(FeedbackCsvService exports) : ControllerBase
 {
+    internal const string WorkbookContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
     [HttpPost("presentations/{id:guid}/feedback-export")]
     [RequiresAqProtectedIdempotencyKey]
     [RequestSizeLimit(4096)]
@@ -84,18 +86,27 @@ public sealed class FeedbackCsvController(FeedbackCsvService exports) : Controll
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
     public async Task<IActionResult> Download(Guid id, Guid grantId, string? format, CancellationToken cancellationToken)
     {
-        if (format is not (null or "csv" or "json"))
-            return Fail(Result<FeedbackCsvFile>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select csv or json.")));
+        FeedbackExportFormat? representation = format switch
+        {
+            null or "csv" => FeedbackExportFormat.Csv,
+            "json" => FeedbackExportFormat.Json,
+            "xlsx" => FeedbackExportFormat.Xlsx,
+            _ => null
+        };
+        if (representation is not { } exportFormat)
+            return Fail(Result<FeedbackCsvFile>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select csv, json or xlsx.")));
 
-        var json = format == "json";
-        var result = await exports.DownloadAsync(id, grantId,
-            json ? FeedbackExportFormat.Json : FeedbackExportFormat.Csv, cancellationToken);
+        var result = await exports.DownloadAsync(id, grantId, exportFormat, cancellationToken);
         if (!result.IsSuccess)
             return Fail(result);
 
-        return json
-            ? File(result.Value!.Content, "application/json; charset=utf-8", "presentation-feedback.json")
-            : File(result.Value!.Content, "text/csv; charset=utf-8", "presentation-feedback.csv");
+        var content = result.Value!.Content;
+        return exportFormat switch
+        {
+            FeedbackExportFormat.Json => File(content, "application/json; charset=utf-8", "presentation-feedback.json"),
+            FeedbackExportFormat.Xlsx => File(content, WorkbookContentType, "presentation-feedback.xlsx"),
+            _ => File(content, "text/csv; charset=utf-8", "presentation-feedback.csv")
+        };
     }
 
     private IActionResult Fail<T>(Result<T> result)

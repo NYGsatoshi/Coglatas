@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Coglatas.Web.Controllers;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 
@@ -15,9 +16,13 @@ public sealed class FeedbackExportOpenApiOperationTransformer : IOpenApiOperatio
             response is not OpenApiResponse attachment)
             return Task.CompletedTask;
 
-        attachment.Description = "UTF-8 CSV attachment by default. Select format=json for the versioned JSON attachment.";
+        attachment.Description = "CSV attachment by default. Select JSON or XLSX with the format parameter.";
         attachment.Content ??= new Dictionary<string, IOpenApiMediaType>();
         attachment.Content["application/json"] = new OpenApiMediaType { Schema = JsonAttachmentSchema() };
+        attachment.Content[FeedbackCsvController.WorkbookContentType] = new OpenApiMediaType
+        {
+            Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" }
+        };
         var format = operation.Parameters?.OfType<OpenApiParameter>().SingleOrDefault(parameter =>
             parameter.In == ParameterLocation.Query && parameter.Name == "format");
         if (format is not null)
@@ -26,7 +31,7 @@ public sealed class FeedbackExportOpenApiOperationTransformer : IOpenApiOperatio
             format.Schema = new OpenApiSchema
             {
                 Type = JsonSchemaType.String,
-                Enum = [JsonValue.Create("csv"), JsonValue.Create("json")],
+                Enum = [JsonValue.Create("csv"), JsonValue.Create("json"), JsonValue.Create("xlsx")],
                 Default = JsonValue.Create("csv")
             };
         }

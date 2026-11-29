@@ -1,5 +1,7 @@
+using System.IO.Compression;
 using System.Net;
 using System.Text.Json;
+using System.Xml.Linq;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
@@ -63,6 +65,19 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
             Assert.Equal("Synthetic question", exportRow.GetProperty("questionLabel").GetString());
             Assert.Equal("=fictional input", exportRow.GetProperty("answerValue").GetString());
 
+            using var spreadsheet = await host.Client.GetAsync(delivery + "?format=xlsx");
+            Assert.Equal(HttpStatusCode.OK, spreadsheet.StatusCode);
+            Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                spreadsheet.Content.Headers.ContentType!.MediaType);
+            Assert.Equal("presentation-feedback.xlsx", spreadsheet.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
+            using var spreadsheetBytes = new MemoryStream(await spreadsheet.Content.ReadAsByteArrayAsync());
+            using var workbook = new ZipArchive(spreadsheetBytes);
+            using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+            var document = XDocument.Load(sheet);
+            XNamespace x = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+            Assert.Empty(document.Descendants(x + "f"));
+            Assert.Contains(document.Descendants(x + "t"), value => value.Value == "=fictional input");
+
             using var unsupportedFormat = await host.Client.GetAsync(delivery + "?format=xml");
             Assert.Equal(HttpStatusCode.BadRequest, unsupportedFormat.StatusCode);
 
@@ -90,6 +105,8 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
             using var staleJson = await host.Client.GetAsync(delivery + "?format=json");
             Assert.Equal(HttpStatusCode.Gone, staleJson.StatusCode);
             Assert.DoesNotContain("fictional input", await staleJson.Content.ReadAsStringAsync());
+            using var staleWorkbook = await host.Client.GetAsync(delivery + "?format=xlsx");
+            Assert.Equal(HttpStatusCode.Gone, staleWorkbook.StatusCode);
         });
 
     [PostgreSqlFact]
