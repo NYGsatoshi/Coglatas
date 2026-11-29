@@ -84,6 +84,21 @@ public sealed class FeedbackCsvFormatterTests
     }
 
     [Fact]
+    public void AggregateMeanKeepsInvariantFixedPointForTinyDecimalValues()
+    {
+        var first = Submission();
+        var second = Submission();
+        var original = new FeedbackCsvAnswer(Guid.NewGuid(), first.Id, Guid.NewGuid(), "precise", "Precise score",
+            SurveyFieldType.Number, "[]", "1e-28", 1, false);
+        var other = original with { Id = Guid.NewGuid(), SubmissionId = second.Id, ValueJson = "3e-28" };
+
+        var result = Format(new("aggregate", ["numericMean"]), Snapshot([first, second], [original, other]));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("\uFEFF\"numericMean\"\r\n\"0.0000000000000000000000000002\"\r\n", Encoding.UTF8.GetString(result.Value!.Content));
+    }
+
+    [Fact]
     public void PermissionSensitiveColumnsAndTotalBoundsFailClosed()
     {
         var restricted = Format(new("detail", ["respondentName"]), Snapshot([], []));

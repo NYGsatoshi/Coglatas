@@ -136,7 +136,7 @@ public static class FeedbackCsvFormatter
                     "choiceKey" => ProtectText(choice?.OptionKey ?? ""),
                     "choiceLabel" => choice is null ? "" : ProtectText(options.GetValueOrDefault(choice.OptionKey, "")),
                     "choiceCount" => choice is null ? "" : Number(choice.Responses),
-                    "numericMean" => question.Mean?.ToString(CultureInfo.InvariantCulture) ?? "",
+                    "numericMean" => question.Mean?.ToString("0.############################", CultureInfo.InvariantCulture) ?? "",
                     _ => ""
                 });
             }
