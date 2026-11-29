@@ -53,10 +53,10 @@ function isAccessLost(error: unknown): boolean {
   return httpStatus === 401 || httpStatus === 403 || httpStatus === 404;
 }
 
-function localDateTime(value: string): string {
+function utcDateTime(value: string): string {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return '';
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, -1);
+  return date.toISOString().slice(0, -1);
 }
 
 class ManagementList<T> {
@@ -361,7 +361,7 @@ export class AqManagement {
     if (trigger) this.presentationEditTrigger = trigger;
     const { title, venue, startAt, endAt } = source.presentation;
     this.presentationConflict.set(false);
-    this.presentationEdit.set({ source, title, venue: venue ?? '', start: localDateTime(startAt), end: localDateTime(endAt) });
+    this.presentationEdit.set({ source, title, venue: venue ?? '', start: utcDateTime(startAt), end: utcDateTime(endAt) });
     afterNextRender(() => this.presentationEditTitle()?.nativeElement.focus(), { injector: this.injector });
   }
 
@@ -384,7 +384,7 @@ export class AqManagement {
     this.act(this.api.read<Presentation>(this.presentationPath(id)), this.copy.presentationReloaded, result => {
       this.replacePresentation(result);
       this.beginPresentationEdit(result);
-    }, false, error => this.handlePresentationEditError(error, id));
+    }, false, error => this.handlePresentationEditError(error));
   }
 
   protected savePresentationEdit(event: Event): void {
@@ -394,10 +394,10 @@ export class AqManagement {
     const { id, startAt, endAt } = edit.source.presentation;
     const title = edit.title.trim();
     const venue = edit.venue.trim();
-    const unchangedStart = edit.start === localDateTime(startAt);
-    const unchangedEnd = edit.end === localDateTime(endAt);
-    const start = new Date(unchangedStart ? startAt : edit.start);
-    const end = new Date(unchangedEnd ? endAt : edit.end);
+    const unchangedStart = edit.start === utcDateTime(startAt);
+    const unchangedEnd = edit.end === utcDateTime(endAt);
+    const start = new Date(unchangedStart ? startAt : edit.start + 'Z');
+    const end = new Date(unchangedEnd ? endAt : edit.end + 'Z');
     if (!title || title.length > 200 || venue.length > 300 || !(start < end)) {
       this.failed.set(true);
       return;
@@ -412,7 +412,7 @@ export class AqManagement {
     }), this.copy.presentationSaved, result => {
       this.replacePresentation(result);
       this.cancelPresentationEdit(true);
-    }, false, error => this.handlePresentationEditError(error, id));
+    }, false, error => this.handlePresentationEditError(error));
   }
 
   private presentationPath(id: string): string {
@@ -423,14 +423,10 @@ export class AqManagement {
     this.presentations.items.update(items => items.map(row => row.presentation.id === item.presentation.id ? item : row));
   }
 
-  private handlePresentationEditError(error: unknown, id: string): void {
+  private handlePresentationEditError(error: unknown): void {
     const { httpStatus } = normalizeApiError(error);
     if (httpStatus === 409) this.presentationConflict.set(true);
-    if (httpStatus === 401 || httpStatus === 403) this.clearEventAccess();
-    if (httpStatus === 404) {
-      this.presentations.items.update(items => items.filter(row => row.presentation.id !== id));
-      this.cancelPresentationEdit();
-    }
+    if (isAccessLost(error)) this.clearEventAccess();
   }
 
   protected rotateProgram(): void {

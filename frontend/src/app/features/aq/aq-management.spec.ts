@@ -335,11 +335,12 @@ describe('AqManagement workspace navigation', () => {
     expect(command.mock.calls.map(([, , body]) => body.expectedVersionNo)).toEqual([1, 2]);
   });
 
-  it('validates changed times locally and removes the editor when server authority is withdrawn', async () => {
+  it('validates changed UTC times and clears protected event rows after an indistinguishable 404', async () => {
     const first = { presentation: { id: 'talk', title: 'Synthetic presentation',
-      startAt: new Date('2026-11-29T08:00').toISOString(), endAt: new Date('2026-11-29T09:00').toISOString() }, versionNo: 1 };
-    read.mockImplementation(path => path === 'events/event/presentations' ? of({ items: [first] }) : readDefault(path));
-    command.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 403 })));
+      startAt: '2026-03-08T08:00:00Z', endAt: '2026-03-08T09:00:00Z' }, versionNo: 1 };
+    const second = { presentation: { ...first.presentation, id: 'other-talk', title: 'Other protected presentation' }, versionNo: 2 };
+    read.mockImplementation(path => path === 'events/event/presentations' ? of({ items: [first, second] }) : readDefault(path));
+    command.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
 
     const harness = await RouterTestingHarness.create('/manage/event');
     const root = harness.routeNativeElement!;
@@ -353,16 +354,17 @@ describe('AqManagement workspace navigation', () => {
       harness.detectChanges();
     };
 
-    changeStart('2026-11-29T10:15');
+    changeStart('2026-03-08T10:15');
     expect(command).not.toHaveBeenCalled();
-    changeStart('2026-11-29T07:15');
+    changeStart('2026-03-08T02:30');
     expect(command).toHaveBeenCalledWith('PATCH', 'events/event/presentations/talk', {
       expectedVersionNo: 1,
       schedule: { title: first.presentation.title, venue: null,
-        startAt: new Date('2026-11-29T07:15').toISOString(), endAt: first.presentation.endAt },
+        startAt: '2026-03-08T02:30:00.000Z', endAt: first.presentation.endAt },
     });
     expect(root.querySelector('[data-testid="aq-presentation-edit-start"]')).toBeNull();
     expect(root.textContent).not.toContain(first.presentation.title);
+    expect(root.textContent).not.toContain(second.presentation.title);
     expect(root.querySelector('[role="alert"]')).not.toBeNull();
   });
 });
