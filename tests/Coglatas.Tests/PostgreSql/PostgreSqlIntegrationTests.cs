@@ -1,6 +1,9 @@
+using Coglatas.Application.Channels;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
+using Coglatas.Application.Groups;
 using Coglatas.Application.Search;
+using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Infrastructure.Persistence;
@@ -174,6 +177,22 @@ public sealed class PostgreSqlIntegrationTests
         AssertSearchContains(items, SearchResultType.Task, tenantAData.Task.Id, "Tenant A task search result was missing.");
         AssertSearchContains(items, SearchResultType.Artifact, tenantAData.Artifact.Id, "Tenant A artifact search result was missing.");
 
+        var workspaces = new WorkspaceRepository(dbContext);
+        var groups = new GroupRepository(dbContext);
+        var directChannelAuthorization = new ChannelAuthorizationService(
+            new ChannelRepository(dbContext),
+            groups,
+            new GroupAuthorizationService(
+                groups,
+                workspaces,
+                new WorkspaceAuthorizationService(new UserRepository(dbContext), workspaces)));
+        await AssertChannelReadParityAsync(
+            directChannelAuthorization,
+            search,
+            userA.Id,
+            tenantAData,
+            expectedVisible: true);
+
         AssertSearchDoesNotContain(items, SearchResultType.Workspace, tenantBData.Workspace.Id, "Tenant A search leaked Tenant B workspace.");
         AssertSearchDoesNotContain(items, SearchResultType.Group, tenantBData.Group.Id, "Tenant A search leaked Tenant B group.");
         AssertSearchDoesNotContain(items, SearchResultType.Channel, tenantBData.Channel.Id, "Tenant A search leaked Tenant B channel.");
@@ -272,6 +291,66 @@ public sealed class PostgreSqlIntegrationTests
         Assert.True(revokedFilteredFileResult.IsSuccess, revokedFilteredFileResult.Error);
         Assert.Empty(revokedFilteredFileResult.Value!.Items);
         Assert.Equal(0, revokedFilteredFileResult.Value.TotalCount);
+
+        await AssertChannelReadParityAsync(
+            directChannelAuthorization,
+            search,
+            userA.Id,
+            tenantAData,
+            expectedVisible: false);
+
+        membership = await dbContext.WorkspaceMembers.SingleAsync(member =>
+            member.WorkspaceId == tenantAData.Workspace.Id && member.UserId == userA.Id);
+        membership.Status = MembershipStatus.Active;
+        membership.Role = WorkspaceRole.Member;
+        await dbContext.SaveChangesAsync();
+        dbContext.ChangeTracker.Clear();
+
+        await AssertChannelReadParityAsync(
+            directChannelAuthorization,
+            search,
+            userA.Id,
+            tenantAData,
+            expectedVisible: true);
+
+        var group = await dbContext.Groups.SingleAsync(item => item.Id == tenantAData.Group.Id);
+        group.Status = GroupStatus.Archived;
+        await dbContext.SaveChangesAsync();
+        dbContext.ChangeTracker.Clear();
+
+        await AssertChannelReadParityAsync(
+            directChannelAuthorization,
+            search,
+            userA.Id,
+            tenantAData,
+            expectedVisible: false);
+
+        group = await dbContext.Groups.SingleAsync(item => item.Id == tenantAData.Group.Id);
+        group.Status = GroupStatus.Active;
+        var channel = await dbContext.Channels.SingleAsync(item => item.Id == tenantAData.Channel.Id);
+        channel.Type = ChannelType.Private;
+        await dbContext.SaveChangesAsync();
+        dbContext.ChangeTracker.Clear();
+
+        await AssertChannelReadParityAsync(
+            directChannelAuthorization,
+            search,
+            userA.Id,
+            tenantAData,
+            expectedVisible: true);
+
+        var channelMember = await dbContext.ChannelMembers.SingleAsync(member =>
+            member.ChannelId == tenantAData.Channel.Id && member.UserId == userA.Id);
+        dbContext.ChannelMembers.Remove(channelMember);
+        await dbContext.SaveChangesAsync();
+        dbContext.ChangeTracker.Clear();
+
+        await AssertChannelReadParityAsync(
+            directChannelAuthorization,
+            search,
+            userA.Id,
+            tenantAData,
+            expectedVisible: false);
     }
 
     private sealed record SearchGraph(
@@ -366,6 +445,35 @@ public sealed class PostgreSqlIntegrationTests
 
     private static void AssertSearchDoesNotContain(IReadOnlyCollection<SearchResultItemResponse> items, SearchResultType type, Guid id, string message) =>
         Assert.False(items.Any(item => item.Type == type && item.Id == id), message);
+
+    private static async Task AssertChannelReadParityAsync(
+        IChannelAuthorizationService directAuthorization,
+        DbSearchService search,
+        Guid userId,
+        SearchGraph graph,
+        bool expectedVisible)
+    {
+        Assert.Equal(
+            expectedVisible,
+            await directAuthorization.CanViewChannel(userId, graph.Channel.Id));
+
+        foreach (var (type, id) in new[]
+                 {
+                     (SearchResultType.Channel, graph.Channel.Id),
+                     (SearchResultType.Post, graph.Post.Id)
+                 })
+        {
+            var result = await search.SearchAsync(new SearchRequest(
+                "securesearchneedle",
+                type,
+                WorkspaceId: graph.Workspace.Id,
+                PageSize: 50));
+            Assert.True(result.IsSuccess, result.Error);
+            Assert.Equal(
+                expectedVisible,
+                result.Value!.Items.Any(item => item.Type == type && item.Id == id));
+        }
+    }
 
     private sealed class TestCurrentUser(User user) : ICurrentUser
     {

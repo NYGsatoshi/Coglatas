@@ -127,12 +127,12 @@ public sealed class DbSearchService(
 
         if (ShouldInclude(request.Type, SearchResultType.Channel))
         {
-            items.AddRange(await SearchChannelsAsync(userId, isSystemAdmin, q, request, cancellationToken));
+            items.AddRange(await SearchChannelsAsync(userId, q, request, cancellationToken));
         }
 
         if (ShouldInclude(request.Type, SearchResultType.Post))
         {
-            items.AddRange(await SearchPostsAsync(userId, isSystemAdmin, q, request, cancellationToken));
+            items.AddRange(await SearchPostsAsync(userId, q, request, cancellationToken));
         }
 
         if (ShouldInclude(request.Type, SearchResultType.Message))
@@ -382,9 +382,9 @@ public sealed class DbSearchService(
             .ToListAsync(cancellationToken);
     }
 
-    private async Task<IReadOnlyList<SearchResultItemResponse>> SearchChannelsAsync(Guid userId, bool isSystemAdmin, string? q, SearchRequest request, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<SearchResultItemResponse>> SearchChannelsAsync(Guid userId, string? q, SearchRequest request, CancellationToken cancellationToken)
     {
-        var query = VisibleChannels(userId, isSystemAdmin);
+        var query = dbContext.VisibleChannelsFor(userId);
         query = ApplyScopeFilters(query, request, channel => channel.WorkspaceId, channel => channel.GroupId, null);
         if (request.GroupId.HasValue)
         {
@@ -403,9 +403,9 @@ public sealed class DbSearchService(
             .ToListAsync(cancellationToken);
     }
 
-    private async Task<IReadOnlyList<SearchResultItemResponse>> SearchPostsAsync(Guid userId, bool isSystemAdmin, string? q, SearchRequest request, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<SearchResultItemResponse>> SearchPostsAsync(Guid userId, string? q, SearchRequest request, CancellationToken cancellationToken)
     {
-        var visibleChannelIds = VisibleChannels(userId, isSystemAdmin).Select(channel => channel.Id);
+        var visibleChannelIds = dbContext.VisibleChannelsFor(userId).Select(channel => channel.Id);
         var query = dbContext.Posts.AsNoTracking()
             .Where(post => post.DeletedAt == null && visibleChannelIds.Contains(post.ChannelId))
             .Join(dbContext.Channels, post => post.ChannelId, channel => channel.Id, (post, channel) => new { post, channel });
@@ -973,20 +973,6 @@ public sealed class DbSearchService(
             .Select(comment => new SearchResultItemResponse(SearchResultType.Comment, comment.Id, comment.TargetType.ToString(), Snippet(comment.Body), $"/comments/{comment.Id}", comment.WorkspaceId, null, null, comment.CreatedAt, comment.AuthorUser!.DisplayName))
             .Take(100)
             .ToListAsync(cancellationToken);
-    }
-
-    private IQueryable<Domain.Entities.Channel> VisibleChannels(Guid userId, bool isSystemAdmin)
-    {
-        var query = dbContext.Channels.AsNoTracking().Where(channel => channel.DeletedAt == null && channel.Status == ChannelStatus.Active);
-        if (isSystemAdmin)
-        {
-            return query;
-        }
-
-        return query.Where(channel =>
-            ((channel.Type == ChannelType.Public || channel.Type == ChannelType.Announcement) &&
-                dbContext.GroupMembers.Any(member => member.GroupId == channel.GroupId && member.UserId == userId)) ||
-            dbContext.ChannelMembers.Any(member => member.ChannelId == channel.Id && member.UserId == userId));
     }
 
     private static bool ShouldInclude(SearchResultType requested, SearchResultType item)
