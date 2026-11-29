@@ -51,6 +51,8 @@ export const AQ_WORKSPACE_COPY = {
   programTargetRemoved: '発表一覧から回答リンクを外しました。',
   programPublish: '発表一覧を公開',
   programUnpublish: '発表一覧の公開を停止',
+  downloadProgramQr: '発表一覧のQR画像を保存',
+  programQrSaved: '発表一覧のQR画像を保存しました。',
   programPublished: '発表一覧を公開しました。',
   programReadinessCheck: '公開前の確認を実行',
   programReadinessReady: '公開できます。',
