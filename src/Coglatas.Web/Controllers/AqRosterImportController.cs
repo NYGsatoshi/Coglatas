@@ -41,8 +41,7 @@ public sealed class AqRosterImportController(
     {
         if (file is null || file.Length is <= 0 or > MaximumBytes || Request.Form.Files.Count != 1 || Request.Form.Count != 0)
             return Invalid("Provide one bounded CSV file.");
-        var rows = new List<AqRosterInput>();
-        var diagnostics = new List<AqRosterDiagnostic>();
+        AqRosterNormalizedRows? normalized;
         try
         {
             using var stream = file.OpenReadStream();
@@ -59,35 +58,32 @@ public sealed class AqRosterImportController(
             if (!header.SequenceEqual(Columns))
                 return Invalid("The roster CSV header is invalid.");
 
-            for (var row = 2; !parser.EndOfData; row++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (row > 65)
-                    return Invalid("The roster CSV contains too many rows.");
-                var fields = parser.ReadFields();
-                if (fields is not { Length: 4 } || !Guid.TryParseExact(fields[0], "D", out var presentationId)
-                    || presentationId == Guid.Empty || fields[1] is not ("presenter" or "reviewer")
-                    || (string.IsNullOrEmpty(fields[2]) == string.IsNullOrEmpty(fields[3])))
-                {
-                    diagnostics.Add(new(row, "InvalidRosterRow"));
-                    continue;
-                }
-                if (fields[2].Length > 0 && !Guid.TryParseExact(fields[2], "D", out _))
-                {
-                    diagnostics.Add(new(row, "InvalidPersonReference"));
-                    continue;
-                }
-                rows.Add(new(row, presentationId, fields[1],
-                    fields[2].Length == 0 ? null : Guid.Parse(fields[2]),
-                    fields[3].Length == 0 ? null : fields[3]));
-            }
+            normalized = AqRosterRowNormalizer.Normalize(ReadRows(parser, cancellationToken), cancellationToken);
         }
         catch (Exception error) when (error is MalformedLineException or DecoderFallbackException)
         {
             return Invalid("The roster CSV must use well-formed UTF-8 and quoted CSV syntax.");
         }
 
-        return Respond(await management.PreviewRosterAsync(eventId, rows, diagnostics, _previewCodec, cancellationToken));
+        if (normalized is null)
+            return Invalid("The roster CSV contains too many rows.");
+
+        return Respond(await management.PreviewRosterAsync(eventId, normalized.Rows, normalized.Diagnostics, _previewCodec, cancellationToken));
+    }
+
+    private static IEnumerable<AqRosterCells> ReadRows(TextFieldParser parser, CancellationToken cancellationToken)
+    {
+        for (var row = 2; !parser.EndOfData; row++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (row > AqRosterRowNormalizer.MaximumRows + 1)
+            {
+                // Preserve the row-limit diagnostic without parsing the first excess record.
+                yield return new AqRosterCells(row, null);
+                yield break;
+            }
+            yield return new AqRosterCells(row, parser.ReadFields());
+        }
     }
 
     [HttpPost("import-commit")]
