@@ -30,8 +30,14 @@ interface EventSettings {
   timeZone: string;
 }
 interface EventManagement { settings: EventSettings; versionNo: number; programCodeState: string }
+type ProgramField = 'title' | 'time' | 'venue' | 'timeZone';
+interface ProgramReadiness {
+  expectedVersionNo: number;
+  ready: boolean;
+  issues: { code: string; blocking: boolean; presentationTitle?: string }[];
+}
 interface Presentation {
-  presentation: { id: string; title: string };
+  presentation: { id: string; title: string; venue?: string };
   versionNo: number;
 }
 interface ResponseCapacity { limit: number | null; historyReconciled: boolean }
@@ -122,17 +128,27 @@ class ManagementList<T> {
   loadMore(read: (cursor: string) => Observable<Page<T>>, destroyRef: DestroyRef, onError: () => void): void {
     const cursor = this.nextCursor();
     if (!cursor || this.loading()) return;
+    this.load(read(cursor), destroyRef, onError, true);
+  }
+
+  loadFirst(read: Observable<Page<T>>, destroyRef: DestroyRef, onError: () => void): void {
+    this.reset();
+    this.load(read, destroyRef, onError, false);
+  }
+
+  private load(read: Observable<Page<T>>, destroyRef: DestroyRef, onError: () => void, append: boolean): void {
     const revision = this.revision;
     this.loading.set(true);
-    read(cursor).pipe(takeUntilDestroyed(destroyRef)).subscribe({
+    read.pipe(takeUntilDestroyed(destroyRef)).subscribe({
       next: page => {
         if (revision !== this.revision) return;
-        this.items.update(items => {
-          const byId = new Map(items.map(item => [this.key(item), item]));
+        if (append) {
+          const byId = new Map(this.items().map(item => [this.key(item), item]));
           for (const item of page.items) byId.set(this.key(item), item);
-          return [...byId.values()];
-        });
-        this.nextCursor.set(page.nextCursor ?? '');
+          this.replace({ ...page, items: [...byId.values()] });
+        } else {
+          this.replace(page);
+        }
         this.loading.set(false);
       },
       error: error => {
@@ -159,11 +175,25 @@ export class AqManagement {
   private readonly destroyRef = inject(DestroyRef);
   protected readonly data = signal<EventManagement | null>(null);
   protected readonly presentations = new ManagementList<Presentation>(item => item.presentation.id, () => this.clearEventAccess());
+  private readonly presentationSearchResults = new ManagementList<Presentation>(item => item.presentation.id, () => this.clearEventAccess());
+  protected readonly presentationSearchText = signal('');
+  protected readonly presentationSearch = signal('');
+  protected readonly presentationView = signal<'list' | 'grid'>('list');
+  protected readonly presentationList = computed(() => this.presentationSearch() ? this.presentationSearchResults : this.presentations);
   protected readonly campaigns = new ManagementList<Campaign>(item => item.id, () => this.clearEventAccess());
   protected readonly targets = new ManagementList<Target>(item => item.id, () => this.selectTarget(''));
   protected readonly approvals = new ManagementList<Approval>(item => item.invitation.id);
   protected readonly preview = signal<Preview | null>(null);
   protected readonly programCode = signal('');
+  protected readonly programFields = signal<{ versionNo: number; fields: string[] } | null>(null);
+  protected readonly programReadiness = signal<ProgramReadiness | null>(null);
+  protected readonly readinessLabels: Readonly<Record<string, string>> = this.copy.programReadinessIssues;
+  protected readonly programFieldOptions = [
+    { key: 'title', label: this.copy.programFieldTitle },
+    { key: 'time', label: this.copy.programFieldTime },
+    { key: 'venue', label: this.copy.programFieldVenue },
+    { key: 'timeZone', label: this.copy.programFieldTimeZone },
+  ] as const;
   protected readonly campaignId = signal('');
   protected readonly targetId = signal('');
   protected readonly selectedTarget = computed(() => this.targets.items().find(target => target.id === this.targetId()));
@@ -264,10 +294,13 @@ export class AqManagement {
       takeUntilDestroyed(),
     ).subscribe(id => {
       this.id = id;
+      this.presentationSearchText.set('');
+      this.presentationSearch.set('');
       this.projectId.set('');
       this.selectForm('');
       this.preview.set(null);
       this.programCode.set('');
+      this.programFields.set(null);
       this.selectCampaign('');
       this.receptionWindowError.set(null);
       this.load();
@@ -282,6 +315,7 @@ export class AqManagement {
     this.busy.set(true);
     this.failed.set(false);
     this.data.set(null);
+    this.programReadiness.set(null);
     this.resetEventLists();
     forkJoin({
       data: this.api.read<EventManagement>(root + '/feedback-settings').pipe(
@@ -309,9 +343,11 @@ export class AqManagement {
           this.selectCampaign('');
         }
         this.busy.set(false);
+        if (result.data && this.presentationSearch()) this.loadPresentationSearch();
       },
-      error: () => {
+      error: error => {
         if (generation !== this.generation) return;
+        if (isAccessLost(error)) this.clearEventAccess();
         this.busy.set(false);
         this.failed.set(true);
       },
@@ -355,8 +391,39 @@ export class AqManagement {
     this.loadMore(this.forms, 'forms', { eventId: this.id });
   }
 
+  protected searchPresentations(event: Event): void {
+    event.preventDefault();
+    if (this.busy() || !this.data()) return;
+    const search = this.presentationSearchText().trim();
+    if (!search) {
+      this.clearPresentationSearch();
+      return;
+    }
+    this.presentationSearch.set(search);
+    this.loadPresentationSearch();
+  }
+
+  protected clearPresentationSearch(): void {
+    this.presentationSearchText.set('');
+    this.presentationSearch.set('');
+    this.presentationSearchResults.reset();
+  }
+
+  private loadPresentationSearch(): void {
+    this.failed.set(false);
+    this.presentationSearchResults.loadFirst(
+      this.api.read<Page<Presentation>>(this.eventPath() + '/presentations', { search: this.presentationSearch() }),
+      this.destroyRef, () => this.failed.set(true));
+  }
+
+  protected loadMorePresentationResults(): void {
+    const search = this.presentationSearch();
+    this.loadMore(this.presentationList(), this.eventPath() + '/presentations', search ? { search } : {});
+  }
+
   private resetEventLists(): void {
     this.presentations.reset();
+    this.presentationSearchResults.reset();
     this.campaigns.reset();
     this.approvals.reset();
     this.forms.reset();
@@ -371,6 +438,9 @@ export class AqManagement {
     this.projectId.set('');
     this.preview.set(null);
     this.programCode.set('');
+    this.clearPresentationSearch();
+    this.programFields.set(null);
+    this.programReadiness.set(null);
     this.selectForm('');
     this.selectCampaign('');
     this.resetEventLists();
@@ -448,6 +518,57 @@ export class AqManagement {
       expectedVersionNo: settings.versionNo,
       [name]: checked,
     }), '設定を更新しました。');
+  }
+
+  protected checkProgramReadiness(): void {
+    if (!this.data() || this.programFields()) return;
+    this.programReadiness.set(null);
+    this.act(this.api.read<ProgramReadiness>(this.eventPath() + '/program-readiness'),
+      '', result => this.programReadiness.set(result), false,
+      error => this.handleProgramError(error));
+  }
+
+  protected canPublishProgram(): boolean {
+    const result = this.programReadiness();
+    return result?.ready === true && result.expectedVersionNo === this.data()?.versionNo && !this.programFields();
+  }
+
+  protected publishReadyProgram(): void {
+    const result = this.programReadiness();
+    if (!result || !this.canPublishProgram()) return;
+    this.act(this.api.command('PATCH', this.eventPath() + '/feedback-settings', {
+      expectedVersionNo: result.expectedVersionNo, programPublished: true,
+    }), this.copy.programPublished, undefined, true, error => {
+      this.programReadiness.set(null);
+      this.handleProgramError(error);
+    });
+  }
+
+  protected hasProgramField(field: ProgramField | 'presenterNames'): boolean {
+    return (this.programFields()?.fields ?? this.data()?.settings.publicFields ?? []).includes(field);
+  }
+
+  protected editProgramField(field: ProgramField | 'presenterNames', checked: boolean): void {
+    const event = this.data();
+    if (!event || this.busy() || field === 'presenterNames' && checked) return;
+    const draft = this.programFields() ?? { versionNo: event.versionNo, fields: event.settings.publicFields };
+    const fields = new Set(draft.fields);
+    if (checked) fields.add(field);
+    else fields.delete(field);
+    this.programReadiness.set(null);
+    this.programFields.set({ ...draft, fields: [...fields] });
+  }
+
+  protected saveProgramFields(event: Event): void {
+    event.preventDefault();
+    const draft = this.programFields();
+    if (!draft) return;
+    this.act(this.api.command<EventManagement>('PATCH', this.eventPath() + '/feedback-settings', {
+      expectedVersionNo: draft.versionNo, publicFields: draft.fields,
+    }), this.copy.programFieldsSaved, saved => {
+      this.data.set(saved);
+      this.programFields.set(null);
+    }, false, error => this.handleProgramError(error));
   }
 
   protected createPresentation(event: Event): void {
@@ -1075,17 +1196,24 @@ export class AqManagement {
     }), '回答リンクを発行しました。');
   }
 
-  protected addProgramTarget(): void {
+  protected programHasTarget(): boolean {
+    return this.data()?.settings.programTargets.some(entry => entry.targetId === this.targetId()) ?? false;
+  }
+
+  protected setProgramTarget(include: boolean): void {
     const target = this.targets.items().find(item => item.id === this.targetId());
     const event = this.data();
-    if (!target || !event) return;
-    const programTargets = [
-      ...event.settings.programTargets.filter(entry => entry.presentationId !== target.presentationId),
-      { presentationId: target.presentationId, targetId: target.id },
-    ];
+    if (!target || !event || this.programHasTarget() === include) return;
+    const programTargets = event.settings.programTargets.filter(entry => entry.presentationId !== target.presentationId);
+    if (include) programTargets.push({ presentationId: target.presentationId, targetId: target.id });
     this.act(this.api.command('PATCH', this.eventPath() + '/feedback-settings', {
       expectedVersionNo: event.versionNo, programTargets,
-    }), '発表一覧に回答リンクを追加しました。');
+    }), include ? this.copy.programTargetAdded : this.copy.programTargetRemoved,
+    undefined, true, error => this.handleProgramError(error));
+  }
+
+  private handleProgramError(error: unknown): void {
+    if (isAccessLost(error)) this.clearEventAccess();
   }
 
   protected presentationTitle(id: string): string {
@@ -1096,7 +1224,8 @@ export class AqManagement {
     return 'events/' + aqSegment(this.id);
   }
 
-  private act<T>(action: Observable<T>, message: string, done?: (result: T) => void, reload = true): void {
+  private act<T>(action: Observable<T>, message: string, done?: (result: T) => void, reload = true,
+                 onError?: (error: unknown) => void): void {
     if (this.busy()) return;
     const generation = this.generation;
     this.busy.set(true);
@@ -1110,10 +1239,11 @@ export class AqManagement {
         done?.(result);
         if (reload) this.load();
       },
-      error: () => {
+      error: error => {
         if (generation !== this.generation) return;
         this.busy.set(false);
         this.failed.set(true);
+        onError?.(error);
       },
     });
   }

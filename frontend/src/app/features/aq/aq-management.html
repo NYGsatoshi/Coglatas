@@ -27,7 +27,31 @@
     <section class="aq-management-section" aria-labelledby="aq-management-reception">
       <h2 id="aq-management-reception" #receptionHeading tabindex="-1">{{ copy.reception }}</h2>
       <fieldset [disabled]="busy()">
-        <label><input type="checkbox" [checked]="event.settings.programPublished" (change)="setEventSetting('programPublished', $any($event.target).checked)"> 発表一覧を公開</label>
+        <div class="aq-actions">
+          <button type="button" data-testid="aq-check-program" [disabled]="!!programFields()" (click)="checkProgramReadiness()">{{ copy.programReadinessCheck }}</button>
+          @if (event.settings.programPublished) {
+            <button type="button" (click)="setEventSetting('programPublished', false)">{{ copy.programUnpublish }}</button>
+          } @else {
+            <button type="button" data-testid="aq-publish-program" [disabled]="!canPublishProgram()" (click)="publishReadyProgram()">{{ copy.programPublish }}</button>
+          }
+        </div>
+        @if (programReadiness(); as readiness) {
+          <p role="status">
+            @if (readiness.expectedVersionNo !== event.versionNo) { {{ copy.programReadinessChanged }} }
+            @else { {{ readiness.ready ? copy.programReadinessReady : copy.programReadinessBlocked }} }
+          </p>
+          @if (readiness.issues.length) {
+            <ul class="aq-list" data-testid="aq-program-readiness-issues">
+              @for (issue of readiness.issues; track $index) {
+                <li>
+                  {{ issue.blocking ? copy.programReadinessRequired : copy.programReadinessWarning }} ·
+                  @if (issue.presentationTitle) { {{ issue.presentationTitle }} · }
+                  {{ readinessLabels[issue.code] || copy.programReadinessUnknown }}
+                </li>
+              }
+            </ul>
+          }
+        }
         <label><input type="checkbox" [checked]="event.settings.receptionStopped" (change)="setEventSetting('receptionStopped', $any($event.target).checked)"> 回答受付を停止</label>
         <label><input type="checkbox" [checked]="event.settings.resultsStopped" (change)="setEventSetting('resultsStopped', $any($event.target).checked)"> 結果の閲覧を停止</label>
         <label>回答者名
@@ -56,17 +80,63 @@
         @if (receptionWindowError() === 'event') { <p role="alert">{{ copy.invalidReceptionWindow }}</p> }
         <button type="submit" [disabled]="busy()">{{ copy.saveReceptionWindow }}</button>
       </form>
+      <form (submit)="saveProgramFields($event)">
+        <fieldset [disabled]="busy()">
+          <legend>{{ copy.programFields }}</legend>
+          @for (field of programFieldOptions; track field.key) {
+            <label><input type="checkbox" [attr.data-testid]="'aq-program-field-' + field.key"
+              [checked]="hasProgramField(field.key)" (change)="editProgramField(field.key, $any($event.target).checked)"> {{ field.label }}</label>
+          }
+          @if (hasProgramField('presenterNames')) {
+            <button type="button" data-testid="aq-remove-program-presenter-names" (click)="editProgramField('presenterNames', false)">
+              {{ copy.programRemovePresenterNames }}
+            </button>
+          }
+          <div class="aq-actions">
+            <button type="submit" data-testid="aq-save-program-fields" [disabled]="!programFields()">{{ copy.programFieldsSave }}</button>
+            <button type="button" [disabled]="!programFields()" (click)="programFields.set(null)">{{ copy.programFieldsCancel }}</button>
+          </div>
+        </fieldset>
+      </form>
     </section>
     <section class="aq-management-section" aria-labelledby="aq-management-presentations">
       <h2 id="aq-management-presentations" #presentationsHeading tabindex="-1">{{ copy.presentations }}</h2>
-      <ul class="aq-list">
-        @for (row of presentations.items(); track row.presentation.id) {
-          <li><a [routerLink]="['/aq/feedback', row.presentation.id]">{{ row.presentation.title }}</a></li>
-        } @empty { <li>発表はまだ登録されていません。</li> }
+      <form role="search" [attr.aria-label]="copy.presentations" (submit)="searchPresentations($event)">
+        <label>{{ copy.presentationSearchLabel }}
+          <input type="search" data-testid="aq-presentation-search" maxlength="100" [value]="presentationSearchText()"
+            (input)="presentationSearchText.set($any($event.target).value)">
+        </label>
+        <div class="aq-actions">
+          <button type="submit" [disabled]="busy()">{{ copy.presentationSearch }}</button>
+          <button type="button" data-testid="aq-presentation-search-clear" [disabled]="busy() || (!presentationSearch() && !presentationSearchText())"
+            (click)="clearPresentationSearch()">{{ copy.presentationSearchClear }}</button>
+        </div>
+      </form>
+      @if (presentationSearch() && presentationList().loading()) {
+        <p role="status">{{ copy.presentationSearchLoading }}</p>
+      }
+      <div class="aq-actions aq-presentation-view" role="group" [attr.aria-label]="copy.presentationView">
+        <button type="button" data-testid="aq-presentation-list-view" [attr.aria-pressed]="presentationView() === 'list'"
+          (click)="presentationView.set('list')">{{ copy.presentationListView }}</button>
+        <button type="button" data-testid="aq-presentation-grid-view" [attr.aria-pressed]="presentationView() === 'grid'"
+          (click)="presentationView.set('grid')">{{ copy.presentationGridView }}</button>
+      </div>
+      <ul class="aq-list" role="list" data-testid="aq-presentation-list"
+        [class.aq-presentation-grid]="presentationView() === 'grid' && presentationList().items().length > 0">
+        @for (row of presentationList().items(); track row.presentation.id) {
+          <li>
+            <a class="aq-presentation-title" [routerLink]="['/aq/feedback', row.presentation.id]">{{ row.presentation.title }}</a>
+            @if (row.presentation.venue) { <p>{{ row.presentation.venue }}</p> }
+          </li>
+        } @empty {
+          @if (!presentationList().loading() && !failed()) {
+            <li>{{ presentationSearch() ? copy.presentationSearchEmpty : '発表はまだ登録されていません。' }}</li>
+          }
+        }
       </ul>
-      @if (presentations.nextCursor()) {
-        <button type="button" data-testid="aq-more-presentations" [disabled]="busy() || presentations.loading()"
-          (click)="loadMore(presentations, eventPath() + '/presentations')">{{ copy.morePresentations }}</button>
+      @if (presentationList().nextCursor()) {
+        <button type="button" data-testid="aq-more-presentations" [disabled]="busy() || presentationList().loading()"
+          (click)="loadMorePresentationResults()">{{ copy.morePresentations }}</button>
       }
       <form (submit)="createPresentation($event)">
         <label>発表名 <input type="text" required [value]="title()" (input)="title.set($any($event.target).value)"></label>
@@ -473,7 +543,13 @@
             <p>追加設問を使わない場合は、空の版を公開してください。</p>
             <button type="button" [disabled]="busy()" (click)="editQuestions('target'); focusSection(questionsHeading)">この発表の追加設問を編集</button>
             <button type="button" data-testid="aq-rotate-target" [disabled]="busy()" (click)="rotateTarget()">回答リンクを発行または更新</button>
-            <button type="button" [disabled]="busy()" (click)="addProgramTarget()">回答リンクを発表一覧に追加</button>
+            @if (programHasTarget()) {
+              <button type="button" data-testid="aq-remove-program-target" [disabled]="busy()"
+                (click)="setProgramTarget(false)">{{ copy.programTargetRemove }}</button>
+            } @else {
+              <button type="button" data-testid="aq-add-program-target" [disabled]="busy()"
+                (click)="setProgramTarget(true)">{{ copy.programTargetAdd }}</button>
+            }
           </div>
         }
         @if (selectedTarget()) {

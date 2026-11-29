@@ -544,6 +544,98 @@ describe('AqManagement workspace navigation', () => {
     expect(more(harness, 'presentations')).toBeNull();
   });
 
+  it('keeps filtered pages and the active target across list and grid views and discards stale results', async () => {
+    const baseline = { presentation: { id: 'baseline-talk', title: 'Unfiltered presentation' }, versionNo: 1 };
+    const poster = { presentation: { id: 'title-match', title: 'Poster session' }, versionNo: 1 };
+    const venue = { presentation: { id: 'venue-match', title: 'Opening', venue: 'Poster venue' }, versionNo: 1 };
+    const late = new Subject<{ items: typeof poster[] }>();
+    let denied = false;
+    read.mockImplementation((path, params) => {
+      switch (path) {
+        case 'events/event/presentations':
+          if (denied) return throwError(() => new HttpErrorResponse({ status: 404 }));
+          if (params?.['search'] === 'old') return late;
+          if (params?.['cursor'] === 'poster-cursor') return of({ items: [venue] });
+          if (params?.['search'] === 'Poster') return of({ items: [poster], nextCursor: 'poster-cursor' });
+          return of({ items: [baseline] });
+        case 'events/event/survey-campaigns':
+          return of({ items: [{ id: 'campaign', eventId: 'event', formDefinitionId: 'form', versionNo: 1 }] });
+        case 'survey-campaigns/campaign/targets':
+          return of({ items: [{ id: 'target', campaignId: 'campaign', presentationId: baseline.presentation.id, versionNo: 1,
+            settings: { enabled: true, resultsStopped: false } }] });
+        default:
+          return readDefault(path);
+      }
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const root = harness.routeNativeElement!;
+    const rows = root.querySelector('[data-testid="aq-presentation-list"]')!;
+    const listView = root.querySelector<HTMLButtonElement>('[data-testid="aq-presentation-list-view"]')!;
+    const gridView = root.querySelector<HTMLButtonElement>('[data-testid="aq-presentation-grid-view"]')!;
+    const input = root.querySelector<HTMLInputElement>('[data-testid="aq-presentation-search"]')!;
+    const search = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      input.form!.dispatchEvent(new Event('submit', { cancelable: true }));
+      harness.detectChanges();
+    };
+
+    search('old');
+    search(' Poster ');
+    expect(read).toHaveBeenCalledWith('events/event/presentations', { search: 'Poster' });
+    expect(rows.textContent).toContain('Poster session');
+    expect(rows.textContent).not.toContain('Unfiltered presentation');
+    const posterLink = rows.querySelector<HTMLAnchorElement>('a')!;
+    const calls = read.mock.calls.length;
+    expect(listView.getAttribute('aria-pressed')).toBe('true');
+    expect(gridView.getAttribute('aria-pressed')).toBe('false');
+    gridView.focus();
+    gridView.click();
+    harness.detectChanges();
+    expect(document.activeElement).toBe(gridView);
+    expect(gridView.getAttribute('aria-pressed')).toBe('true');
+    expect(listView.getAttribute('aria-pressed')).toBe('false');
+    expect(rows.classList.contains('aq-presentation-grid')).toBe(true);
+    expect(rows.querySelector('a')).toBe(posterLink);
+    expect(posterLink.getAttribute('href')).toBe('/aq/feedback/title-match');
+    expect(read.mock.calls).toHaveLength(calls);
+
+    more(harness, 'presentations')!.click();
+    harness.detectChanges();
+    expect(read).toHaveBeenCalledWith('events/event/presentations', { search: 'Poster', cursor: 'poster-cursor' });
+    expect(rows.textContent).toContain('Poster venue');
+    expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-target"]')?.value).toBe('target');
+    listView.click();
+    harness.detectChanges();
+    expect(rows.classList.contains('aq-presentation-grid')).toBe(false);
+    expect(rows.textContent).toContain('Poster venue');
+    expect(more(harness, 'presentations')).toBeNull();
+
+    late.next({ items: [{ presentation: { id: 'late', title: 'Late presentation' }, versionNo: 1 }] });
+    late.complete();
+    harness.detectChanges();
+    expect(rows.textContent).not.toContain('Late presentation');
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-presentation-search-clear"]')!.click();
+    harness.detectChanges();
+    expect(rows.textContent).toContain('Unfiltered presentation');
+    expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-target"]')?.value).toBe('target');
+
+    search('Poster');
+    const refresh = root.querySelector<HTMLButtonElement>('[data-testid="aq-refresh-management"]')!;
+    denied = true;
+    refresh.click();
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid="aq-presentation-list"]')).toBeNull();
+    expect(root.querySelector('[data-testid="aq-target"]')).toBeNull();
+    denied = false;
+    refresh.click();
+    harness.detectChanges();
+    expect(root.querySelector<HTMLInputElement>('[data-testid="aq-presentation-search"]')?.value).toBe('');
+    expect(root.querySelector('[data-testid="aq-presentation-list"]')?.textContent).toContain('Unfiltered presentation');
+  });
+
   it('keeps a later campaign and target after link rotation and clears the link when the target changes', async () => {
     const campaign = { id: 'campaign-later', eventId: 'event', formDefinitionId: 'form', versionNo: 2 };
     const target = { id: 'target-later', campaignId: campaign.id, presentationId: 'talk-later', versionNo: 3,
@@ -756,5 +848,166 @@ describe('AqManagement workspace navigation', () => {
     expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'survey-targets/target', {
       expectedVersionNo: 3, startAt: null, endAt: '2026-11-29T16:00:00+09:00',
     });
+  });
+
+  it('persists explicit public-field choices and only lets an existing restricted name field be removed', async () => {
+    const settings = { nameMode: 'anonymous', publicFields: ['title', 'presenterNames'], programTargets: [],
+      programPublished: false, receptionStopped: false, resultsStopped: false, accountBindingAllowed: false, timeZone: 'Asia/Tokyo' };
+    read.mockImplementation(path => path === 'events/event/feedback-settings'
+      ? of({ versionNo: 6, settings }) : readDefault(path));
+    command.mockReturnValue(of({ versionNo: 7, settings: { ...settings, publicFields: ['title', 'venue'] } }));
+
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const venue = root.querySelector<HTMLInputElement>('[data-testid="aq-program-field-venue"]')!;
+    const save = root.querySelector<HTMLButtonElement>('[data-testid="aq-save-program-fields"]')!;
+    expect(save.disabled).toBe(true);
+    expect(venue.checked).toBe(false);
+    expect(root.querySelector('[data-testid="aq-program-field-presenterNames"]')).toBeNull();
+    venue.click();
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-remove-program-presenter-names"]')!.click();
+    harness.detectChanges();
+    expect(command).not.toHaveBeenCalled();
+    save.click();
+    harness.detectChanges();
+
+    expect(command).toHaveBeenCalledWith('PATCH', 'events/event/feedback-settings', {
+      expectedVersionNo: 6, publicFields: ['title', 'venue'],
+    });
+    expect(venue.checked).toBe(true);
+    expect(save.disabled).toBe(true);
+    expect(root.querySelector('[data-testid="aq-remove-program-presenter-names"]')).toBeNull();
+  });
+
+  it('changes only the selected presentation’s public-program target', async () => {
+    const campaign = { id: 'campaign', eventId: 'event', formDefinitionId: 'form', versionNo: 1 };
+    const target = { id: 'target', campaignId: campaign.id, presentationId: 'presentation', versionNo: 4,
+      settings: { enabled: true, resultsStopped: false } };
+    const retained = { presentationId: 'unrelated', targetId: 'unrelated-target' };
+    const selected = { presentationId: target.presentationId, targetId: target.id };
+    let versionNo = 2;
+    let settings = { nameMode: 'anonymous', publicFields: ['title'], programTargets: [retained, selected],
+      programPublished: true, receptionStopped: false, resultsStopped: false, accountBindingAllowed: false, timeZone: 'Asia/Tokyo' };
+    read.mockImplementation(path => {
+      switch (path) {
+        case 'events/event/feedback-settings': return of({ versionNo, settings });
+        case 'events/event/survey-campaigns': return of({ items: [campaign] });
+        case 'survey-campaigns/campaign/targets': return of({ items: [target] });
+        default: return readDefault(path);
+      }
+    });
+    command.mockImplementation((_method, _path, request) => {
+      settings = { ...settings, programTargets: request.programTargets };
+      return of({ versionNo: ++versionNo, settings });
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', campaign.id);
+    select(harness, 'aq-target', target.id);
+
+    const root = harness.routeNativeElement!;
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-remove-program-target"]')!.click();
+    harness.detectChanges();
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-add-program-target"]')!.click();
+    harness.detectChanges();
+
+    expect(command.mock.calls).toEqual([
+      ['PATCH', 'events/event/feedback-settings', { expectedVersionNo: 2, programTargets: [retained] }],
+      ['PATCH', 'events/event/feedback-settings', { expectedVersionNo: 3, programTargets: [retained, selected] }],
+    ]);
+    expect(root.querySelector('[data-testid="aq-remove-program-target"]')).not.toBeNull();
+  });
+
+  it('clears the protected event and public-field draft when the settings write loses authority', async () => {
+    command.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    root.querySelector<HTMLInputElement>('[data-testid="aq-program-field-title"]')!.click();
+    harness.detectChanges();
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-save-program-fields"]')!.click();
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid="aq-save-program-fields"]')).toBeNull();
+    expect(root.querySelector('[data-testid="aq-common-form"]')).toBeNull();
+    expect(root.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
+  it('clears the public-field draft if reloading the event confirms loss of access', async () => {
+    let denied = false;
+    read.mockImplementation(path => path === 'events/event/presentations' && denied
+      ? throwError(() => new HttpErrorResponse({ status: 404 })) : readDefault(path));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const venue = () => root.querySelector<HTMLInputElement>('[data-testid="aq-program-field-venue"]');
+    const refresh = root.querySelector<HTMLButtonElement>('[data-testid="aq-refresh-management"]')!;
+    venue()!.click();
+    harness.detectChanges();
+    expect(venue()?.checked).toBe(true);
+
+    denied = true;
+    refresh.click();
+    harness.detectChanges();
+    expect(venue()).toBeNull();
+    denied = false;
+    refresh.click();
+    harness.detectChanges();
+
+    expect(venue()?.checked).toBe(false);
+    expect(root.querySelector<HTMLButtonElement>('[data-testid="aq-save-program-fields"]')?.disabled).toBe(true);
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it('displays the server readiness findings and publishes only the checked event version', async () => {
+    let ready = false;
+    let checkedVersion = 1;
+    read.mockImplementation(path => path === 'events/event/program-readiness'
+      ? of({ expectedVersionNo: checkedVersion, ready, issues: [ready
+        ? { code: 'ProgramReviewerAssignmentMissing', blocking: false, presentationTitle: 'Synthetic talk' }
+        : { code: 'ProgramCampaignUnpublished', blocking: true, presentationTitle: 'Synthetic talk' }] })
+      : readDefault(path));
+    command.mockReturnValue(of({}));
+
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const check = root.querySelector<HTMLButtonElement>('[data-testid="aq-check-program"]')!;
+    const publish = root.querySelector<HTMLButtonElement>('[data-testid="aq-publish-program"]')!;
+    expect(publish.disabled).toBe(true);
+    check.click();
+    harness.detectChanges();
+    expect(publish.disabled).toBe(true);
+    expect(root.querySelector('[data-testid="aq-program-readiness-issues"]')?.textContent).toContain('Synthetic talk');
+    expect(command).not.toHaveBeenCalled();
+
+    ready = true;
+    checkedVersion = 2;
+    check.click();
+    harness.detectChanges();
+    expect(publish.disabled).toBe(true);
+
+    checkedVersion = 1;
+    check.click();
+    harness.detectChanges();
+    expect(publish.disabled).toBe(false);
+    publish.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'events/event/feedback-settings', {
+      expectedVersionNo: 1, programPublished: true,
+    });
+  });
+
+  it('invalidates readiness when a public-field draft changes', async () => {
+    read.mockImplementation(path => path === 'events/event/program-readiness'
+      ? of({ expectedVersionNo: 1, ready: true, issues: [] }) : readDefault(path));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const check = root.querySelector<HTMLButtonElement>('[data-testid="aq-check-program"]')!;
+    const publish = root.querySelector<HTMLButtonElement>('[data-testid="aq-publish-program"]')!;
+    check.click();
+    harness.detectChanges();
+    expect(publish.disabled).toBe(false);
+
+    root.querySelector<HTMLInputElement>('[data-testid="aq-program-field-title"]')!.click();
+    harness.detectChanges();
+    expect(check.disabled).toBe(true);
+    expect(publish.disabled).toBe(true);
+    expect(command).not.toHaveBeenCalled();
   });
 });

@@ -24,8 +24,15 @@ public sealed class AqOperatorHostedPostgreSqlTests
             await host.LoginAsync();
             using (var denied = await host.Client.GetAsync(eventRoute + "/presentations"))
                 Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+            using (var denied = await host.Client.GetAsync(eventRoute + "/program-readiness"))
+                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
 
             await GrantOperatorAsync(database, host, project);
+            var missingSettings = await GetAsync(host.Client, eventRoute + "/program-readiness");
+            Assert.False(missingSettings.GetProperty("ready").GetBoolean());
+            Assert.Contains(missingSettings.GetProperty("issues").EnumerateArray(), issue =>
+                issue.GetProperty("code").GetString() == "ReceptionConfigurationMissing" && issue.GetProperty("blocking").GetBoolean());
+
             var settings = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
             {
                 expectedVersionNo = 1L,
@@ -35,6 +42,11 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 nameMode = "anonymous"
             });
             Assert.Equal(2, settings.GetProperty("versionNo").GetInt64());
+            using (var denied = await SendAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = settings.GetProperty("versionNo").GetInt64(), programPublished = true,
+            }))
+                Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
 
             var primary = await CreatePresentationAsync(host.Client, eventRoute, activity, "合成発表");
             var alternate = await CreatePresentationAsync(host.Client, eventRoute, activity, "Synthetic alternate");
@@ -91,14 +103,6 @@ public sealed class AqOperatorHostedPostgreSqlTests
             {
                 Assert.Equal(HttpStatusCode.Conflict, deniedRetention.StatusCode);
             }
-            var publishedCampaign = await WriteAsync(host.Client, HttpMethod.Patch, campaignRoute, new
-            {
-                expectedVersionNo = campaign.GetProperty("versionNo").GetInt64(),
-                enabled = true,
-                published = true,
-                responseCapacity = new { limit = 2L }
-            });
-            Assert.Equal(2L, publishedCampaign.GetProperty("responseCapacity").GetProperty("limit").GetInt64());
             var target = await WriteAsync(host.Client, HttpMethod.Post, campaignRoute + "/targets", new
             {
                 presentationId,
@@ -108,17 +112,57 @@ public sealed class AqOperatorHostedPostgreSqlTests
             var targetId = target.GetProperty("id").GetGuid();
             var code = target.GetProperty("surveyEntryRef").GetString();
 
-            var configuredProgram = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            var draft = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
             {
                 expectedVersionNo = settings.GetProperty("versionNo").GetInt64(),
                 startAt = activity.StartsAt.ToOffset(TimeSpan.FromHours(9)),
                 endAt = activity.EndsAt.ToOffset(TimeSpan.FromHours(9)),
                 timeZone = "Asia/Tokyo",
-                programPublished = true,
-                publicFields = new[] { "title" },
+                publicFields = new[] { "presenterNames" },
                 programTargets = new[] { new { presentationId, targetId } }
             });
-            Assert.Equal(activity.StartsAt.ToUniversalTime(), configuredProgram.GetProperty("settings").GetProperty("startAt").GetDateTimeOffset());
+            Assert.Equal(activity.StartsAt.ToUniversalTime(), draft.GetProperty("settings").GetProperty("startAt").GetDateTimeOffset());
+            var blocked = await GetAsync(host.Client, eventRoute + "/program-readiness");
+            Assert.False(blocked.GetProperty("ready").GetBoolean());
+            var blockingIssues = blocked.GetProperty("issues").EnumerateArray().Where(issue => issue.GetProperty("blocking").GetBoolean())
+                .Select(issue => issue.GetProperty("code").GetString()).ToArray();
+            Assert.Contains("PresenterNamesApprovalRequired", blockingIssues);
+            Assert.Contains("ProgramCampaignUnpublished", blockingIssues);
+            Assert.NotNull(code);
+            Assert.DoesNotContain(code, blocked.GetRawText(), StringComparison.Ordinal);
+
+            using (var denied = await SendAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = draft.GetProperty("versionNo").GetInt64(), programPublished = true, publicFields = new[] { "title" }
+            }))
+                Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+            var scoped = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = draft.GetProperty("versionNo").GetInt64(), publicFields = new[] { "title" }
+            });
+            var publishedCampaign = await WriteAsync(host.Client, HttpMethod.Patch, campaignRoute, new
+            {
+                expectedVersionNo = campaign.GetProperty("versionNo").GetInt64(),
+                enabled = true,
+                published = true,
+                responseCapacity = new { limit = 2L }
+            });
+            Assert.Equal(2L, publishedCampaign.GetProperty("responseCapacity").GetProperty("limit").GetInt64());
+            var ready = await GetAsync(host.Client, eventRoute + "/program-readiness");
+            Assert.True(ready.GetProperty("ready").GetBoolean());
+            Assert.Equal(scoped.GetProperty("versionNo").GetInt64(), ready.GetProperty("expectedVersionNo").GetInt64());
+            Assert.Contains(ready.GetProperty("issues").EnumerateArray(), issue =>
+                issue.GetProperty("code").GetString() == "ProgramReviewerAssignmentMissing" && !issue.GetProperty("blocking").GetBoolean());
+            using (var denied = await SendAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = ready.GetProperty("expectedVersionNo").GetInt64(), programPublished = true,
+                startAt = activity.EndsAt, endAt = activity.StartsAt,
+            }))
+                Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+            var configuredProgram = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = ready.GetProperty("expectedVersionNo").GetInt64(), programPublished = true
+            });
             using (var invalidOffset = await SendAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
             {
                 expectedVersionNo = configuredProgram.GetProperty("versionNo").GetInt64(),
@@ -132,7 +176,11 @@ public sealed class AqOperatorHostedPostgreSqlTests
             var publicProgramPath = "/api/v1/public/events/" + program.GetProperty("entryRef").GetString() + "/presentations";
             using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
             var listing = await GetAsync(guest, publicProgramPath);
-            Assert.Equal(code, Assert.Single(listing.GetProperty("presentations").EnumerateArray()).GetProperty("surveyEntryRef").GetString());
+            var publicPresentation = Assert.Single(listing.GetProperty("presentations").EnumerateArray());
+            Assert.Equal(code, publicPresentation.GetProperty("surveyEntryRef").GetString());
+            Assert.Equal("合成発表", publicPresentation.GetProperty("title").GetString());
+            Assert.False(publicPresentation.TryGetProperty("presenterDisplayNames", out _));
+            Assert.False(publicPresentation.TryGetProperty("startAt", out _));
 
             var shareRoute = campaignRoute + $"/qr-share?targetId={targetId:D}";
             var share = await GetAsync(host.Client, shareRoute);
@@ -231,6 +279,10 @@ public sealed class AqOperatorHostedPostgreSqlTests
             });
             using (var revoked = await guest.GetAsync("/api/v1/public/surveys/" + newCode))
                 Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
+            var revokedReadiness = await GetAsync(host.Client, eventRoute + "/program-readiness");
+            Assert.False(revokedReadiness.GetProperty("ready").GetBoolean());
+            Assert.Contains(revokedReadiness.GetProperty("issues").EnumerateArray(), issue =>
+                issue.GetProperty("code").GetString() == "ProgramTargetLinkMissing" && issue.GetProperty("blocking").GetBoolean());
 
             using (var revokedShare = await host.Client.GetAsync(shareRoute))
                 Assert.Equal(HttpStatusCode.NotFound, revokedShare.StatusCode);
@@ -305,6 +357,41 @@ public sealed class AqOperatorHostedPostgreSqlTests
             Assert.Equal(originalVersion + 1, final.GetProperty("versionNo").GetInt64());
             await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             Assert.Equal(1, await db.Set<PresentationParticipant>().CountAsync(x => x.PresentationId == presentationId));
+        });
+
+    [PostgreSqlFact]
+    public Task PresentationSearchUsesAnAuthorizedEventAndKeepsTheQueryAcrossPages() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var eventRoute = $"/api/v1/core/events/{activity.Id:D}";
+            var presentations = eventRoute + "/presentations";
+            await host.LoginAsync();
+            using (var denied = await host.Client.GetAsync(presentations + "?search=poster"))
+                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+
+            await GrantOperatorAsync(database, host, project);
+            var first = await CreatePresentationAsync(host.Client, eventRoute, activity, "Poster session");
+            var second = await WriteAsync(host.Client, HttpMethod.Post, presentations, new
+            {
+                schedule = new AqPresentationSchedule("Room introduction", activity.StartsAt, activity.EndsAt, "POSTER hall"),
+            }, HttpStatusCode.Created);
+            await CreatePresentationAsync(host.Client, eventRoute, activity, "Other session");
+
+            var firstPage = await GetAsync(host.Client, presentations + "?search=%20POSTER%20&pageSize=1");
+            var cursor = Uri.EscapeDataString(firstPage.GetProperty("nextCursor").GetString()!);
+            var nextPage = await GetAsync(host.Client, presentations + "?search=poster&pageSize=1&cursor=" + cursor);
+            var actual = new[] { firstPage, nextPage }.Select(page =>
+                Assert.Single(page.GetProperty("items").EnumerateArray()).GetProperty("presentation").GetProperty("id").GetGuid());
+            var expected = new[] { first, second }.Select(row => row.GetProperty("presentation").GetProperty("id").GetGuid());
+            Assert.Equal(expected.Order(), actual.Order());
+            Assert.False(nextPage.TryGetProperty("nextCursor", out var next) && next.ValueKind != JsonValueKind.Null);
+
+            using (var different = await host.Client.GetAsync(presentations + "?search=other&cursor=" + cursor))
+                Assert.Equal(HttpStatusCode.BadRequest, different.StatusCode);
+            using (var unfiltered = await host.Client.GetAsync(presentations + "?cursor=" + cursor))
+                Assert.Equal(HttpStatusCode.BadRequest, unfiltered.StatusCode);
+            using (var tooLong = await host.Client.GetAsync(presentations + "?search=" + new string('a', 101)))
+                Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
         });
 
     private static async Task<JsonElement> PreviewAsync(HttpClient client, string eventRoute, string csv)

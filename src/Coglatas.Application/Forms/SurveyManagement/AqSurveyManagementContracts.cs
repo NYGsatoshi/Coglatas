@@ -21,6 +21,7 @@ public interface IAqSurveyManagementStore
 
     Task<FormVersion?> FindCommonVersionAsync(Guid formId, Guid versionId, CancellationToken cancellationToken);
     Task<TargetQuestionSetVersion?> FindAdditionalVersionAsync(Guid targetId, Guid versionId, CancellationToken cancellationToken);
+    Task<IReadOnlySet<Guid>> ReadSchemasWithQuestionsAsync(Guid[] schemaIds, CancellationToken cancellationToken);
     void Add<T>(T entity) where T : Entity, ITenantEntity;
     void Remove<T>(T entity) where T : Entity, ITenantEntity;
     Task FlushAsync(CancellationToken cancellationToken);
@@ -52,6 +53,8 @@ public sealed record AqEventSettings(
     IReadOnlyList<string> PublicFields, IReadOnlyList<AqProgramTargetSelection> ProgramTargets,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FeedbackInvitationPolicySettings? InvitationPolicy);
 public sealed record AqManagedEventSettings(AqEventSettings Settings, long VersionNo);
+public sealed record AqProgramReadiness(long ExpectedVersionNo, bool Ready, IReadOnlyList<AqProgramReadinessIssue> Issues);
+public sealed record AqProgramReadinessIssue(string Code, bool Blocking, Guid? PresentationId = null, string? PresentationTitle = null);
 public sealed record AqPresentationResultsUpdateRequest(long ExpectedVersionNo, bool? ResultsStopped);
 public sealed record AqPresentationResultsSettings(bool ResultsStopped, bool EffectiveResultsStopped, long VersionNo);
 

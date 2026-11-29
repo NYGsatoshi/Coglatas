@@ -20,8 +20,8 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
 {
     [HttpGet("events/{eventId:guid}/presentations")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqManagedPresentation>>>(StatusCodes.Status200OK, "application/json")]
-    public async Task<IActionResult> Presentations(Guid eventId, CancellationToken ct, string? cursor = null, int pageSize = 25) =>
-        Respond(await service.ListPresentationsAsync(eventId, cursor, pageSize, ct));
+    public async Task<IActionResult> Presentations(Guid eventId, CancellationToken ct, string? cursor = null, int pageSize = 25,
+        string? search = null) => Respond(await service.ListPresentationsAsync(eventId, cursor, pageSize, ct, search));
 
     [HttpPost("events/{eventId:guid}/presentations")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagedPresentation>>(StatusCodes.Status201Created, "application/json")]
@@ -62,6 +62,11 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     [ProducesResponseType<ApiSuccessEnvelope<AqManagedEventSettings>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> EventSettings(Guid eventId, CancellationToken ct) =>
         Respond(await service.GetEventSettingsAsync(eventId, ct));
+
+    [HttpGet("events/{eventId:guid}/program-readiness")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqProgramReadiness>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> ProgramReadiness(Guid eventId, CancellationToken ct) =>
+        Respond(await service.GetProgramReadinessAsync(eventId, ct));
 
     [HttpPatch("events/{eventId:guid}/feedback-settings")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagedEventSettings>>(StatusCodes.Status200OK, "application/json")]
