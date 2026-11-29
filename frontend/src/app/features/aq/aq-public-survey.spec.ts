@@ -5,6 +5,7 @@ import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { of } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { PublicSurvey } from './aq-api';
+import { AQ_PUBLIC_COPY } from './aq-public-copy';
 import { AqPublicSurvey } from './aq-public-survey';
 
 const survey: PublicSurvey = {
@@ -121,6 +122,7 @@ describe('AqPublicSurvey', () => {
 
       expect(root.querySelector('main')?.lang).toBe('en');
       expect(root.querySelector('h1')?.textContent).toBe(survey.title);
+      expect(root.querySelector('.aq-notice')?.textContent).toBe(survey.notice);
       expect(root.querySelector('[type=submit]')?.textContent).toBe('Submit');
       expect(root.querySelector('textarea')?.value).toBe('Draft answer');
       expect(root.querySelector('progress')?.value).toBe(1);
@@ -132,6 +134,31 @@ describe('AqPublicSurvey', () => {
       expect(root.querySelector('main')?.lang).toBe('ja');
       expect(root.querySelector('[type=submit]')?.textContent).toBe('送信');
       http.expectNone('/api/v1/public/surveys/survey-code');
+    } finally {
+      i18n.setLocale(originalLocale);
+      fixture.detectChanges();
+    }
+  });
+
+  it.each([
+    ['anonymous', 'anonymousNotice'],
+    ['optionalName', 'namedNotice'],
+    ['requiredName', 'namedNotice'],
+  ] as const)('localizes the platform privacy notice in the %s flow', (nameMode, noticeKey) => {
+    const i18n = TestBed.inject(I18nService);
+    const originalLocale = i18n.locale();
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/public/surveys/survey-code')
+      .flush({ data: { ...survey, nameMode, notice: AQ_PUBLIC_COPY.ja[noticeKey] } });
+    try {
+      i18n.setLocale('en');
+      fixture.detectChanges();
+      const notice = fixture.nativeElement.querySelector('.aq-notice') as HTMLElement;
+      expect(notice.textContent).toBe(AQ_PUBLIC_COPY.en[noticeKey]);
+      expect(notice.textContent).toContain('Keep personal information out of written responses.');
+      i18n.setLocale('ja');
+      fixture.detectChanges();
+      expect(notice.textContent).toBe(AQ_PUBLIC_COPY.ja[noticeKey]);
     } finally {
       i18n.setLocale(originalLocale);
       fixture.detectChanges();

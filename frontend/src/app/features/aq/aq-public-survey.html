@@ -13,7 +13,7 @@
     <button type="button" (click)="load()">{{ copy.retryLoad }}</button>
   }
   @if (survey(); as form) {
-    <p class="aq-notice">{{ form.notice }}</p>
+    <p class="aq-notice">{{ displayNotice(form.notice) }}</p>
     @switch (state()) {
       @case ('accepted') { <p #outcome tabindex="-1" role="status">{{ copy.accepted }}</p> }
       @case ('pending') {

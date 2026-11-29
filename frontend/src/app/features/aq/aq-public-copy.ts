@@ -18,6 +18,8 @@ const JAPANESE = {
   requiredNameMode: '名前の入力が必要',
   name: 'お名前',
   consent: 'ログイン中のアカウントと回答を関連付けることに同意します。',
+  anonymousNotice: '回答は、閲覧権限のある発表者や審査員などに表示されます。自由記述には個人情報を書かないでください。',
+  namedNotice: '回答は、閲覧権限のある発表者や審査員などに表示されます。入力した氏名や連携したアカウントの情報は、本人情報の閲覧権限を持つ担当者にのみ表示されます。自由記述には個人情報を書かないでください。',
   submit: '送信',
   submitting: '送信中…',
   accepted: '視聴者向けフォームの回答を受け付けました',
@@ -52,6 +54,8 @@ const ENGLISH: AudienceCopy = {
   requiredNameMode: 'Name is required',
   name: 'Your name',
   consent: 'I agree to link my answers to my signed-in account.',
+  anonymousNotice: 'Authorized presenters, judges, and others with access can see your answers. Keep personal information out of written responses.',
+  namedNotice: 'Authorized presenters, judges, and others with access can see your answers. Only authorized staff with access to respondent identities can see the name you enter or information about your linked account. Keep personal information out of written responses.',
   submit: 'Submit',
   submitting: 'Submitting…',
   accepted: 'Your survey response was received.',
@@ -67,3 +71,11 @@ const ENGLISH: AudienceCopy = {
 };
 
 export const AQ_PUBLIC_COPY: Record<AppLocale, AudienceCopy> = { ja: JAPANESE, en: ENGLISH };
+
+/** Translate the two legacy platform notices and retain any other published notice text. */
+export function localizePublicNotice(notice: string, locale: AppLocale): string {
+  const copy = AQ_PUBLIC_COPY[locale];
+  if (notice === JAPANESE.anonymousNotice) return copy.anonymousNotice;
+  if (notice === JAPANESE.namedNotice) return copy.namedNotice;
+  return notice;
+}

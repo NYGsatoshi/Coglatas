@@ -6,7 +6,7 @@ import { distinctUntilChanged, map } from 'rxjs';
 import { AnswerValue, AqApi, PublicSurvey, Submission, SurveyField } from './aq-api';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqPublicLanguage } from './aq-public-language';
-import { AQ_PUBLIC_COPY } from './aq-public-copy';
+import { AQ_PUBLIC_COPY, localizePublicNotice } from './aq-public-copy';
 import { createCryptographicUuid } from '../../core/security/client-id';
 
 type SubmissionState = 'ready' | 'sending' | 'pending' | 'expired' | 'accepted' | 'rejected';
@@ -76,6 +76,10 @@ export class AqPublicSurvey {
         this.loadFailed.set(true);
       },
     });
+  }
+
+  protected displayNotice(notice: string): string {
+    return localizePublicNotice(notice, this.i18n.locale());
   }
 
   protected setAnswer(key: string, value: AnswerValue): void {
