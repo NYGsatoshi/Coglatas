@@ -214,8 +214,9 @@ export class AqManagement {
         this.busy.set(false);
         if (result.data && this.presentationSearch()) this.loadPresentationSearch();
       },
-      error: () => {
+      error: error => {
         if (generation !== this.generation) return;
+        if (isAccessLost(error)) this.clearEventAccess();
         this.busy.set(false);
         this.failed.set(true);
       },
