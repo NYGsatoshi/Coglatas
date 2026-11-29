@@ -104,6 +104,15 @@ describe('AqManagement workspace navigation', () => {
     expect(root.querySelector('[role="alert"]')?.textContent).toContain('別の編集');
     expect(root.querySelectorAll('[data-testid="aq-question-duplicate"]')).toHaveLength(2);
 
+    button('aq-review-draft-conflict').click();
+    harness.detectChanges();
+    const comparison = root.querySelector('[data-testid="aq-draft-conflict-details"]')!;
+    expect(comparison.textContent).toContain('最新の下書きの版 4');
+    expect(comparison.textContent).toContain('Second');
+    expect(comparison.textContent).toContain('設問なし');
+    expect(root.querySelectorAll('[data-testid="aq-question-duplicate"]')).toHaveLength(2);
+    expect(command).toHaveBeenCalledTimes(1);
+
     button('aq-load-question-draft').click();
     harness.detectChanges();
     expect(root.querySelectorAll('[data-testid="aq-question-duplicate"]')).toHaveLength(1);
