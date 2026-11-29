@@ -165,7 +165,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             await host.LoginAsync();
             using (var denied = await host.Client.GetAsync(commonDraftRoute))
                 Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
-            await GrantAuthoringAsync(database, host, project);
+            await GrantAuthoringAsync(database, host, project, editOnly: true);
 
             Assert.Equal(0, (await GetDataAsync(host.Client, commonDraftRoute)).GetProperty("revision").GetInt64());
             var questions = new[]
@@ -215,6 +215,11 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             Assert.Equal(2, await db.Set<SurveyQuestionDraft>().CountAsync());
 
             var versions = $"{Core}/forms/{survey.Definition.Id:D}/versions";
+            using var editorPublish = await SendAsync(host.Client, HttpMethod.Post, versions,
+                new { expectedVersionNo = survey.Definition.VersionNo, expectedDraftRevision = 3, action = "publish" });
+            Assert.Equal(HttpStatusCode.NotFound, editorPublish.StatusCode);
+            await GrantCapabilityAsync(database, host, project, "survey.manage");
+
             using var unreviewedPublish = await SendAsync(host.Client, HttpMethod.Post, versions,
                 new { expectedVersionNo = survey.Definition.VersionNo, fields = questions, action = "publish" });
             Assert.Equal(HttpStatusCode.Conflict, unreviewedPublish.StatusCode);
@@ -309,22 +314,26 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
         return (definition, common, presentation, target, code);
     }
 
-    private static async Task GrantAuthoringAsync(string database, AdmissionHost host, Project project)
+    private static async Task GrantAuthoringAsync(string database, AdmissionHost host, Project project, bool editOnly = false)
+    {
+        await GrantCapabilityAsync(database, host, project, "survey.questions.edit");
+        if (!editOnly)
+            await GrantCapabilityAsync(database, host, project, "survey.manage");
+    }
+
+    private static async Task GrantCapabilityAsync(string database, AdmissionHost host, Project project, string capability)
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
-        foreach (var capability in new[] { "survey.manage", "survey.questions.edit" })
+        db.Add(new CapabilityGrant
         {
-            db.Add(new CapabilityGrant
-            {
-                TenantId = project.TenantId,
-                SubjectUserId = host.Actor.Id,
-                GrantedByUserId = host.Actor.Id,
-                CapabilityKey = capability,
-                ScopeType = CapabilityScopeType.Workspace,
-                ScopeId = project.WorkspaceId,
-                GrantedAt = DateTimeOffset.UtcNow.AddMinutes(-1)
-            });
-        }
+            TenantId = project.TenantId,
+            SubjectUserId = host.Actor.Id,
+            GrantedByUserId = host.Actor.Id,
+            CapabilityKey = capability,
+            ScopeType = CapabilityScopeType.Workspace,
+            ScopeId = project.WorkspaceId,
+            GrantedAt = DateTimeOffset.UtcNow.AddMinutes(-1)
+        });
         await db.SaveChangesAsync();
     }
 
