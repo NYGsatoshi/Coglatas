@@ -2,14 +2,16 @@ import { HttpBackend, HttpClient, HttpErrorResponse } from '@angular/common/http
 import { inject, Injectable } from '@angular/core';
 import { Observable, catchError, map, switchMap, throwError } from 'rxjs';
 import { CsrfTokenService } from '../../core/auth/csrf-token.service';
+import type { AppLocale } from '../../core/i18n/i18n.service';
 
 export type AnswerValue = string | number | boolean | string[];
+export type SurveyLabelTranslations = Partial<Record<AppLocale, string>>;
 export interface SurveyField {
   fieldKey: string;
   label: string;
   type: 'text' | 'number' | 'scale' | 'date' | 'boolean' | 'singleChoice' | 'multipleChoice';
   required: boolean;
-  options?: { optionKey: string; label: string }[];
+  options?: { optionKey: string; label: string; labelTranslations?: SurveyLabelTranslations }[];
   constraints?: {
     minLength?: number;
     maxLength?: number;
@@ -21,6 +23,7 @@ export interface SurveyField {
     minChoices?: number;
     maxChoices?: number;
     choiceOrderVersion?: number;
+    labelTranslations?: SurveyLabelTranslations;
   };
 }
 export type ReceptionReason = 'responseCapacityExhausted' | 'notStarted' | 'windowExpired' | 'manualStop' | 'deactivated';

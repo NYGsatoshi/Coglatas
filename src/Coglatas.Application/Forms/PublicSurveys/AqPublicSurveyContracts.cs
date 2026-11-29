@@ -31,7 +31,8 @@ public sealed record AqPublicProgramEntry(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Venue,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? PresenterDisplayNames = null);
 
-public sealed record AqPublicOption(string OptionKey, string Label);
+public sealed record AqPublicOption(string OptionKey, string Label,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SurveyLabelTranslations? LabelTranslations = null);
 
 public sealed record AqPublicField(
     string FieldKey,

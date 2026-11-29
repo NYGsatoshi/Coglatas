@@ -401,7 +401,10 @@ public sealed partial class AqSurveyManagementService
         {
             if (!TryWireEnum(item.Type, out SurveyFieldType type) || item.Constraints?.SupportsChoiceOrder(type) == false)
                 return false;
-            result.Add(new SurveyField(item.FieldKey, item.Label, type, item.Required, item.Options ?? [], item.Constraints));
+            var field = new SurveyField(item.FieldKey, item.Label, type, item.Required, item.Options ?? [], item.Constraints);
+            if (!field.HasValidLabelTranslations())
+                return false;
+            result.Add(field);
         }
         return true;
     }

@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
-import { AnswerValue, AqApi, PublicSurvey, ReceptionReason, Submission, SurveyField } from './aq-api';
+import { AnswerValue, AqApi, PublicSurvey, ReceptionReason, Submission, SurveyField, SurveyLabelTranslations } from './aq-api';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqPublicLanguage } from './aq-public-language';
 import { AQ_PUBLIC_COPY, RECEPTION_REASONS, localizePublicNotice } from './aq-public-copy';
@@ -39,7 +39,7 @@ export class AqPublicSurvey {
     const selected = new Map(this.reviewBody()?.answers.map(answer => [answer.fieldKey, answer.value] as const));
     return (this.survey()?.fields ?? []).flatMap(field => {
       const value = selected.get(field.fieldKey);
-      return this.hasAnswer(value) ? [{ key: field.fieldKey, label: field.label, value: this.reviewValue(field, value) }] : [];
+      return this.hasAnswer(value) ? [{ key: field.fieldKey, label: this.displayLabel(field.label, field.constraints?.labelTranslations), value: this.reviewValue(field, value) }] : [];
     });
   });
   protected readonly answeredQuestions = computed(() => {
@@ -154,6 +154,10 @@ export class AqPublicSurvey {
 
   protected displayNotice(notice: string): string {
     return localizePublicNotice(notice, this.i18n.locale());
+  }
+
+  protected displayLabel(label: string, translations?: SurveyLabelTranslations): string {
+    return translations?.[this.i18n.locale()] ?? label;
   }
 
   protected setAnswer(key: string, value: AnswerValue): void {
@@ -342,7 +346,10 @@ export class AqPublicSurvey {
   private reviewValue(field: SurveyField, value: AnswerValue): string {
     if (field.type === 'singleChoice' || field.type === 'multipleChoice') {
       const selected = Array.isArray(value) ? value : [value];
-      return selected.map(key => field.options?.find(option => option.optionKey === key)?.label ?? this.copy.unavailableOption).join(this.i18n.locale() === 'ja' ? '、' : ', ');
+      return selected.map(key => {
+        const option = field.options?.find(item => item.optionKey === key);
+        return option ? this.displayLabel(option.label, option.labelTranslations) : this.copy.unavailableOption;
+      }).join(this.i18n.locale() === 'ja' ? '、' : ', ');
     }
     return typeof value === 'boolean' ? (value ? this.copy.yes : this.copy.no) : String(value);
   }

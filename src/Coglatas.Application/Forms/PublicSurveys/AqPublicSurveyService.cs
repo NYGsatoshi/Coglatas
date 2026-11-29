@@ -188,7 +188,7 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
         var published = field.ToSurveyField();
         var options = published.Options.Count == 0
             ? null
-            : published.Options.Select(option => new AqPublicOption(option.OptionKey, option.Label)).ToArray();
+            : published.Options.Select(option => new AqPublicOption(option.OptionKey, option.Label, option.LabelTranslations)).ToArray();
         JsonElement? constraints = null;
         if (published.Constraints is { } rules)
         {
