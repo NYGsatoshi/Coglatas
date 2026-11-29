@@ -9,7 +9,7 @@ import { AqFeedbackDetail, AqFeedbackInbox } from './aq-feedback';
 
 describe('AQ historical answer labels', () => {
   let feedbackClearer: (() => void) | undefined;
-  let summaryMode: 'empty' | 'available' | 'revoked';
+  let summaryMode: 'empty' | 'available' | 'withdrawn' | 'revoked';
   const answerRow = {
     id: 'synthetic-response',
     presentationId: 'presentation',
@@ -49,10 +49,12 @@ describe('AQ historical answer labels', () => {
   const command = vi.fn((_method: string, path: string) => of(path.endsWith('/download-grants')
     ? { grantId: 'grant' } : { exportRequestId: 'export' }));
   const download = vi.fn(() => of(new Blob(['{}'], { type: 'application/json' })));
+  const queriedFeedback = vi.fn();
 
   beforeEach(() => {
     command.mockClear();
     download.mockClear();
+    queriedFeedback.mockClear();
     feedbackClearer = undefined;
     summaryMode = 'empty';
     TestBed.configureTestingModule({
@@ -74,11 +76,23 @@ describe('AQ historical answer labels', () => {
         },
         {
           provide: AqApi, useValue: {
-            read: (path: string) => {
+            read: (path: string, query?: Record<string, string>) => {
               switch (path) {
                 case 'presentations/presentation/feedback':
+                  queriedFeedback(path, query);
+                  if (query?.['fieldKey'] === 'internal-number') {
+                    return of({
+                      items: [{
+                        ...answerRow,
+                        id: query['cursor'] ? 'older-number' : 'recent-number',
+                        answers: [{ ...answerRow.answers[4], value: query['cursor'] ? 12 : 17 }],
+                      }],
+                      nextCursor: query['cursor'] ? undefined : 'number-cursor',
+                    });
+                  }
                   return of({ items: [answerRow] });
                 case 'presentations/presentation/feedback-summary':
+                  queriedFeedback(path, query);
                   if (summaryMode === 'revoked') {
                     return throwError(() => new HttpErrorResponse({ status: 403 }));
                   }
@@ -86,7 +100,7 @@ describe('AQ historical answer labels', () => {
                     return of({
                       responses: 1,
                       questions: [{
-                        fieldKey: 'number', labels: ['Withdrawn rating'], denominator: 1, mean: 17,
+                        fieldKey: 'internal-number', labels: ['Withdrawn rating'], denominator: 1, mean: 17,
                         statistics: {
                           mean: '17', median: '17', lowerQuartile: '17', upperQuartile: '17',
                           populationStandardDeviation: 0, modes: ['17'], frequencies: [{ value: '17', responses: 1 }],
@@ -181,5 +195,64 @@ describe('AQ historical answer labels', () => {
     expect(root.querySelector('.aq-box-values')).toBeNull();
     expect(root.textContent).not.toContain('Withdrawn rating');
     expect(root.querySelector('[role="alert"]')?.textContent).toContain('フィードバックを表示できません');
+  });
+
+  it('requests question-scoped pages and leaves the presentation totals intact', async () => {
+    summaryMode = 'available';
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    expect(root.textContent).toContain('Keep the examples');
+    const select = root.querySelector<HTMLSelectElement>('select[aria-describedby="aq-feedback-question-scope"]')!;
+    expect([...select.options].map(option => option.textContent?.trim())).toEqual(['すべての設問', 'Withdrawn rating']);
+    select.value = 'internal-number';
+    select.dispatchEvent(new Event('change'));
+    harness.detectChanges();
+
+    expect(queriedFeedback).toHaveBeenCalledWith('presentations/presentation/feedback', { fieldKey: 'internal-number' });
+    expect(queriedFeedback).toHaveBeenLastCalledWith('presentations/presentation/feedback-summary', undefined);
+    expect(root.querySelector('.aq-response-total')?.textContent).toContain('回答数 1');
+    expect(root.textContent).toContain('Rating 17');
+    expect(root.textContent).not.toContain('Keep the examples');
+
+    const more = [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === 'さらに表示')!;
+    more.click();
+    harness.detectChanges();
+    expect(queriedFeedback).toHaveBeenCalledWith('presentations/presentation/feedback', {
+      fieldKey: 'internal-number', cursor: 'number-cursor',
+    });
+    expect(root.textContent).toContain('Rating 17');
+    expect(root.textContent).toContain('Rating 12');
+
+    select.value = '';
+    select.dispatchEvent(new Event('change'));
+    harness.detectChanges();
+    expect(queriedFeedback.mock.calls.slice(-2)).toEqual([
+      ['presentations/presentation/feedback', {}], ['presentations/presentation/feedback-summary', undefined],
+    ]);
+    expect(root.textContent).toContain('Keep the examples');
+    expect(root.textContent).not.toContain('Rating 12');
+  });
+
+  it('discards the filtered response when its eligible question disappears on refresh', async () => {
+    summaryMode = 'available';
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const select = root.querySelector<HTMLSelectElement>('select[aria-describedby="aq-feedback-question-scope"]')!;
+    select.value = 'internal-number';
+    select.dispatchEvent(new Event('change'));
+    harness.detectChanges();
+    expect(root.textContent).toContain('Rating 17');
+
+    summaryMode = 'withdrawn';
+    feedbackClearer!();
+    harness.detectChanges();
+
+    expect(root.querySelector('select[aria-describedby="aq-feedback-question-scope"]')).toBeNull();
+    expect(root.textContent).not.toContain('Rating 17');
+    expect(root.textContent).not.toContain('Withdrawn rating');
+    expect(root.textContent).toContain('Keep the examples');
+    expect(queriedFeedback.mock.calls.slice(-2)).toEqual([
+      ['presentations/presentation/feedback', {}], ['presentations/presentation/feedback-summary', undefined],
+    ]);
   });
 });

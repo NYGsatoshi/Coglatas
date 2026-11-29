@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, effect, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { EMPTY, catchError, distinctUntilChanged, filter, forkJoin, fromEvent, interval, map, merge, Observable } from 'rxjs';
@@ -303,6 +303,21 @@ export class AqFeedbackHome {
           }
         </ul>
         <h2>個別の回答</h2>
+        @if (questionFilters().length) {
+          <label>
+            {{ copy.feedbackQuestionFilter }}
+            <select aria-describedby="aq-feedback-question-scope"
+              (change)="filterQuestion($any($event.target).value)">
+              <option value="" [selected]="!selectedQuestion()">{{ copy.allFeedbackQuestions }}</option>
+              @for (question of questionFilters(); track question.fieldKey) {
+                <option [value]="question.fieldKey" [selected]="selectedQuestion() === question.fieldKey">
+                  {{ question.labels?.join(' / ') }}
+                </option>
+              }
+            </select>
+          </label>
+          <p id="aq-feedback-question-scope" class="aq-meta">{{ copy.feedbackQuestionScope }}</p>
+        }
         <ul class="aq-list">
           @for (response of rows(); track response.id) {
             <li>
@@ -324,7 +339,9 @@ export class AqFeedbackHome {
                 }
               }
             </li>
-          } @empty { <li>表示できる回答はありません。</li> }
+          } @empty {
+            @if (!loading()) { <li>表示できる回答はありません。</li> }
+          }
         </ul>
         @if (more()) { <button type="button" [disabled]="loading()" (click)="load(more())">さらに表示</button> }
         @if (reportAnswer()) {
@@ -433,6 +450,8 @@ export class AqFeedbackDetail {
   protected readonly copy = AQ_WORKSPACE_COPY;
   protected readonly display = displayFeedbackAnswer;
   protected readonly summary = signal<Summary | null>(null);
+  protected readonly selectedQuestion = signal('');
+  protected readonly questionFilters = computed(() => this.summary()?.questions.filter(question => question.labels?.length) ?? []);
   protected readonly shared = signal<Note[]>([]);
   protected readonly rows = signal<FeedbackRow[]>([]);
   protected readonly more = signal('');
@@ -468,21 +487,33 @@ export class AqFeedbackDetail {
       takeUntilDestroyed(),
     ).subscribe(id => {
       this.id = id;
+      this.selectedQuestion.set('');
       this.exportId.set('');
       this.load();
     });
     bindFeedbackRefresh(() => this.load(), () => this.id);
   }
 
-  protected load(cursor?: string): void {
+  protected filterQuestion(fieldKey: string): void {
+    if (fieldKey === this.selectedQuestion() ||
+        fieldKey && !this.questionFilters().some(question => question.fieldKey === fieldKey)) return;
+    this.selectedQuestion.set(fieldKey);
+    this.load(undefined, true);
+  }
+
+  protected load(cursor?: string, keepSummary = false): void {
     if (!this.id) return;
     const generation = ++this.generation;
     const path = 'presentations/' + aqSegment(this.id);
-    const rows = this.api.read<Page<FeedbackRow>>(path + '/feedback', cursor ? { cursor } : {});
+    const fieldKey = this.selectedQuestion();
+    const rows = this.api.read<Page<FeedbackRow>>(path + '/feedback', {
+      ...(fieldKey ? { fieldKey } : {}),
+      ...(cursor ? { cursor } : {}),
+    });
     this.loading.set(true);
     this.failed.set(false);
     if (!cursor) {
-      this.clear();
+      this.clear(keepSummary);
       this.api.read<Page<Note>>(path + '/shared-feedback').pipe(
         catchError(() => EMPTY), takeUntilDestroyed(this.destroyRef),
       ).subscribe(page => {
@@ -493,6 +524,11 @@ export class AqFeedbackDetail {
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: data => {
           if (generation !== this.generation) return;
+          if (fieldKey && !data.summary.questions.some(question => question.fieldKey === fieldKey && question.labels?.length)) {
+            this.selectedQuestion.set('');
+            this.load();
+            return;
+          }
           this.rows.set(cursor ? [...this.rows(), ...data.rows.items] : data.rows.items);
           this.summary.set(data.summary);
           this.more.set(data.rows.nextCursor ?? '');
@@ -510,6 +546,7 @@ export class AqFeedbackDetail {
         error: () => {
           if (generation !== this.generation) return;
           this.clear();
+          this.selectedQuestion.set('');
           this.loading.set(false);
           this.failed.set(true);
         },
@@ -659,7 +696,7 @@ export class AqFeedbackDetail {
     });
   }
 
-  private clear(): void {
+  private clear(keepSummary = false): void {
     this.capabilities.set(undefined);
     this.recipients.set([]);
     this.privateNotes.set([]);
@@ -677,7 +714,7 @@ export class AqFeedbackDetail {
     this.noteBody.set('');
     this.actionBusy.set(false);
     this.rows.set([]);
-    this.summary.set(null);
+    if (!keepSummary) this.summary.set(null);
     this.shared.set([]);
     this.more.set('');
   }
