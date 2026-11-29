@@ -13,7 +13,7 @@
 	}
 }
 
-:80 {
+https://{$COGLATAS_PUBLIC_HOST:localhost} {
 	# Keep access logging disabled. Route AQ proxy errors to a sink that omits
 	# the request object while keeping the status, duration and error details.
 	log {
@@ -26,10 +26,6 @@
 		log_name ""
 		log_name @aq_entry aq_private
 		log_name @aq_core aq_private
-		reverse_proxy web:8080 {
-			header_up X-Forwarded-Proto https
-			header_up X-Forwarded-Host {host}
-			header_up X-Forwarded-For {remote_host}
-		}
+		reverse_proxy web:8080
 	}
 }
