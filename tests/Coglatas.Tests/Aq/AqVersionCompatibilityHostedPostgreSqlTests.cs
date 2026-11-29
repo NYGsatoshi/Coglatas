@@ -54,7 +54,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             Assert.Equal("Raiting", Field(priorVersion, "rating").GetProperty("label").GetString());
             var nextVersion = await GetDataAsync(host.Client, $"{commonRoute}/{newCommonId:D}");
             Assert.Equal("Correct a typo", nextVersion.GetProperty("changeReason").GetString());
-            Assert.Equal(["rating", "color"], nextVersion.GetProperty("compatibility").EnumerateArray()
+            Assert.Equal(["rating", "color", "materials"], nextVersion.GetProperty("compatibility").EnumerateArray()
                 .Select(field => field.GetProperty("previousFieldKey").GetString()));
 
             using var selected = await SendAsync(host.Client, HttpMethod.Patch, targetRoute,
@@ -85,6 +85,9 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             Assert.Equal(["Dark blue"], Labels(answers[2]["color"], "choiceLabels"));
             Assert.Equal(["Navy"], Labels(answers[4]["color"], "choiceLabels"));
             Assert.False(answers[4]["rating"].TryGetProperty("choiceLabels", out _));
+            Assert.Equal(["front", "rear"], Labels(answers[2]["materials"], "value"));
+            Assert.Equal(["Front sheet", "Rear sheet"], Labels(answers[2]["materials"], "choiceLabels"));
+            Assert.Equal(["Cover sheet", "Back sheet"], Labels(answers[4]["materials"], "choiceLabels"));
             var summary = await GetDataAsync(host.Client, feedbackRoute + "-summary");
             var questions = summary.GetProperty("questions").EnumerateArray()
                 .ToDictionary(question => question.GetProperty("fieldKey").GetString()!);
@@ -96,6 +99,12 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             Assert.Equal("blue-key", blue.GetProperty("optionKey").GetString());
             Assert.Equal(2, blue.GetProperty("responses").GetInt64());
             Assert.Equal(["Dark blue", "Navy"], Labels(blue, "labels"));
+            var materials = questions["materials"].GetProperty("distribution").EnumerateArray()
+                .ToDictionary(option => option.GetProperty("optionKey").GetString()!);
+            Assert.Equal(2, materials["front"].GetProperty("responses").GetInt64());
+            Assert.Equal(2, materials["rear"].GetProperty("responses").GetInt64());
+            Assert.Equal(["Cover sheet", "Front sheet"], Labels(materials["front"], "labels"));
+            Assert.Equal(["Back sheet", "Rear sheet"], Labels(materials["rear"], "labels"));
 
             await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             var priorField = await db.Set<FormFieldDefinition>().SingleAsync(x => x.FormVersionId == survey.Common.Id && x.FieldKey == "rating");
@@ -117,13 +126,23 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             {
                 fieldKey = "color", label = "Favorite color", type = "singleChoice", required = true,
                 options = new[] { new { optionKey = "blue-key", label = "Navy" } }
+            },
+            new
+            {
+                fieldKey = "materials", label = "Materials", type = "multipleChoice", required = true,
+                options = new[]
+                {
+                    new { optionKey = "front", label = "Cover sheet" },
+                    new { optionKey = "rear", label = "Back sheet" }
+                }
             }
         },
         changeReason = "Correct a typo",
         compatibility = new[]
         {
             new { previousFieldKey = "rating", fieldKey = "rating" },
-            new { previousFieldKey = "color", fieldKey = "color" }
+            new { previousFieldKey = "color", fieldKey = "color" },
+            new { previousFieldKey = "materials", fieldKey = "materials" }
         }
     };
 
@@ -146,7 +165,9 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             [
                 new SurveyField("rating", "Raiting", SurveyFieldType.Number, true, []),
                 new SurveyField("color", "Favourite color", SurveyFieldType.SingleChoice, true,
-                    [new SurveyOption("blue-key", "Dark blue")])
+                    [new SurveyOption("blue-key", "Dark blue")]),
+                new SurveyField("materials", "Materials", SurveyFieldType.MultipleChoice, true,
+                    [new SurveyOption("front", "Front sheet"), new SurveyOption("rear", "Rear sheet")])
             ], now);
         definition.AdvancePublicationVersion(definition.VersionNo);
         var presentation = Presentation.Create(activity, "Synthetic presentation", null, activity.StartsAt, activity.EndsAt);
@@ -201,7 +222,8 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             answers = new object[]
             {
                 new { fieldKey = "rating", value = answer },
-                new { fieldKey = "color", value = "blue-key" }
+                new { fieldKey = "color", value = "blue-key" },
+                new { fieldKey = "materials", value = new[] { "rear", "front" } }
             }
         }, key);
         return await ReadAsync(response, expected);
