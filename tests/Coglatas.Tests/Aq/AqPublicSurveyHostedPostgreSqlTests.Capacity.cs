@@ -148,8 +148,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             var migrator = db.GetService<IMigrator>();
             await migrator.MigrateAsync("20261124091631_TrackCompatiblePublishedSurveyFields");
-            await migrator.MigrateAsync(null);
-            await migrator.MigrateAsync(null);
+            await migrator.MigrateAsync();
+            await migrator.MigrateAsync();
 
             var target = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == survey.TargetId);
             var campaign = await db.Set<SurveyCampaign>().SingleAsync(row => row.Id == target.CampaignId);

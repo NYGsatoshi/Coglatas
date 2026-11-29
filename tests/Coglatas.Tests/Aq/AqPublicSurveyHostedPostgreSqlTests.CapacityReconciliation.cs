@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Domain.Entities;
@@ -35,7 +34,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
                 UPDATE audit_logs SET "MetadataJson" = NULL WHERE "Action" = 'AqPublicSurveySubmitted';
                 """);
-            await db.GetService<IMigrator>().MigrateAsync(null);
+            await db.GetService<IMigrator>().MigrateAsync();
             db.ChangeTracker.Clear();
             var target = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == survey.TargetId);
             var campaign = await db.Set<SurveyCampaign>().SingleAsync(row => row.Id == target.CampaignId);
@@ -130,7 +129,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
                 UPDATE audit_logs SET "MetadataJson" = NULL WHERE "Action" = 'AqPublicSurveySubmitted';
                 """);
-            await migrator.MigrateAsync(null);
+            await migrator.MigrateAsync();
             var target = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == survey.TargetId);
             var campaign = await db.Set<SurveyCampaign>().SingleAsync(row => row.Id == target.CampaignId);
 

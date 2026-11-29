@@ -113,7 +113,10 @@ describe('AqManagement workspace navigation', () => {
     });
   });
 
-  it('saves a target reception stop without changing results or confirmation', async () => {
+  it.each([
+    ['この発表の回答受付を停止', 'receptionStopped'],
+    ['この発表の結果閲覧を停止', 'resultsStopped'],
+  ])('saves %s independently of the other target settings', async (label, setting) => {
     command.mockReturnValue(of({}));
     const harness = await RouterTestingHarness.create('/manage/event');
     const root = harness.routeNativeElement as HTMLElement;
@@ -124,11 +127,11 @@ describe('AqManagement workspace navigation', () => {
       harness.detectChanges();
     }
     const stop = [...root.querySelectorAll<HTMLButtonElement>('button')]
-      .find(button => button.textContent?.includes('この発表の回答受付を停止'));
+      .find(button => button.textContent?.includes(label));
     expect(stop).toBeDefined();
     stop!.click();
     expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'survey-targets/target', {
-      expectedVersionNo: 3, receptionStopped: true,
+      expectedVersionNo: 3, [setting]: true,
     });
   });
 

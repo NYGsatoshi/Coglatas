@@ -331,7 +331,7 @@ public sealed class SurveyCampaign : AuditableEntity, ITenantEntity
     public bool IsPublished { get; private set; }
     public Guid? RetentionPolicyId { get; private set; }
     public long? ResponseLimit { get; private set; }
-    public long AcceptedResponseCount { get; private set; }
+    public long AcceptedResponseCount { get; private init; }
     public bool ResponseCapacityHistoryReconciled { get; private init; }
     public bool IsResponseCapacityExhausted => ResponseLimit is { } limit && AcceptedResponseCount >= limit;
     public long VersionNo { get; private set; } = 1;
@@ -356,6 +356,7 @@ public sealed class SurveyCampaign : AuditableEntity, ITenantEntity
             EventId = activityEvent.Id,
             FormDefinitionId = definition.Id,
             RetentionPolicyId = retentionPolicyId,
+            AcceptedResponseCount = 0,
             ResponseCapacityHistoryReconciled = true
         };
     }
@@ -422,7 +423,7 @@ public sealed class SurveyTarget : AuditableEntity, ITenantEntity
     public bool ReceptionStopped { get; private set; }
     public bool RequiresConfirmation { get; private set; }
     public long? ResponseLimit { get; private set; }
-    public long AcceptedResponseCount { get; private set; }
+    public long AcceptedResponseCount { get; private init; }
     public bool ResponseCapacityHistoryReconciled { get; private init; }
     public bool IsResponseCapacityExhausted => ResponseLimit is { } limit && AcceptedResponseCount >= limit;
     public string LocalMarkerKey { get; private set; } = string.Empty;
@@ -445,6 +446,7 @@ public sealed class SurveyTarget : AuditableEntity, ITenantEntity
             PresentationId = presentation.Id,
             FormDefinitionId = campaign.FormDefinitionId,
             LocalMarkerKey = localMarkerKey,
+            AcceptedResponseCount = 0,
             ResponseCapacityHistoryReconciled = true
         };
     }

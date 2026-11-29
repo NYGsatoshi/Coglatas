@@ -273,13 +273,18 @@
                 <button type="submit" [disabled]="busy()">{{ copy.saveReceptionWindow }}</button>
               </form>
             }
-            @if (target.id === targetId() && target.settings.receptionStopped !== undefined) {
+            @if (target.id === targetId()) {
               <div class="aq-panel aq-actions">
-                <button type="button" [disabled]="busy()" (click)="updateTargetReception(target, {receptionStopped: !target.settings.receptionStopped})">
-                  {{ target.settings.receptionStopped ? copy.resumeTargetReception : copy.stopTargetReception }}
+                @if (target.settings.receptionStopped !== undefined) {
+                  <button type="button" [disabled]="busy()" (click)="updateTargetSettings(target, {receptionStopped: !target.settings.receptionStopped})">
+                    {{ target.settings.receptionStopped ? copy.resumeTargetReception : copy.stopTargetReception }}
+                  </button>
+                }
+                <button type="button" [disabled]="busy()" (click)="updateTargetSettings(target, {resultsStopped: !target.settings.resultsStopped})">
+                  {{ target.settings.resultsStopped ? copy.resumeTargetResults : copy.stopTargetResults }}
                 </button>
                 @if (target.settings.requiresConfirmation !== undefined) {
-                  <button type="button" [disabled]="busy()" (click)="updateTargetReception(target, {requiresConfirmation: !target.settings.requiresConfirmation})">
+                  <button type="button" [disabled]="busy()" (click)="updateTargetSettings(target, {requiresConfirmation: !target.settings.requiresConfirmation})">
                     {{ target.settings.requiresConfirmation ? copy.disableConfirmation : copy.enableConfirmation }}
                   </button>
                 }

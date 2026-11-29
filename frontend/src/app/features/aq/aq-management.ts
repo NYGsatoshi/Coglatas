@@ -532,10 +532,11 @@ export class AqManagement {
     }), this.copy.responseLimitSaved);
   }
 
-  protected updateTargetReception(target: Target, settings: { receptionStopped?: boolean; requiresConfirmation?: boolean }): void {
+  protected updateTargetSettings(target: Target, settings: Partial<Pick<Target['settings'],
+    'receptionStopped' | 'resultsStopped' | 'requiresConfirmation'>>): void {
     this.act(this.api.command('PATCH', 'survey-targets/' + aqSegment(target.id), {
       expectedVersionNo: target.versionNo, ...settings,
-    }), this.copy.targetReceptionSaved);
+    }), this.copy.targetSettingsSaved);
   }
 
   protected createTarget(): void {
