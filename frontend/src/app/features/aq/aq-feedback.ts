@@ -1,8 +1,9 @@
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { EMPTY, catchError, distinctUntilChanged, filter, forkJoin, fromEvent, interval, map, merge, Observable } from 'rxjs';
+import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createCryptographicUuid, createLocalOpaqueId } from '../../core/security/client-id';
 import { AnswerValue, AqApi, Page, aqSegment } from './aq-api';
@@ -333,7 +334,7 @@ export class AqFeedbackHome {
                   <button type="button" [disabled]="actionBusy()" (click)="readHidden(answer)">監査記録付きで原文を確認</button>
                 }
                 @if (answer.visibilityVersionNo) {
-                  <button type="button" [disabled]="actionBusy()" (click)="moderating.set(answer)">
+                  <button type="button" [disabled]="actionBusy()" (click)="beginModeration(answer)">
                     {{ answer.visibility === 'visible' ? '非表示にする' : '表示を再開する' }}
                   </button>
                 }
@@ -343,7 +344,7 @@ export class AqFeedbackHome {
             @if (!loading()) { <li>表示できる回答はありません。</li> }
           }
         </ul>
-        @if (more()) { <button type="button" [disabled]="loading()" (click)="load(more())">さらに表示</button> }
+        @if (more()) { <button type="button" [disabled]="loading() || actionBusy()" (click)="load(more())">さらに表示</button> }
         @if (reportAnswer()) {
           <form class="aq-panel" (submit)="sendReport($event)">
             <label>通報の理由 <textarea required [value]="reason()" (input)="reason.set($any($event.target).value)"></textarea></label>
@@ -353,9 +354,9 @@ export class AqFeedbackHome {
             </div>
           </form>
         }
-        @if (hiddenBody()) {
-          <p class="aq-panel">{{ hiddenBody() }}</p>
-          <button type="button" (click)="hiddenBody.set('')">原文を閉じる</button>
+        @if (hiddenAnswer(); as original) {
+          <p class="aq-panel">{{ original.body }}</p>
+          <button type="button" (click)="hiddenAnswer.set(null)">原文を閉じる</button>
         }
         @if (moderating(); as answer) {
           <form class="aq-panel" (submit)="moderate($event, answer)">
@@ -382,16 +383,20 @@ export class AqFeedbackHome {
             <button type="button" [disabled]="!recipient() || actionBusy()" (click)="invite()">承認待ちの招待を送る</button>
           } @else { <p>招待できる参加者は表示されていません。</p> }
         }
-        @if (reportQueue().length) {
-          <h2>未解決の通報</h2>
+        @if (reportQueueAvailable()) {
+          <h2>{{ copy.openReports }}</h2>
           <ul class="aq-list">
             @for (entry of reportQueue(); track entry.report.reportId) {
               <li>
                 <time [attr.datetime]="entry.openedAtUtc">{{ entry.openedAtUtc | date:'medium' }}</time>
                 <button type="button" [disabled]="actionBusy()" (click)="reviewReport(entry)">通報を確認する</button>
               </li>
-            }
+            } @empty { <li>{{ copy.openReportsEmpty }}</li> }
           </ul>
+          @if (reportQueueMore(); as cursor) {
+            <button type="button" class="aq-more" data-testid="aq-more-reports" [disabled]="reportQueueLoading()"
+              (click)="loadReportQueue(cursor)">{{ copy.moreReports }}</button>
+          }
           @if (reportUnderReview(); as entry) {
             <p class="aq-panel">{{ reportOriginalReason() }}</p>
             <form class="aq-panel" (submit)="resolveReport($event, entry)">
@@ -404,6 +409,12 @@ export class AqFeedbackHome {
               </label>
               <button type="submit" [disabled]="actionBusy()">処理結果を保存</button>
             </form>
+          }
+        }
+        @if (reportQueueFailed()) {
+          <p role="alert">{{ copy.reportPageUnavailable }}</p>
+          @if (!reportQueueAvailable()) {
+            <button type="button" [disabled]="reportQueueLoading()" (click)="loadReportQueue()">{{ copy.retryReports }}</button>
           }
         }
         @if (capabilities()?.privateNote || capabilities()?.share) {
@@ -464,8 +475,13 @@ export class AqFeedbackDetail {
   protected readonly reportAnswer = signal('');
   protected readonly moderating = signal<FeedbackAnswer | null>(null);
   protected readonly moderationReason = signal('');
-  protected readonly hiddenBody = signal('');
+  protected readonly hiddenAnswer = signal<{ answerId: string; body: string } | null>(null);
   protected readonly reportQueue = signal<ReportQueueEntry[]>([]);
+  protected readonly reportQueueAvailable = signal(false);
+  protected readonly reportQueueMore = signal('');
+  protected readonly reportQueueLoading = signal(false);
+  protected readonly reportQueueFailed = signal(false);
+  private reportQueueGeneration = 0;
   protected readonly reportUnderReview = signal<ReportQueueEntry | null>(null);
   protected readonly reportOriginalReason = signal('');
   protected readonly resolutionReason = signal('');
@@ -498,11 +514,11 @@ export class AqFeedbackDetail {
     if (fieldKey === this.selectedQuestion() ||
         fieldKey && !this.questionFilters().some(question => question.fieldKey === fieldKey)) return;
     this.selectedQuestion.set(fieldKey);
-    this.load(undefined, true);
+    this.load(undefined, { keepSummary: true });
   }
 
-  protected load(cursor?: string, keepSummary = false): void {
-    if (!this.id) return;
+  protected load(cursor?: string, { keepSummary = false, revalidatingModeration = false } = {}): void {
+    if (!this.id || (cursor && this.actionBusy())) return;
     const generation = ++this.generation;
     const path = 'presentations/' + aqSegment(this.id);
     const fieldKey = this.selectedQuestion();
@@ -535,12 +551,7 @@ export class AqFeedbackDetail {
           this.loading.set(false);
           if (!cursor) {
             this.loadActions(generation);
-            if (data.rows.items.some(row => row.answers.some(answer => answer.visibilityVersionNo))) {
-              this.api.read<Page<ReportQueueEntry>>(path + '/feedback-reports', { state: 'open' })
-                .pipe(catchError(() => EMPTY), takeUntilDestroyed(this.destroyRef)).subscribe(result => {
-                  if (this.generation === generation) this.reportQueue.set(result.items);
-                });
-            }
+            if (!revalidatingModeration) this.loadReportQueue();
           }
         },
         error: () => {
@@ -551,6 +562,36 @@ export class AqFeedbackDetail {
           this.failed.set(true);
         },
       });
+  }
+
+  protected loadReportQueue(cursor?: string): void {
+    if (!this.id || this.reportQueueLoading() || (cursor && !this.reportQueueAvailable())) return;
+    const generation = this.reportQueueGeneration;
+    this.reportQueueLoading.set(true);
+    this.reportQueueFailed.set(false);
+    this.api.read<Page<ReportQueueEntry>>(this.presentationPath() + '/feedback-reports', {
+      state: 'open', ...(cursor ? { cursor } : {}),
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: page => {
+        if (generation !== this.reportQueueGeneration) return;
+        const entries = new Map((cursor ? this.reportQueue() : []).map(entry => [entry.report.reportId, entry]));
+        for (const entry of page.items) entries.set(entry.report.reportId, entry);
+        this.reportQueue.set([...entries.values()]);
+        this.reportQueueMore.set(page.nextCursor ?? '');
+        this.reportQueueAvailable.set(true);
+        this.reportQueueLoading.set(false);
+      },
+      error: error => {
+        if (generation !== this.reportQueueGeneration) return;
+        const { httpStatus } = normalizeApiError(error);
+        if (httpStatus === 401 || httpStatus === 403 || httpStatus === 404) {
+          this.revalidateAfterModerationDenial();
+          return;
+        }
+        this.reportQueueFailed.set(true);
+        this.reportQueueLoading.set(false);
+      },
+    });
   }
 
   protected mayReport(): boolean {
@@ -568,6 +609,12 @@ export class AqFeedbackDetail {
       });
   }
 
+  protected beginModeration(answer: FeedbackAnswer): void {
+    if (this.moderating()?.id !== answer.id) this.moderationReason.set('');
+    if (this.hiddenAnswer()?.answerId !== answer.id) this.hiddenAnswer.set(null);
+    this.moderating.set(answer);
+  }
+
   protected moderate(event: Event, answer: FeedbackAnswer): void {
     event.preventDefault();
     const reason = this.moderationReason().trim();
@@ -576,29 +623,50 @@ export class AqFeedbackDetail {
       expectedVersionNo: answer.visibilityVersionNo,
       action: answer.visibility === 'visible' ? 'hide' : 'restore',
       reason,
-    }), '回答の表示設定を更新しました。', () => this.load());
+    }), '回答の表示設定を更新しました。', () => this.load(),
+    error => this.handleModerationError(error, () => this.load()));
   }
 
   protected readHidden(answer: FeedbackAnswer): void {
+    const generation = this.reportQueueGeneration;
     this.perform(this.api.read<{ body: string }>('feedback/answers/' + aqSegment(answer.id) + '/moderation-detail'),
-      '非表示の原文を確認しています。', value => this.hiddenBody.set(value.body));
+      '非表示の原文を確認しています。', value => {
+        if (generation !== this.reportQueueGeneration) return;
+        const current = this.moderating();
+        if (current && current.id !== answer.id) {
+          this.moderating.set(null);
+          this.moderationReason.set('');
+        }
+        this.hiddenAnswer.set({ answerId: answer.id, body: value.body });
+      }, this.handleModerationError);
   }
 
   protected reviewReport(entry: ReportQueueEntry): void {
-    this.perform(this.api.read<{ reason: string }>('feedback/reports/' + aqSegment(entry.report.reportId)),
+    const generation = this.reportQueueGeneration;
+    this.perform(this.api.read<{ report: ReportQueueEntry['report']; reason: string }>(
+      'feedback/reports/' + aqSegment(entry.report.reportId)),
       '通報の内容を表示しています。', detail => {
+        if (generation !== this.reportQueueGeneration) return;
+        if (detail.report.state !== 'open') {
+          this.refreshReportQueue();
+          return;
+        }
+        if (this.reportUnderReview()?.report.reportId !== detail.report.reportId) {
+          this.resolutionReason.set('');
+          this.resolution.set('resolve');
+        }
         this.reportOriginalReason.set(detail.reason);
-        this.reportUnderReview.set(entry);
-      });
+        this.reportUnderReview.set({ ...entry, report: detail.report });
+      }, this.handleModerationError);
   }
 
   protected resolveReport(event: Event, entry: ReportQueueEntry): void {
     event.preventDefault();
     const reason = this.resolutionReason().trim();
-    if (!reason) return;
+    if (!reason || entry.report.state !== 'open') return;
     this.perform(this.api.command('POST', 'feedback/reports/' + aqSegment(entry.report.reportId) + '/resolve', {
       expectedVersionNo: entry.report.versionNo, resolution: this.resolution(), reason,
-    }), '通報の処理結果を保存しました。', () => this.load());
+    }), '通報の処理結果を保存しました。', () => this.load(), this.handleModerationError);
   }
 
   protected invite(): void {
@@ -653,7 +721,8 @@ export class AqFeedbackDetail {
     return 'presentations/' + aqSegment(this.id);
   }
 
-  private perform<T>(operation: Observable<T>, message: string, done: (data: T) => void): void {
+  private perform<T>(operation: Observable<T>, message: string, done: (data: T) => void,
+    onError?: (error: unknown) => void): void {
     if (this.actionBusy()) return;
     const generation = this.generation;
     this.actionBusy.set(true);
@@ -665,10 +734,11 @@ export class AqFeedbackDetail {
         this.actionMessage.set(message);
         done(data);
       },
-      error: () => {
+      error: error => {
         if (generation !== this.generation) return;
         this.actionBusy.set(false);
         this.actionFailed.set(true);
+        onError?.(error);
       },
     });
   }
@@ -696,6 +766,40 @@ export class AqFeedbackDetail {
     });
   }
 
+  private readonly handleModerationError = (error: unknown, onConflict = () => this.refreshReportQueue()): void => {
+    const { httpStatus } = normalizeApiError(error);
+    if (httpStatus === 401 || httpStatus === 403 || httpStatus === 404) this.revalidateAfterModerationDenial();
+    if (httpStatus === 409) onConflict();
+  };
+
+  private revalidateAfterModerationDenial(): void {
+    const hadModeration = this.reportQueueAvailable() || this.rows().some(row => row.answers.some(answer =>
+      answer.visibility === 'hidden' || answer.visibilityVersionNo !== undefined));
+    this.clearReportQueue();
+    if (hadModeration) this.load(undefined, { revalidatingModeration: true });
+  }
+
+  private refreshReportQueue(): void {
+    this.clearReportQueue();
+    this.loadReportQueue();
+  }
+
+  private clearReportQueue(): void {
+    ++this.reportQueueGeneration;
+    this.reportQueue.set([]);
+    this.reportQueueAvailable.set(false);
+    this.reportQueueMore.set('');
+    this.reportQueueLoading.set(false);
+    this.reportQueueFailed.set(false);
+    this.moderating.set(null);
+    this.moderationReason.set('');
+    this.hiddenAnswer.set(null);
+    this.reportUnderReview.set(null);
+    this.reportOriginalReason.set('');
+    this.resolutionReason.set('');
+    this.resolution.set('resolve');
+  }
+
   private clear(keepSummary = false): void {
     this.capabilities.set(undefined);
     this.recipients.set([]);
@@ -703,14 +807,7 @@ export class AqFeedbackDetail {
     this.recipient.set('');
     this.reportAnswer.set('');
     this.reason.set('');
-    this.moderating.set(null);
-    this.moderationReason.set('');
-    this.hiddenBody.set('');
-    this.reportQueue.set([]);
-    this.reportUnderReview.set(null);
-    this.reportOriginalReason.set('');
-    this.resolutionReason.set('');
-    this.resolution.set('resolve');
+    this.clearReportQueue();
     this.noteBody.set('');
     this.actionBusy.set(false);
     this.rows.set([]);
@@ -736,7 +833,7 @@ export function bindFeedbackRefresh(refresh: () => void, presentationId?: () => 
     takeUntilDestroyed(destroy),
   ).subscribe(refresh);
   effect(() => {
-    if (realtime.initialSynchronizationSettled()) refresh();
+    if (realtime.initialSynchronizationSettled()) untracked(refresh);
   });
 }
 
