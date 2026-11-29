@@ -6,15 +6,19 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
 import { catchError, distinctUntilChanged, forkJoin, map, Observable, of, switchMap } from 'rxjs';
 import { AqApi, ManageableEventCandidate, Page, SurveyField, SurveyLabelTranslations, aqSegment } from './aq-api';
-import type { AppLocale } from '../../core/i18n/i18n.service';
+import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { createCryptographicUuid } from '../../core/security/client-id';
+import { AQ_PRESENTATION_COPY } from './aq-presentation-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqDesignPreview } from './aq-design-preview';
 import { currentSurveyOrderAlgorithmVersion } from './aq-attempt-order';
 import { AqQrShare } from './aq-qr-share';
 import { formatReceptionTime, receptionInstant } from './aq-reception-time';
 import { AqQuestionSettingChange, AqQuestionSettings, validQuestionSettings } from './aq-question-settings';
+
+type PresentationFeedback = 'presentationCreated' | 'presentationSaved' | 'presentationDuplicated'
+  | 'presentationReloaded' | 'presentationInvalid' | 'presentationFailed';
 
 const QUESTION_HISTORY_LIMIT = 50;
 const QUESTION_AUTOSAVE_DELAY_MS = 650;
@@ -200,12 +204,24 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AqDesignPreview, AqQrShare, AqQuestionSettings, CdkDrag, CdkDragHandle, CdkDropList, DatePipe, LucideGripVertical, RouterLink],
+  imports: [AqDesignPreview, AqQrShare, AqQuestionSettings, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, RouterLink],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })
 export class AqManagement {
   protected readonly copy = AQ_WORKSPACE_COPY;
+  protected readonly i18n = inject(I18nService);
+  protected readonly presentationFeedback = signal<PresentationFeedback | null>(null);
+  protected readonly presentationError = computed(() => {
+    const feedback = this.presentationFeedback();
+    return feedback === 'presentationInvalid' || feedback === 'presentationFailed';
+  });
+  protected get presentationCopy() { return AQ_PRESENTATION_COPY[this.i18n.locale()]; }
+
+  protected formatPresentationTime(value: string): string {
+    return this.i18n.formatDateTime(value, { dateStyle: 'short', timeStyle: 'short' });
+  }
+
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
@@ -336,6 +352,7 @@ export class AqManagement {
       takeUntilDestroyed(),
     ).subscribe(id => {
       this.id = id;
+      this.presentationFeedback.set(null);
       this.cancelPresentationEdit();
       this.presentationSearchText.set('');
       this.presentationSearch.set('');
@@ -351,6 +368,7 @@ export class AqManagement {
   }
 
   protected load(): void {
+    if (this.presentationError()) this.presentationFeedback.set(null);
     const generation = ++this.generation;
     const eventId = this.id;
     const root = this.eventPath();
@@ -422,11 +440,13 @@ export class AqManagement {
       });
   }
 
-  protected loadMore<T>(list: ManagementList<T>, path: string, params: Record<string, string> = {}): void {
+  protected loadMore<T>(list: ManagementList<T>, path: string, params: Record<string, string> = {}, onFailure?: () => void): void {
     if (this.busy()) return;
+    this.presentationFeedback.set(null);
     this.failed.set(false);
     list.loadMore(cursor => this.api.read<Page<T>>(path, { ...params, cursor }), this.destroyRef, () => {
       this.failed.set(true);
+      onFailure?.();
     });
   }
 
@@ -447,6 +467,10 @@ export class AqManagement {
   }
 
   protected clearPresentationSearch(): void {
+    if (this.data() && this.presentationFeedback() === 'presentationFailed') {
+      this.presentationFeedback.set(null);
+      this.failed.set(false);
+    }
     this.presentationSearchText.set('');
     this.presentationSearch.set('');
     this.presentationSearchResults.reset();
@@ -454,14 +478,19 @@ export class AqManagement {
 
   private loadPresentationSearch(): void {
     this.failed.set(false);
+    if (this.presentationFeedback() === 'presentationFailed') this.presentationFeedback.set(null);
     this.presentationSearchResults.loadFirst(
       this.api.read<Page<Presentation>>(this.eventPath() + '/presentations', { search: this.presentationSearch() }),
-      this.destroyRef, () => this.failed.set(true));
+      this.destroyRef, () => {
+        this.failed.set(true);
+        this.presentationFeedback.set('presentationFailed');
+      });
   }
 
   protected loadMorePresentationResults(): void {
     const search = this.presentationSearch();
-    this.loadMore(this.presentationList(), this.eventPath() + '/presentations', search ? { search } : {});
+    this.loadMore(this.presentationList(), this.eventPath() + '/presentations', search ? { search } : {},
+      () => this.presentationFeedback.set('presentationFailed'));
   }
 
   private resetEventLists(): void {
@@ -623,16 +652,18 @@ export class AqManagement {
     const end = new Date(this.end());
     if (!title || !Number.isFinite(start.getTime()) || !(start < end)) {
       this.failed.set(true);
+      this.presentationFeedback.set('presentationInvalid');
       return;
     }
     this.act(this.api.command('POST', this.eventPath() + '/presentations', {
       schedule: { title, startAt: start.toISOString(), endAt: end.toISOString(), ...(venue ? { venue } : {}) },
-    }), '発表を追加しました。', () => {
+    }), '', () => {
+      this.presentationFeedback.set('presentationCreated');
       this.title.set('');
       this.venue.set('');
       this.start.set('');
       this.end.set('');
-    });
+    }, true, () => this.presentationFeedback.set('presentationFailed'));
   }
 
   protected beginPresentationEdit(source: Presentation, trigger?: HTMLButtonElement, mode: PresentationEdit['mode'] = 'edit'): void {
@@ -668,7 +699,8 @@ export class AqManagement {
     const edit = this.presentationEdit();
     if (!edit || edit.mode !== 'edit') return;
     const id = edit.source.presentation.id;
-    this.act(this.api.read<Presentation>(this.presentationPath(id)), this.copy.presentationReloaded, result => {
+    this.act(this.api.read<Presentation>(this.presentationPath(id)), '', result => {
+      this.presentationFeedback.set('presentationReloaded');
       this.replacePresentation(result);
       this.beginPresentationEdit(result);
     }, false, error => this.handlePresentationEditError(error));
@@ -687,6 +719,7 @@ export class AqManagement {
     const end = new Date(unchangedEnd ? endAt : edit.end + 'Z');
     if (!title || title.length > 200 || venue.length > 300 || !(start < end)) {
       this.failed.set(true);
+      this.presentationFeedback.set('presentationInvalid');
       return;
     }
     const schedule = {
@@ -698,7 +731,8 @@ export class AqManagement {
     const request = duplicate
       ? this.api.command<Presentation>('POST', this.eventPath() + '/presentations', { schedule })
       : this.api.command<Presentation>('PATCH', this.presentationPath(id), { expectedVersionNo: edit.source.versionNo, schedule });
-    this.act(request, duplicate ? this.copy.presentationDuplicated : this.copy.presentationSaved, () => {
+    this.act(request, '', () => {
+      this.presentationFeedback.set(duplicate ? 'presentationDuplicated' : 'presentationSaved');
       this.cancelPresentationEdit();
       this.programReadiness.set(null);
       this.reloadPresentationLists();
@@ -723,9 +757,13 @@ export class AqManagement {
   }
 
   private handlePresentationEditError(error: unknown, edit = true): void {
+    if (isAccessLost(error)) {
+      this.clearEventAccess();
+      return;
+    }
     const { httpStatus } = normalizeApiError(error);
     if (edit && httpStatus === 409) this.presentationConflict.set(true);
-    if (isAccessLost(error)) this.clearEventAccess();
+    this.presentationFeedback.set('presentationFailed');
   }
 
   protected rotateProgram(): void {
@@ -1398,6 +1436,7 @@ export class AqManagement {
     this.busy.set(true);
     this.failed.set(false);
     this.outcome.set('');
+    this.presentationFeedback.set(null);
     action.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: result => {
         if (generation !== this.generation) return;
