@@ -264,6 +264,8 @@ export class AqManagement {
   protected readonly presentationConflict = signal(false);
   protected readonly projectId = signal('');
   protected readonly formTitle = signal('');
+  protected readonly copyFormTitle = signal<string | null>(null);
+  protected readonly loadedCommonVersionId = signal('');
   protected readonly forms = new ManagementList<FormSummary>(item => item.id, () => this.clearEventAccess());
   protected readonly formId = signal('');
   protected readonly selectedFormTitle = computed(() => this.forms.items().find(form => form.id === this.formId())?.title ?? '');
@@ -900,6 +902,8 @@ export class AqManagement {
 
   protected selectForm(id: string): void {
     const generation = ++this.formGeneration;
+    this.copyFormTitle.set(null);
+    this.loadedCommonVersionId.set('');
     if (id !== this.formId()) this.commonVersion.set('');
     this.formId.set(id);
     this.clearQuestionDraft();
@@ -927,10 +931,16 @@ export class AqManagement {
 
   protected loadVersion(id: string): void {
     const form = this.formId();
-    if (!form || !id) return;
+    this.copyFormTitle.set(null);
+    this.loadedCommonVersionId.set('');
+    const selectedVersion = this.versions.items().find(item => item.id === id && item.state === 'published');
+    if (!form || !selectedVersion) return;
+    const formGeneration = this.formGeneration;
     this.cancelQuestionAutosave();
     this.act(this.api.read<{ fields: SurveyField[] }>('forms/' + aqSegment(form) + '/versions/' + aqSegment(id)),
       '公開版を読み込みました。', version => {
+        if (formGeneration !== this.formGeneration) return;
+        this.loadedCommonVersionId.set(id);
         this.editingKind.set('common');
         this.resetQuestionHistory(version.fields);
         this.previousFields.set(version.fields);
@@ -939,6 +949,27 @@ export class AqManagement {
         this.compatibleCorrection.set(false);
         if (this.questionDraftRevision > 0) this.markDraftEdited(false);
       }, false);
+  }
+
+  protected duplicateForm(event: Event): void {
+    event.preventDefault();
+    const title = this.copyFormTitle()?.trim();
+    const scopeId = this.projectId();
+    const formId = this.formId();
+    const versionId = this.loadedCommonVersionId();
+    if (!title || title.length > 200 || !scopeId || !formId || this.editingKind() !== 'common' ||
+        !this.versions.items().some(version => version.id === versionId && version.state === 'published')) return;
+
+    this.act(this.api.command<{ id: string; versionNo: number }>('POST', 'forms', {
+      owner: { scopeType: 'project', scopeId }, purpose: 'survey', title, copyFrom: { formId, versionId },
+    }), this.copy.formDuplicated, created => {
+      this.forms.replace({
+        items: [...this.forms.items().filter(form => form.id !== created.id), { id: created.id, title, versionNo: created.versionNo }],
+        nextCursor: this.forms.nextCursor(),
+      });
+      this.selectForm(created.id);
+      this.loadQuestionDraft();
+    }, false);
   }
 
   protected addField(event: Event): void {
@@ -1153,6 +1184,8 @@ export class AqManagement {
   }
 
   protected editQuestions(kind: 'common' | 'target'): void {
+    this.copyFormTitle.set(null);
+    this.loadedCommonVersionId.set('');
     this.editingKind.set(kind);
     this.clearQuestionDraft();
     this.questionComparisonSource.set(null);

@@ -16,6 +16,67 @@ namespace Coglatas.Tests.Aq;
 public sealed class AqOperatorHostedPostgreSqlTests
 {
     [PostgreSqlFact]
+    public Task CopiesAnAuthorizedCommonVersionIntoAnIndependentDraft() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, _) =>
+        {
+            const string forms = "/api/v1/core/forms";
+            await host.LoginAsync();
+            await GrantOperatorAsync(database, host, project);
+            var owner = new AqFormOwnerRequest("project", project.Id);
+            var source = await WriteAsync(host.Client, HttpMethod.Post, forms,
+                new AqCreateFormRequest(owner, "survey", "Source survey", "Synthetic description"), HttpStatusCode.Created);
+            var sourceId = source.GetProperty("id").GetGuid();
+            var sourcePath = $"{forms}/{sourceId:D}";
+            var published = await WriteAsync(host.Client, HttpMethod.Post, sourcePath + "/versions", new
+            {
+                expectedVersionNo = 1,
+                action = "publish",
+                fields = new[] { new
+                {
+                    fieldKey = "source-question", label = "Synthetic choice", type = "singleChoice", required = true,
+                    options = new[] { new { optionKey = "source-option", label = "Synthetic option" } },
+                    constraints = new { labelTranslations = new { en = "Translated synthetic choice" } }
+                } }
+            }, HttpStatusCode.Created);
+            var versionId = published.GetProperty("id").GetGuid();
+            var request = new AqCreateFormRequest(owner, "survey", "Copied survey", null, new(sourceId, versionId));
+            using (var unknownDestination = await SendAsync(host.Client, HttpMethod.Post, forms,
+                request with { Owner = new AqFormOwnerRequest("project", Guid.NewGuid()) }))
+                Assert.Equal(HttpStatusCode.NotFound, unknownDestination.StatusCode);
+            using (var unknownVersion = await SendAsync(host.Client, HttpMethod.Post, forms,
+                request with { CopyFrom = new(sourceId, Guid.NewGuid()) }))
+                Assert.Equal(HttpStatusCode.NotFound, unknownVersion.StatusCode);
+
+            var copied = await WriteAsync(host.Client, HttpMethod.Post, forms, request, HttpStatusCode.Created);
+            var copyId = copied.GetProperty("id").GetGuid();
+            Assert.NotEqual(sourceId, copyId);
+            Assert.Equal("draft", copied.GetProperty("state").GetString());
+            Assert.Equal(1, copied.GetProperty("versionNo").GetInt64());
+            var copyPath = $"{forms}/{copyId:D}";
+            var draft = await GetAsync(host.Client, copyPath + "/question-draft");
+            Assert.Equal(1, draft.GetProperty("revision").GetInt64());
+            var field = Assert.Single(draft.GetProperty("questions").EnumerateArray()).GetProperty("field");
+            Assert.NotEqual("source-question", field.GetProperty("fieldKey").GetString());
+            Assert.Equal("Synthetic choice", field.GetProperty("label").GetString());
+            Assert.True(field.GetProperty("required").GetBoolean());
+            Assert.Equal("Translated synthetic choice", field.GetProperty("constraints").GetProperty("labelTranslations").GetProperty("en").GetString());
+            var option = Assert.Single(field.GetProperty("options").EnumerateArray());
+            Assert.NotEqual("source-option", option.GetProperty("optionKey").GetString());
+            Assert.Equal("Synthetic option", option.GetProperty("label").GetString());
+            Assert.Empty((await GetAsync(host.Client, copyPath + "/versions")).GetProperty("items").EnumerateArray());
+            var original = await GetAsync(host.Client, $"{sourcePath}/versions/{versionId:D}");
+            Assert.Equal("source-question", Assert.Single(original.GetProperty("fields").EnumerateArray()).GetProperty("fieldKey").GetString());
+
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var duplicate = await db.Set<FormDefinition>().SingleAsync(row => row.Id == copyId);
+            Assert.Equal(project.Id, duplicate.ProjectId);
+            Assert.Equal("Copied survey", duplicate.Title);
+            Assert.Equal("Synthetic description", duplicate.Description);
+            Assert.False(await db.Set<SurveyCampaign>().AnyAsync(row => row.FormDefinitionId == copyId));
+            Assert.False(await db.Set<FormSubmission>().AnyAsync(row => row.FormDefinitionId == copyId));
+        });
+
+    [PostgreSqlFact]
     public Task OperatorBuildsSurveyAndRotatesTheSameTargetThroughHostedRoutes() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {

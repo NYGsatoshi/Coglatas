@@ -156,6 +156,46 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('duplicates only the loaded published common version into a named draft in the current project', async () => {
+    const copied = { ...fields[0], fieldKey: 'copied-question', label: 'Copied draft question' };
+    read.mockImplementation(path => path === 'forms/copied/question-draft'
+      ? of({ revision: 1, questions: [{ field: copied, versionNo: 1 }] }) : readDefault(path));
+    command.mockReturnValue(of({ id: 'copied', state: 'draft', versionNo: 1 }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const open = () => root.querySelector<HTMLButtonElement>('[data-testid="aq-open-duplicate-form"]');
+    const confirmation = () => root.querySelector<HTMLFormElement>('[data-testid="aq-duplicate-form"]');
+
+    select(harness, 'aq-common-form', 'form');
+    expect(open()).toBeNull();
+    select(harness, 'aq-form-version', 'version');
+    open()!.click();
+    harness.detectChanges();
+    expect(confirmation()?.textContent).toContain('複製先はこのイベントのプロジェクトです');
+    expect(confirmation()?.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+    confirmation()?.querySelector<HTMLButtonElement>('button[type="button"]')?.click();
+    harness.detectChanges();
+    expect(confirmation()).toBeNull();
+    expect(command).not.toHaveBeenCalled();
+
+    open()!.click();
+    harness.detectChanges();
+    const title = confirmation()!.querySelector('input')!;
+    title.value = '  Independent draft  ';
+    title.dispatchEvent(new Event('input'));
+    confirmation()!.dispatchEvent(new Event('submit', { cancelable: true }));
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
+      owner: { scopeType: 'project', scopeId: 'project' }, purpose: 'survey', title: 'Independent draft',
+      copyFrom: { formId: 'form', versionId: 'version' },
+    });
+    expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-common-form"]')?.value).toBe('copied');
+    expect(root.querySelector('option[value="copied"]')?.textContent).toBe('Independent draft');
+    expect(read).toHaveBeenCalledWith('forms/copied/question-draft');
+    expect([...root.querySelectorAll('input')].map(input => input.value)).toContain('Copied draft question');
+    expect(confirmation()).toBeNull();
+  });
+
   it('provides five keyboard-operable section shortcuts without hiding reception controls', async () => {
     const harness = await RouterTestingHarness.create('/manage/event');
     const root = harness.routeNativeElement as HTMLElement;
