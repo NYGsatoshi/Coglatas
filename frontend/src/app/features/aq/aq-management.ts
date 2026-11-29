@@ -10,6 +10,8 @@ import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { createCryptographicUuid, createLocalOpaqueId } from '../../core/security/client-id';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { AqParticipantEditor } from './aq-participant-editor';
+import { AQ_PARTICIPANT_COPY } from './aq-participant-copy';
 import { AQ_PRESENTATION_COPY } from './aq-presentation-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqDesignPreview } from './aq-design-preview';
@@ -205,7 +207,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AqDesignPreview, AqQrShare, AqQuestionSettings, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, RouterLink],
+  imports: [AqDesignPreview, AqParticipantEditor, AqQrShare, AqQuestionSettings, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, RouterLink],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })
@@ -217,6 +219,7 @@ export class AqManagement {
     const feedback = this.presentationFeedback();
     return feedback === 'presentationInvalid' || feedback === 'presentationFailed';
   });
+  protected get participantCopy() { return AQ_PARTICIPANT_COPY[this.i18n.locale()]; }
   protected get presentationCopy() { return AQ_PRESENTATION_COPY[this.i18n.locale()]; }
 
   protected formatPresentationTime(value: string): string {
@@ -232,6 +235,9 @@ export class AqManagement {
   protected readonly data = signal<EventManagement | null>(null);
   protected readonly presentations = new ManagementList<Presentation>(item => item.presentation.id, () => this.clearEventAccess());
   private readonly presentationSearchResults = new ManagementList<Presentation>(item => item.presentation.id, () => this.clearEventAccess());
+
+  protected readonly participantPresentation = signal<{ id: string; title: string; projectId: string } | null>(null);
+  private participantTrigger: HTMLButtonElement | null = null;
   protected readonly presentationSearchText = signal('');
   protected readonly presentationSearch = signal('');
   protected readonly presentationView = signal<'list' | 'grid'>('list');
@@ -375,7 +381,8 @@ export class AqManagement {
     });
   }
 
-  protected load(): void {
+  protected load(keepParticipantEditor = false): void {
+    if (!keepParticipantEditor) this.closeParticipantEditor(false);
     if (this.presentationError()) this.presentationFeedback.set(null);
     const generation = ++this.generation;
     const eventId = this.id;
@@ -513,6 +520,7 @@ export class AqManagement {
 
   private clearEventAccess(): void {
     ++this.generation;
+    this.closeParticipantEditor(false);
     this.cancelPresentationEdit();
     this.data.set(null);
     this.busy.set(false);
@@ -674,6 +682,30 @@ export class AqManagement {
     }, true, () => this.presentationFeedback.set('presentationFailed'));
   }
 
+  protected openParticipantEditor(presentation: Presentation['presentation'], trigger: HTMLButtonElement): void {
+    const projectId = this.projectId();
+    if (!this.data() || !projectId || this.busy() || this.presentationEdit() || this.participantPresentation()) return;
+    this.participantTrigger = trigger;
+    this.participantPresentation.set({ id: presentation.id, title: presentation.title, projectId });
+  }
+
+  protected closeParticipantEditor(restoreFocus = true): void {
+    const trigger = this.participantTrigger;
+    this.participantTrigger = null;
+    this.participantPresentation.set(null);
+    if (restoreFocus && trigger) {
+      afterNextRender(() => {
+        const destination = trigger.isConnected ? trigger : this.presentationHeading()?.nativeElement;
+        destination?.focus();
+      }, { injector: this.injector });
+    }
+  }
+
+  protected participantAssignmentsSaved(): void {
+    this.programReadiness.set(null);
+    this.reloadPresentationLists(false);
+  }
+
   protected beginPresentationEdit(source: Presentation, trigger?: HTMLButtonElement, mode: PresentationEdit['mode'] = 'edit'): void {
     if (this.busy() || !utcDateTime(source.presentation.startAt) || !utcDateTime(source.presentation.endAt)) return;
     if (trigger) this.presentationEditTrigger = trigger;
@@ -757,11 +789,11 @@ export class AqManagement {
     this.presentationSearchResults.items.update(replace);
   }
 
-  private reloadPresentationLists(): void {
+  private reloadPresentationLists(restoreFocus = true): void {
     this.presentations.loadFirst(this.api.read<Page<Presentation>>(this.eventPath() + '/presentations'),
       this.destroyRef, () => this.failed.set(true));
     if (this.data() && this.presentationSearch()) this.loadPresentationSearch();
-    afterNextRender(() => this.presentationHeading()?.nativeElement.focus(), { injector: this.injector });
+    if (restoreFocus) afterNextRender(() => this.presentationHeading()?.nativeElement.focus(), { injector: this.injector });
   }
 
   private handlePresentationEditError(error: unknown, edit = true): void {
