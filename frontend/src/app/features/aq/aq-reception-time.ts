@@ -16,7 +16,7 @@ function formatInZone(instant: Date, timeZone: string, fraction: string): string
       year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
       timeZoneName: 'longOffset',
     }).formatToParts(instant).map(part => [part.type, part.value]));
-    const offset = parts['timeZoneName'].replace(/^GMT/, '') || 'Z';
+    const offset = parts['timeZoneName'].replace(/^GMT/, '').replace(/^[+-]00:00$/, '') || 'Z';
     return `${parts['year'].padStart(4, '0')}-${parts['month']}-${parts['day']}T${parts['hour']}:${parts['minute']}:${parts['second']}${fraction}${offset}`;
   } catch (error) {
     if (error instanceof RangeError) return '';
