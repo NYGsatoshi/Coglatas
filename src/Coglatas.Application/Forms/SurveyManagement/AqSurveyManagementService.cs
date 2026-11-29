@@ -244,6 +244,15 @@ public sealed partial class AqSurveyManagementService(
                 }
             }
 
+            var receptionStopped = request.ReceptionStopped ?? current?.ReceptionStopped ?? false;
+            if (request.ProgramPublished == true)
+            {
+                var readiness = await InspectProgramReadinessAsync(scope, current?.VersionNo ?? 1,
+                    start, end, zone, receptionStopped, fields, selected is null ? entries : resolved, token);
+                if (!readiness.Ready)
+                    return Conflict<AqManagedEventSettings>("The program does not meet publication readiness checks.");
+            }
+
             var binding = (request.AccountBindingAllowed ?? current?.AccountBinding == SurveyAccountBinding.ExplicitOptIn)
                 ? SurveyAccountBinding.ExplicitOptIn : SurveyAccountBinding.Off;
             var settings = current ?? EventFeedbackSettings.Create(scope.Event, start.Value, end.Value, zone);
@@ -267,7 +276,7 @@ public sealed partial class AqSurveyManagementService(
             }
 
             settings.Configure(request.ExpectedVersionNo, start.Value, end.Value, zone,
-                request.ReceptionStopped ?? settings.ReceptionStopped, desiredResultsStop,
+                receptionStopped, desiredResultsStop,
                 nameMode, binding, published, fields, presenterNamesApproved: false);
             if (current is null)
                 store.Add(settings);

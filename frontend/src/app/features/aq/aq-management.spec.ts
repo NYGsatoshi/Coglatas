@@ -940,4 +940,53 @@ describe('AqManagement workspace navigation', () => {
     expect(root.querySelector<HTMLButtonElement>('[data-testid="aq-save-program-fields"]')?.disabled).toBe(true);
     expect(command).not.toHaveBeenCalled();
   });
+
+  it('displays the server readiness findings and publishes only the checked event version', async () => {
+    let ready = false;
+    read.mockImplementation(path => path === 'events/event/program-readiness'
+      ? of({ expectedVersionNo: 1, ready, issues: [ready
+        ? { code: 'ProgramReviewerAssignmentMissing', blocking: false, presentationTitle: 'Synthetic talk' }
+        : { code: 'ProgramCampaignUnpublished', blocking: true, presentationTitle: 'Synthetic talk' }] })
+      : readDefault(path));
+    command.mockReturnValue(of({}));
+
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const check = root.querySelector<HTMLButtonElement>('[data-testid="aq-check-program"]')!;
+    const publish = root.querySelector<HTMLButtonElement>('[data-testid="aq-publish-program"]')!;
+    expect(publish.disabled).toBe(true);
+    check.click();
+    harness.detectChanges();
+    expect(publish.disabled).toBe(true);
+    expect(root.querySelector('[data-testid="aq-program-readiness-issues"]')?.textContent).toContain('Synthetic talk');
+    expect(command).not.toHaveBeenCalled();
+
+    ready = true;
+    check.click();
+    harness.detectChanges();
+    expect(publish.disabled).toBe(false);
+    publish.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'events/event/feedback-settings', {
+      expectedVersionNo: 1, programPublished: true,
+    });
+  });
+
+  it('invalidates readiness when a public-field draft changes', async () => {
+    read.mockImplementation(path => path === 'events/event/program-readiness'
+      ? of({ expectedVersionNo: 1, ready: true, issues: [] }) : readDefault(path));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const check = root.querySelector<HTMLButtonElement>('[data-testid="aq-check-program"]')!;
+    const publish = root.querySelector<HTMLButtonElement>('[data-testid="aq-publish-program"]')!;
+    check.click();
+    harness.detectChanges();
+    expect(publish.disabled).toBe(false);
+
+    root.querySelector<HTMLInputElement>('[data-testid="aq-program-field-title"]')!.click();
+    harness.detectChanges();
+    expect(check.disabled).toBe(true);
+    expect(publish.disabled).toBe(true);
+    expect(command).not.toHaveBeenCalled();
+  });
 });

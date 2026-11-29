@@ -27,7 +27,28 @@
     <section class="aq-management-section" aria-labelledby="aq-management-reception">
       <h2 id="aq-management-reception" #receptionHeading tabindex="-1">{{ copy.reception }}</h2>
       <fieldset [disabled]="busy()">
-        <label><input type="checkbox" [checked]="event.settings.programPublished" (change)="setEventSetting('programPublished', $any($event.target).checked)"> 発表一覧を公開</label>
+        <div class="aq-actions">
+          <button type="button" data-testid="aq-check-program" [disabled]="!!programFields()" (click)="checkProgramReadiness()">{{ copy.programReadinessCheck }}</button>
+          @if (event.settings.programPublished) {
+            <button type="button" (click)="setEventSetting('programPublished', false)">{{ copy.programUnpublish }}</button>
+          } @else {
+            <button type="button" data-testid="aq-publish-program" [disabled]="!canPublishProgram()" (click)="publishReadyProgram()">{{ copy.programPublish }}</button>
+          }
+        </div>
+        @if (programReadiness(); as readiness) {
+          <p role="status">{{ readiness.ready ? copy.programReadinessReady : copy.programReadinessBlocked }}</p>
+          @if (readiness.issues.length) {
+            <ul class="aq-list" data-testid="aq-program-readiness-issues">
+              @for (issue of readiness.issues; track $index) {
+                <li>
+                  {{ issue.blocking ? copy.programReadinessRequired : copy.programReadinessWarning }} ·
+                  @if (issue.presentationTitle) { {{ issue.presentationTitle }} · }
+                  {{ readinessLabels[issue.code] || copy.programReadinessUnknown }}
+                </li>
+              }
+            </ul>
+          }
+        }
         <label><input type="checkbox" [checked]="event.settings.receptionStopped" (change)="setEventSetting('receptionStopped', $any($event.target).checked)"> 回答受付を停止</label>
         <label><input type="checkbox" [checked]="event.settings.resultsStopped" (change)="setEventSetting('resultsStopped', $any($event.target).checked)"> 結果の閲覧を停止</label>
         <label>回答者名
