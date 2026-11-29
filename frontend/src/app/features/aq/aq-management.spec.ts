@@ -532,6 +532,60 @@ describe('AqManagement workspace navigation', () => {
     expect(more(harness, 'presentations')).toBeNull();
   });
 
+  it('pages server search results without changing an active target and discards stale results', async () => {
+    const baseline = { presentation: { id: 'baseline-talk', title: 'Unfiltered presentation' }, versionNo: 1 };
+    const poster = { presentation: { id: 'title-match', title: 'Poster session' }, versionNo: 1 };
+    const venue = { presentation: { id: 'venue-match', title: 'Opening', venue: 'Poster venue' }, versionNo: 1 };
+    const late = new Subject<{ items: typeof poster[] }>();
+    read.mockImplementation((path, params) => {
+      switch (path) {
+        case 'events/event/presentations':
+          if (params?.['search'] === 'old') return late;
+          if (params?.['cursor'] === 'poster-cursor') return of({ items: [venue] });
+          if (params?.['search'] === 'Poster') return of({ items: [poster], nextCursor: 'poster-cursor' });
+          return of({ items: [baseline] });
+        case 'events/event/survey-campaigns':
+          return of({ items: [{ id: 'campaign', eventId: 'event', formDefinitionId: 'form', versionNo: 1 }] });
+        case 'survey-campaigns/campaign/targets':
+          return of({ items: [{ id: 'target', campaignId: 'campaign', presentationId: baseline.presentation.id, versionNo: 1 }] });
+        default:
+          return readDefault(path);
+      }
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const root = harness.routeNativeElement!;
+    const rows = root.querySelector('[data-testid="aq-presentation-list"]')!;
+    const input = root.querySelector<HTMLInputElement>('[data-testid="aq-presentation-search"]')!;
+    const search = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      input.form!.dispatchEvent(new Event('submit', { cancelable: true }));
+      harness.detectChanges();
+    };
+
+    search('old');
+    search(' Poster ');
+    expect(read).toHaveBeenCalledWith('events/event/presentations', { search: 'Poster' });
+    expect(rows.textContent).toContain('Poster session');
+    expect(rows.textContent).not.toContain('Unfiltered presentation');
+    more(harness, 'presentations')!.click();
+    harness.detectChanges();
+    expect(read).toHaveBeenCalledWith('events/event/presentations', { search: 'Poster', cursor: 'poster-cursor' });
+    expect(rows.textContent).toContain('Poster venue');
+    expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-target"]')?.value).toBe('target');
+
+    late.next({ items: [{ presentation: { id: 'late', title: 'Late presentation' }, versionNo: 1 }] });
+    late.complete();
+    harness.detectChanges();
+    expect(rows.textContent).not.toContain('Late presentation');
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-presentation-search-clear"]')!.click();
+    harness.detectChanges();
+    expect(rows.textContent).toContain('Unfiltered presentation');
+    expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-target"]')?.value).toBe('target');
+  });
+
   it('keeps a later campaign and target after link rotation and clears the link when the target changes', async () => {
     const campaign = { id: 'campaign-later', eventId: 'event', formDefinitionId: 'form', versionNo: 2 };
     const target = { id: 'target-later', campaignId: campaign.id, presentationId: 'talk-later', versionNo: 3,
