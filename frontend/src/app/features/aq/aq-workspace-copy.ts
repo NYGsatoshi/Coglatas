@@ -8,6 +8,7 @@ export const AQ_WORKSPACE_COPY = {
   invitations: '閲覧招待の承認',
   campaignResponseLimit: 'アンケート全体の回答上限',
   targetResponseLimit: 'この発表の回答上限',
+  cumulativeAcceptedCount: '受付済みの累計（無効化・消去済みを含む）',
   responseLimitHint: '空欄は上限なし、0 は新規受付なしです。',
   responseLimitUnresolved: '過去の受付件数の確認が完了するまで、上限は設定できません。',
   saveResponseLimit: '回答上限を保存',

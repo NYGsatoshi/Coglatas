@@ -211,6 +211,9 @@
         @for (campaign of campaigns(); track campaign.id) {
           @if (campaign.id === campaignId() && campaign.responseCapacity; as capacity) {
             @if (capacity.historyReconciled) {
+              @if (capacity.cumulativeAcceptedCount; as count) {
+                <p>{{ copy.cumulativeAcceptedCount }} {{ count }}件</p>
+              }
               <form class="aq-panel aq-grid" (submit)="saveResponseLimit($event, 'survey-campaigns', campaign, campaignLimit.value)">
                 <label>{{ copy.campaignResponseLimit }}
                   <input #campaignLimit type="number" min="0" step="1" [value]="capacity.limit ?? ''">
@@ -292,6 +295,9 @@
             }
             @if (target.id === targetId() && target.responseCapacity; as capacity) {
               @if (capacity.historyReconciled) {
+                @if (capacity.cumulativeAcceptedCount; as count) {
+                  <p>{{ copy.cumulativeAcceptedCount }} {{ count }}件</p>
+                }
                 <form class="aq-panel aq-grid" (submit)="saveResponseLimit($event, 'survey-targets', target, targetLimit.value)">
                   <label>{{ copy.targetResponseLimit }}
                     <input #targetLimit type="number" min="0" step="1" [value]="capacity.limit ?? ''">
