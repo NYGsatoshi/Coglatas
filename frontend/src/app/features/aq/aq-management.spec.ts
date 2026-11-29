@@ -915,4 +915,29 @@ describe('AqManagement workspace navigation', () => {
     expect(root.querySelector('[data-testid="aq-common-form"]')).toBeNull();
     expect(root.querySelector('[role="alert"]')).not.toBeNull();
   });
+
+  it('clears the public-field draft if reloading the event confirms loss of access', async () => {
+    let denied = false;
+    read.mockImplementation(path => path === 'events/event/presentations' && denied
+      ? throwError(() => new HttpErrorResponse({ status: 404 })) : readDefault(path));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const venue = () => root.querySelector<HTMLInputElement>('[data-testid="aq-program-field-venue"]');
+    const refresh = root.querySelector<HTMLButtonElement>('[data-testid="aq-refresh-management"]')!;
+    venue()!.click();
+    harness.detectChanges();
+    expect(venue()?.checked).toBe(true);
+
+    denied = true;
+    refresh.click();
+    harness.detectChanges();
+    expect(venue()).toBeNull();
+    denied = false;
+    refresh.click();
+    harness.detectChanges();
+
+    expect(venue()?.checked).toBe(false);
+    expect(root.querySelector<HTMLButtonElement>('[data-testid="aq-save-program-fields"]')?.disabled).toBe(true);
+    expect(command).not.toHaveBeenCalled();
+  });
 });
