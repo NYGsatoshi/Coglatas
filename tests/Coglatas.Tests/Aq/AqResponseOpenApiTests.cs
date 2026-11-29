@@ -32,6 +32,7 @@ public sealed class AqResponseOpenApiTests
             options.AddSchemaTransformer<SecurityOpenApiSchemaTransformer>();
             options.AddOperationTransformer<SecurityOpenApiOperationTransformer>();
             options.AddOperationTransformer<AqPublicOpenApiOperationTransformer>();
+            options.AddOperationTransformer<FeedbackExportOpenApiOperationTransformer>();
         });
         await using var host = builder.Build();
         host.MapControllers();
@@ -67,11 +68,17 @@ public sealed class AqResponseOpenApiTests
         var export = document.RootElement.GetProperty("paths")
             .GetProperty("/api/v1/core/presentation-feedback-exports/{id}/download-grants/{grantId}/content").GetProperty("get");
         var exportContent = export.GetProperty("responses").GetProperty("200").GetProperty("content");
-        Assert.True(exportContent.TryGetProperty("text/csv", out _));
-        Assert.True(exportContent.TryGetProperty("application/json", out _));
+        Assert.Equal("string", exportContent.GetProperty("text/csv").GetProperty("schema").GetProperty("type").GetString());
+        var jsonSchema = exportContent.GetProperty("application/json").GetProperty("schema");
+        Assert.Equal("object", jsonSchema.GetProperty("type").GetString());
+        Assert.Equal(["columns", "mode", "rows", "schemaVersion", "timeZone"],
+            jsonSchema.GetProperty("required").EnumerateArray().Select(item => item.GetString()).Order(StringComparer.Ordinal));
         var format = Assert.Single(export.GetProperty("parameters").EnumerateArray(),
             parameter => parameter.GetProperty("name").GetString() == "format");
         Assert.Equal("query", format.GetProperty("in").GetString());
+        Assert.Equal(["csv", "json"], format.GetProperty("schema").GetProperty("enum")
+            .EnumerateArray().Select(item => item.GetString()));
+        Assert.Equal("csv", format.GetProperty("schema").GetProperty("default").GetString());
 
         var publicSubmission = document.RootElement.GetProperty("paths")
             .GetProperty("/api/v1/public/surveys/{code}/submissions").GetProperty("post")
