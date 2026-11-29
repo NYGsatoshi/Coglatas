@@ -78,8 +78,15 @@ public sealed class DbAuditFindingsService(
         var claimIds = claimMap.Keys.ToArray();
         IQueryable<ArtifactFinding> findingsQuery = dbContext.Set<ArtifactFinding>()
             .AsNoTracking()
-            .Include(finding => finding.History)
-            .Include(finding => finding.WorkflowHistory)
+            .AsSplitQuery()
+            .Include(finding => finding.History
+                .OrderByDescending(item => item.CreatedAt)
+                .ThenByDescending(item => item.Id)
+                .Take(MaxHistoryPerFinding))
+            .Include(finding => finding.WorkflowHistory
+                .OrderByDescending(item => item.CreatedAt)
+                .ThenByDescending(item => item.Id)
+                .Take(MaxHistoryPerFinding))
             .Where(finding =>
                 Enumerable.Contains(claimIds, finding.ArtifactClaimId) &&
                 dbContext.Set<ArtifactClaim>().Any(claim =>
@@ -140,6 +147,7 @@ public sealed class DbAuditFindingsService(
             .ThenBy(finding => finding.DueDate)
             .ThenByDescending(finding => finding.ConfidencePercent)
             .ThenBy(finding => finding.CreatedAt)
+            .ThenBy(finding => finding.Id)
             .Take(MaxFindings)
             .ToListAsync(cancellationToken);
 
@@ -173,7 +181,7 @@ public sealed class DbAuditFindingsService(
                 firstEvidence?.SourceEventAuditId,
                 finding.History
                     .OrderByDescending(item => item.CreatedAt)
-                    .Take(MaxHistoryPerFinding)
+                    .ThenByDescending(item => item.Id)
                     .Select(item => new AuditFindingHistoryResponse(
                         item.FromStatus?.ToString(),
                         item.ToStatus.ToString(),
@@ -182,7 +190,7 @@ public sealed class DbAuditFindingsService(
                     .ToList(),
                 finding.WorkflowHistory
                     .OrderByDescending(item => item.CreatedAt)
-                    .Take(MaxHistoryPerFinding)
+                    .ThenByDescending(item => item.Id)
                     .Select(item => new AuditFindingWorkflowHistoryResponse(
                         item.FromWorkflowStatus.ToString(),
                         item.ToWorkflowStatus.ToString(),
@@ -592,15 +600,12 @@ public sealed class DbAuditFindingsService(
                 dbContext.Users.AsNoTracking().Where(user => user.Status == UserStatus.Active && user.DeletedAt == null),
                 link => link.UserId,
                 user => user.Id,
-                (link, user) => new AuditOwnerCandidate(
-                    user.Id,
-                    user.DisplayName,
-                    link.Role,
-                    user.SystemRole))
+                (link, user) => new { UserId = user.Id, user.DisplayName, link.Role, user.SystemRole })
             .Distinct()
             .OrderBy(owner => owner.DisplayName)
             .ThenBy(owner => owner.UserId)
             .Take(MaxOwnerCandidateScan)
+            .Select(owner => new AuditOwnerCandidate(owner.UserId, owner.DisplayName, owner.Role, owner.SystemRole))
             .ToListAsync(cancellationToken);
 
         var eligible = new List<AuditFindingOwnerResponse>(Math.Min(candidates.Count, MaxEligibleOwners));

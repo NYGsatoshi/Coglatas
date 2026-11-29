@@ -5,12 +5,81 @@ using Coglatas.Application.Tenancy;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Infrastructure.Persistence;
+using Coglatas.Tests.PostgreSql;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Coglatas.Tests.Audit;
 
 public sealed class AuditFindingsServiceTests
 {
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
+    public Task ListBoundsEachHistoryInPostgreSqlBeforeMaterialization() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(),
+            async connectionString =>
+            {
+                var commands = new List<string>();
+                var options = new DbContextOptionsBuilder<AppDbContext>()
+                    .UseNpgsql(connectionString)
+                    .LogTo(commands.Add, [RelationalEventId.CommandExecuted])
+                    .Options;
+                await using var fixture = await Fixture.CreateAsync(options: options);
+                await fixture.AddArtifactVersionAsync();
+                var first = fixture.AddFinding(AuditFindingTriageStatus.Open, AuditFindingSeverity.High, 80, 1);
+                var second = fixture.AddFinding(AuditFindingTriageStatus.Open, AuditFindingSeverity.Medium, 80, 2);
+                var start = new DateOnly(2026, 1, 1);
+                foreach (var finding in new[] { first, second })
+                {
+                    for (var i = 1; i <= 52; i++)
+                    {
+                        // SaveChanges stamps these entries with the same CreatedAt.
+                        var id = new Guid(i, 0, 0, new byte[8]);
+                        fixture.Context.Add(new AuditFindingHistory
+                        {
+                            Id = finding == first ? id : new Guid(i, 1, 0, new byte[8]),
+                            ArtifactFindingId = finding.Id,
+                            ChangedByUserId = fixture.UserId,
+                            Reason = $"Reason {i}",
+                        });
+                        fixture.Context.Add(new AuditFindingWorkflowHistory
+                        {
+                            Id = finding == first ? id : new Guid(i, 1, 0, new byte[8]),
+                            ArtifactFindingId = finding.Id,
+                            ChangedByUserId = fixture.UserId,
+                            ToOwnerUserId = fixture.UserId,
+                            ToDueDate = start.AddDays(i),
+                        });
+                    }
+                }
+                await fixture.Context.SaveChangesAsync();
+                commands.Clear();
+
+                var result = await fixture.Service.ListAsync(new AuditFindingsQuery(fixture.ArtifactVersionId));
+
+                Assert.True(result.IsSuccess, result.Error);
+                Assert.True(result.Value!.CanReview);
+                Assert.Equal(fixture.UserId, Assert.Single(result.Value.EligibleOwners).UserId);
+                Assert.Equal([first.Id, second.Id], result.Value.Findings.Select(item => item.FindingId));
+                var newest = Enumerable.Range(3, 50).Reverse().ToArray();
+                Assert.All(result.Value.Findings, item =>
+                {
+                    Assert.Equal(newest.Select(i => $"Reason {i}"), item.History.Select(history => history.Reason));
+                    Assert.Equal(newest.Select(i => (DateOnly?)start.AddDays(i)), item.WorkflowHistory.Select(history => history.ToDueDate));
+                    Assert.All(item.WorkflowHistory, history => Assert.Equal("Audit Reviewer", history.ToOwnerDisplayName));
+                });
+
+                var triage = Assert.Single(commands, sql => sql.Contains("audit_finding_history", StringComparison.Ordinal));
+                var workflow = Assert.Single(commands, sql => sql.Contains("audit_finding_workflow_history", StringComparison.Ordinal));
+                Assert.NotEqual(triage, workflow);
+                Assert.All(new[] { triage, workflow }, sql =>
+                {
+                    Assert.Contains("ROW_NUMBER() OVER(PARTITION BY", sql, StringComparison.Ordinal);
+                    Assert.Contains("<= 50", sql, StringComparison.Ordinal);
+                });
+            });
+
     [Fact]
     public async Task ListPrioritizesUnresolvedThenSeverityThenConfidence()
     {
@@ -382,14 +451,16 @@ public sealed class AuditFindingsServiceTests
         public StubNotificationService Notifications { get; }
         public DbAuditFindingsService Service { get; }
 
-        public static async Task<Fixture> CreateAsync(bool canReview = true)
+        public static async Task<Fixture> CreateAsync(
+            bool canReview = true,
+            DbContextOptions<AppDbContext>? options = null)
         {
             var tenantId = Guid.NewGuid();
             var userId = Guid.NewGuid();
             var artifactVersionId = Guid.NewGuid();
             var currentTenant = new StubCurrentTenant(tenantId);
             var context = new AppDbContext(
-                new DbContextOptionsBuilder<AppDbContext>()
+                options ?? new DbContextOptionsBuilder<AppDbContext>()
                     .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
                     .Options,
                 currentTenant);
@@ -457,6 +528,28 @@ public sealed class AuditFindingsServiceTests
                 audit,
                 notifications,
                 service);
+        }
+
+        public async Task AddArtifactVersionAsync()
+        {
+            var workspace = new Workspace { Name = "Audit", Slug = "audit", CreatedByUserId = UserId };
+            var project = new Project
+            {
+                Workspace = workspace, Name = "Audit", Slug = "audit",
+                CreatedByUserId = UserId, OwnerUserId = UserId,
+            };
+            var artifact = new Artifact { Project = project, Name = "Audit", CreatedByUserId = UserId };
+            var file = new FileObject { Workspace = workspace, UploadedByUserId = UserId, StorageKey = "audit" };
+            var attachment = new Attachment
+            {
+                FileObject = file, Workspace = workspace, OwnerUserId = UserId, UploadedByUserId = UserId,
+            };
+            Context.Add(new ArtifactVersion
+            {
+                Id = ArtifactVersionId, Artifact = artifact, Attachment = attachment,
+                VersionNumber = 1, CreatedByUserId = UserId,
+            });
+            await Context.SaveChangesAsync();
         }
 
         public async Task<Guid> AddTenantMemberAsync(
