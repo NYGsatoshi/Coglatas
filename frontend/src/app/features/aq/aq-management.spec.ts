@@ -549,7 +549,8 @@ describe('AqManagement workspace navigation', () => {
         case 'events/event/survey-campaigns':
           return of({ items: [{ id: 'campaign', eventId: 'event', formDefinitionId: 'form', versionNo: 1 }] });
         case 'survey-campaigns/campaign/targets':
-          return of({ items: [{ id: 'target', campaignId: 'campaign', presentationId: baseline.presentation.id, versionNo: 1 }] });
+          return of({ items: [{ id: 'target', campaignId: 'campaign', presentationId: baseline.presentation.id, versionNo: 1,
+            settings: { enabled: true, resultsStopped: false } }] });
         default:
           return readDefault(path);
       }
@@ -868,7 +869,8 @@ describe('AqManagement workspace navigation', () => {
 
   it('changes only the selected presentation’s public-program target', async () => {
     const campaign = { id: 'campaign', eventId: 'event', formDefinitionId: 'form', versionNo: 1 };
-    const target = { id: 'target', campaignId: campaign.id, presentationId: 'presentation', versionNo: 4 };
+    const target = { id: 'target', campaignId: campaign.id, presentationId: 'presentation', versionNo: 4,
+      settings: { enabled: true, resultsStopped: false } };
     const retained = { presentationId: 'unrelated', targetId: 'unrelated-target' };
     const selected = { presentationId: target.presentationId, targetId: target.id };
     let versionNo = 2;
