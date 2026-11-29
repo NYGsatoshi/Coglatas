@@ -1550,6 +1550,35 @@ describe('AqManagement workspace navigation', () => {
     expect(root.querySelectorAll('[data-testid="aq-edit-presentation"]')).toHaveLength(2);
   });
 
+  it('offers both blank roster templates under management and localizes the download labels', async () => {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const roster = harness.routeNativeElement!.querySelector('[aria-labelledby="aq-management-roster"]')!;
+    const links = [...roster.querySelectorAll<HTMLAnchorElement>('a[download]')];
+    expect(links.map(link => [link.getAttribute('href'), link.download])).toEqual([
+      ['aq-templates/presentation-roster.csv', 'presentation-roster.csv'],
+      ['aq-templates/presentation-roster.xlsx', 'presentation-roster.xlsx'],
+    ]);
+    expect(roster.querySelector<HTMLInputElement>('input[type=file]')?.accept).toContain('.csv,.xlsx');
+    const i18n = TestBed.inject(I18nService);
+    const initialLocale = i18n.locale();
+    try {
+      i18n.setLocale('en');
+      harness.detectChanges();
+      expect(links.map(link => link.textContent?.trim())).toEqual(['Download CSV template', 'Download XLSX template']);
+      i18n.setLocale('ja');
+      harness.detectChanges();
+      expect(links.map(link => link.textContent?.trim())).toEqual(['CSVテンプレートをダウンロード', 'XLSXテンプレートをダウンロード']);
+      read.mockImplementation(path => path === 'events/event/presentations'
+        ? throwError(() => new HttpErrorResponse({ status: 404 })) : readDefault(path));
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('[data-testid="aq-refresh-management"]')!.click();
+      harness.detectChanges();
+      expect(harness.routeNativeElement!.querySelector('[aria-labelledby="aq-management-roster"]')).toBeNull();
+      expect(command).not.toHaveBeenCalled();
+    } finally {
+      i18n.setLocale(initialLocale);
+    }
+  });
+
   it('opens the selected presentation’s participant editor and clears it on event navigation', async () => {
     read.mockImplementation(path => {
       switch (path) {
