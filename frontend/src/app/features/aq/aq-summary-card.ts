@@ -1,6 +1,7 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, computed, input } from '@angular/core';
-import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
+import { Component, computed, inject, input } from '@angular/core';
+import { I18nService } from '../../core/i18n/i18n.service';
+import { AQ_SUMMARY_COPY } from './aq-summary-copy';
 
 export interface QuestionSummary {
   fieldKey: string;
@@ -22,6 +23,7 @@ export interface QuestionSummary {
 @Component({
   selector: 'app-aq-question-summary-card',
   imports: [DecimalPipe],
+  host: { '[attr.lang]': 'i18n.localeTag()' },
   template: `
     @let questionLabel = question().labels?.join(' / ') || copy.unavailableQuestionLabel;
     <h3>{{ questionLabel }}</h3>
@@ -77,7 +79,7 @@ export interface QuestionSummary {
                 <th scope="col">{{ copy.numericFrequencyCount }}
                   @if (showFrequencyScale()) {
                     <span class="aq-frequency-axis">
-                      <span>0</span><span>{{ question().denominator }}{{ copy.countSuffix }}</span>
+                      <span>0</span><span>{{ copy.responseCount(question().denominator) }}</span>
                     </span>
                   }
                 </th>
@@ -110,7 +112,7 @@ export interface QuestionSummary {
               <tr>
                 <th scope="row">{{ option.labels?.join(' / ') || copy.unavailableChoiceLabel }}</th>
                 <td>
-                  {{ option.responses }}{{ copy.countSuffix }}
+                  {{ copy.responseCount(option.responses) }}
                   @if (canShowBar(option.responses, question().denominator)) {
                     <meter aria-hidden="true" min="0" [attr.max]="question().denominator"
                       [attr.value]="option.responses"></meter>
@@ -152,7 +154,8 @@ export interface QuestionSummary {
 })
 export class AqQuestionSummaryCard {
   readonly question = input.required<QuestionSummary>();
-  protected readonly copy = AQ_WORKSPACE_COPY;
+  protected readonly i18n = inject(I18nService);
+  protected get copy() { return AQ_SUMMARY_COPY[this.i18n.locale()]; }
   protected readonly showFrequencyScale = computed(() => {
     const { denominator, statistics } = this.question();
     return statistics?.frequencies.some(item => this.canShowBar(item.responses, denominator)) ?? false;
