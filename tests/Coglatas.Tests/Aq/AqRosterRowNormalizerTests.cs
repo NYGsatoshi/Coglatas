@@ -33,7 +33,8 @@ public sealed class AqRosterRowNormalizerTests
     {
         var presentation = Guid.NewGuid().ToString("D");
         var records = Enumerable.Range(2, AqRosterRowNormalizer.MaximumRows)
-            .Select(row => new AqRosterCells(row, [presentation, "presenter", null, row == 2 ? null : "synthetic-pending"]));
+            .Select(row => new AqRosterCells(row, [presentation, "presenter", null, row == 2 ? null : "synthetic-pending"]))
+            .ToArray();
         var accepted = Assert.IsType<AqRosterNormalizedRows>(AqRosterRowNormalizer.Normalize(records, CancellationToken.None));
         Assert.Equal(AqRosterRowNormalizer.MaximumRows - 1, accepted.Rows.Count);
         Assert.Equal(new AqRosterDiagnostic(2, "InvalidRosterRow"), Assert.Single(accepted.Diagnostics));
