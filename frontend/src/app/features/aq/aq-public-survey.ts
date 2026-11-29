@@ -4,7 +4,9 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
 import { AnswerValue, AqApi, PublicSurvey, Submission, SurveyField } from './aq-api';
-import { AQ_PUBLIC_COPY } from './aq-public-copy';
+import { I18nService } from '../../core/i18n/i18n.service';
+import { AqPublicLanguage } from './aq-public-language';
+import { AQ_PUBLIC_COPY, localizePublicNotice } from './aq-public-copy';
 import { orderSurveyShuffleGroup } from './aq-attempt-order';
 import { createCryptographicUuid } from '../../core/security/client-id';
 
@@ -13,11 +15,13 @@ interface Attempt { key: string; body: Submission; startedAt: number; outcomeUnk
 const REPLAY_DURATION_MS = 24 * 60 * 60 * 1000;
 
 @Component({
+  imports: [AqPublicLanguage],
   templateUrl: './aq-public-survey.html',
   styleUrl: './aq-page.css',
 })
 export class AqPublicSurvey {
-  protected readonly copy = AQ_PUBLIC_COPY;
+  protected readonly i18n = inject(I18nService);
+  protected get copy() { return AQ_PUBLIC_COPY[this.i18n.locale()]; }
   protected readonly survey = signal<PublicSurvey | null>(null);
   protected readonly loading = signal(false);
   protected readonly loadFailed = signal(false);
@@ -127,6 +131,10 @@ export class AqPublicSurvey {
 
     this.choiceOrderSeed = { storageKey, value };
     return value;
+  }
+
+  protected displayNotice(notice: string): string {
+    return localizePublicNotice(notice, this.i18n.locale());
   }
 
   protected setAnswer(key: string, value: AnswerValue): void {
