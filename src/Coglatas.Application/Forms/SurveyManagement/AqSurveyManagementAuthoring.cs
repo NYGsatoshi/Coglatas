@@ -73,12 +73,9 @@ public sealed partial class AqSurveyManagementService
             if (!result.IsSuccess)
                 return Failure<AqVersionSummary>(result.ErrorDetail!);
             var form = result.Value!;
-            if (request.ExpectedDraftRevision.HasValue)
-            {
-                var workspaceId = await ResolveFormWorkspaceAsync(form.WorkspaceId, form.GroupId, form.ProjectId, token);
-                if (workspaceId is null || !await HasAsync(currentUser.UserId!.Value, workspaceId.Value, Manage, token))
-                    return NotFound<AqVersionSummary>();
-            }
+            var workspaceId = await ResolveFormWorkspaceAsync(form.WorkspaceId, form.GroupId, form.ProjectId, token);
+            if (workspaceId is null || !await HasAsync(currentUser.UserId!.Value, workspaceId.Value, Manage, token))
+                return NotFound<AqVersionSummary>();
 
             var versionError = CheckVersion<AqVersionSummary>(form.VersionNo, request.ExpectedVersionNo);
             if (versionError is not null)
@@ -313,7 +310,7 @@ public sealed partial class AqSurveyManagementService
             if (!scoped.IsSuccess)
                 return Failure<AqVersionSummary>(scoped.ErrorDetail!);
             var (scope, target) = scoped.Value;
-            if (request.ExpectedDraftRevision.HasValue && !await HasAsync(scope.Actor, scope.Project.WorkspaceId, Manage, token))
+            if (!await HasAsync(scope.Actor, scope.Project.WorkspaceId, Manage, token))
                 return NotFound<AqVersionSummary>();
             var versionError = CheckVersion<AqVersionSummary>(target.VersionNo, request.ExpectedVersionNo);
             if (versionError is not null)
