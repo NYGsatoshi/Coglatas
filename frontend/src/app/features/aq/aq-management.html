@@ -248,9 +248,9 @@
         </form>
       }
       <label>共通フォーム
-        <select data-testid="aq-common-form" [value]="formId()" (change)="selectForm($any($event.target).value)">
-          <option value="">選択してください</option>
-          @for (form of forms.items(); track form.id) { <option [value]="form.id">{{ form.title }}</option> }
+        <select data-testid="aq-common-form" [disabled]="busy()" (change)="selectForm($any($event.target).value)">
+          <option value="" [selected]="!formId()">選択してください</option>
+          @for (form of forms.items(); track form.id) { <option [value]="form.id" [selected]="form.id === formId()">{{ form.title }}</option> }
         </select>
       </label>
       @if (forms.nextCursor()) {
@@ -264,16 +264,35 @@
         }
         @if (versions.items().length && editingKind() === 'common') {
           <label>編集用に読み込む公開版
-            <select data-testid="aq-form-version" (change)="loadVersion($any($event.target).value)">
-              <option value="">選択してください</option>
+            <select data-testid="aq-form-version" [disabled]="busy()" (change)="loadVersion($any($event.target).value)">
+              <option value="" [selected]="!loadedCommonVersionId()">選択してください</option>
               @for (version of versions.items(); track version.id) {
-                <option [value]="version.id">第 {{ version.versionNo }} 版</option>
+                <option [value]="version.id" [selected]="version.id === loadedCommonVersionId()">第 {{ version.versionNo }} 版</option>
               }
             </select>
           </label>
           @if (versions.nextCursor()) {
             <button type="button" data-testid="aq-more-versions" [disabled]="busy() || versions.loading()"
               (click)="loadMore(versions, versionsPath(formId()))">{{ copy.moreVersions }}</button>
+          }
+          @if (projectId() && loadedCommonVersionId()) {
+            <button #duplicateFormButton type="button" data-testid="aq-open-duplicate-form" [disabled]="busy()"
+              [attr.aria-expanded]="copyFormTitle() !== null"
+              (click)="copyFormTitle.set(copyFormTitle() === null ? '' : null)">{{ copy.duplicateForm }}</button>
+            @if (copyFormTitle() !== null) {
+              <form class="aq-panel aq-grid" data-testid="aq-duplicate-form" (submit)="duplicateForm($event)">
+                <p>{{ copy.duplicateFormDestination }}</p>
+                <label>{{ copy.duplicateFormTitle }}
+                  <input type="text" required maxlength="200" [disabled]="busy()" [value]="copyFormTitle()"
+                    (input)="copyFormTitle.set($any($event.target).value)">
+                </label>
+                <div class="aq-actions">
+                  <button type="submit" [disabled]="busy() || !copyFormTitle()?.trim()">{{ copy.duplicateFormSubmit }}</button>
+                  <button type="button" [disabled]="busy()"
+                    (click)="copyFormTitle.set(null); duplicateFormButton.focus()">{{ copy.duplicateFormCancel }}</button>
+                </div>
+              </form>
+            }
           }
         }
         <div class="aq-actions">
