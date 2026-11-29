@@ -2,7 +2,7 @@
   <a routerLink="/aq/feedback">発表一覧へ</a>
   <h1>発表イベントの運営</h1>
   @if (busy()) { <p role="status">処理中…</p> }
-  @if (failed()) { <p role="alert">操作を完了できませんでした。アクセス権や現在の設定を確認してください。</p> }
+  @if (failed() && (!data() || !presentationError())) { <p role="alert">操作を完了できませんでした。アクセス権や現在の設定を確認してください。</p> }
   @if (outcome()) { <p role="status">{{ outcome() }}</p> }
   <button type="button" data-testid="aq-refresh-management" [disabled]="busy()" (click)="load()">更新</button>
   @if (!busy() && !failed() && !data()) {
@@ -19,7 +19,7 @@
   @if (data(); as event) {
     <nav class="aq-management-nav" [attr.aria-label]="copy.managementSections">
       <button type="button" (click)="focusSection(receptionHeading)">{{ copy.reception }}</button>
-      <button type="button" (click)="focusSection(presentationsHeading)">{{ copy.presentations }}</button>
+      <button type="button" [attr.lang]="i18n.localeTag()" (click)="focusSection(presentationsHeading)">{{ presentationCopy.presentations }}</button>
       <button type="button" (click)="focusSection(questionsHeading)">{{ copy.questions }}</button>
       <button type="button" (click)="focusSection(distributionHeading)">{{ copy.distribution }}</button>
       <button type="button" (click)="focusSection(invitationsHeading)">{{ copy.invitations }}</button>
@@ -99,27 +99,30 @@
         </fieldset>
       </form>
     </section>
-    <section class="aq-management-section" aria-labelledby="aq-management-presentations">
-      <h2 id="aq-management-presentations" #presentationsHeading tabindex="-1">{{ copy.presentations }}</h2>
-      <form role="search" [attr.aria-label]="copy.presentations" (submit)="searchPresentations($event)">
-        <label>{{ copy.presentationSearchLabel }}
+    <section class="aq-management-section" [attr.lang]="i18n.localeTag()" aria-labelledby="aq-management-presentations">
+      <h2 id="aq-management-presentations" #presentationsHeading tabindex="-1">{{ presentationCopy.presentations }}</h2>
+      @if (presentationFeedback(); as feedback) {
+        <p [attr.role]="presentationError() ? 'alert' : 'status'">{{ presentationCopy[feedback] }}</p>
+      }
+      <form role="search" [attr.aria-label]="presentationCopy.presentations" (submit)="searchPresentations($event)">
+        <label>{{ presentationCopy.presentationSearchLabel }}
           <input type="search" data-testid="aq-presentation-search" maxlength="100" [value]="presentationSearchText()"
             (input)="presentationSearchText.set($any($event.target).value)">
         </label>
         <div class="aq-actions">
-          <button type="submit" [disabled]="busy()">{{ copy.presentationSearch }}</button>
+          <button type="submit" [disabled]="busy()">{{ presentationCopy.presentationSearch }}</button>
           <button type="button" data-testid="aq-presentation-search-clear" [disabled]="busy() || (!presentationSearch() && !presentationSearchText())"
-            (click)="clearPresentationSearch()">{{ copy.presentationSearchClear }}</button>
+            (click)="clearPresentationSearch()">{{ presentationCopy.presentationSearchClear }}</button>
         </div>
       </form>
       @if (presentationSearch() && presentationList().loading()) {
-        <p role="status">{{ copy.presentationSearchLoading }}</p>
+        <p role="status">{{ presentationCopy.presentationSearchLoading }}</p>
       }
-      <div class="aq-actions aq-presentation-view" role="group" [attr.aria-label]="copy.presentationView">
+      <div class="aq-actions aq-presentation-view" role="group" [attr.aria-label]="presentationCopy.presentationView">
         <button type="button" data-testid="aq-presentation-list-view" [attr.aria-pressed]="presentationView() === 'list'"
-          (click)="presentationView.set('list')">{{ copy.presentationListView }}</button>
+          (click)="presentationView.set('list')">{{ presentationCopy.presentationListView }}</button>
         <button type="button" data-testid="aq-presentation-grid-view" [attr.aria-pressed]="presentationView() === 'grid'"
-          (click)="presentationView.set('grid')">{{ copy.presentationGridView }}</button>
+          (click)="presentationView.set('grid')">{{ presentationCopy.presentationGridView }}</button>
       </div>
       <ul class="aq-list" role="list" data-testid="aq-presentation-list"
         [class.aq-presentation-grid]="presentationView() === 'grid' && presentationList().items().length > 0">
@@ -128,72 +131,75 @@
             <a class="aq-presentation-title" [routerLink]="['/aq/feedback', row.presentation.id]">{{ row.presentation.title }}</a>
             @if (row.presentation.venue) { <p>{{ row.presentation.venue }}</p> }
             @if (row.presentation.startAt && row.presentation.endAt) {
-              <p class="aq-meta">{{ row.presentation.startAt | date:'short' }} – {{ row.presentation.endAt | date:'short' }}</p>
+              <p class="aq-meta"><time [attr.datetime]="row.presentation.startAt">{{ formatPresentationTime(row.presentation.startAt) }}</time>
+                – <time [attr.datetime]="row.presentation.endAt">{{ formatPresentationTime(row.presentation.endAt) }}</time></p>
             }
             <button #editTrigger type="button" data-testid="aq-edit-presentation" [disabled]="busy() || !!presentationEdit()"
-              [attr.aria-label]="copy.presentationEdit + ' · ' + row.presentation.title"
-              (click)="beginPresentationEdit(row, editTrigger)">{{ copy.presentationEdit }}</button>
+              [attr.aria-label]="presentationCopy.presentationEdit + ' · ' + row.presentation.title"
+              (click)="beginPresentationEdit(row, editTrigger)">{{ presentationCopy.presentationEdit }}</button>
             <button #duplicateTrigger type="button" data-testid="aq-duplicate-presentation" [disabled]="busy() || !!presentationEdit()"
-              [attr.aria-label]="copy.presentationDuplicate + ' · ' + row.presentation.title"
-              (click)="beginPresentationEdit(row, duplicateTrigger, 'duplicate')">{{ copy.presentationDuplicate }}</button>
+              [attr.aria-label]="presentationCopy.presentationDuplicate + ' · ' + row.presentation.title"
+              (click)="beginPresentationEdit(row, duplicateTrigger, 'duplicate')">{{ presentationCopy.presentationDuplicate }}</button>
           </li>
         } @empty {
           @if (!presentationList().loading() && !failed()) {
-            <li>{{ presentationSearch() ? copy.presentationSearchEmpty : '発表はまだ登録されていません。' }}</li>
+            <li>{{ presentationSearch() ? presentationCopy.presentationSearchEmpty : presentationCopy.presentationEmpty }}</li>
           }
         }
       </ul>
       @if (presentationList().nextCursor()) {
         <button type="button" data-testid="aq-more-presentations" [disabled]="busy() || presentationList().loading()"
-          (click)="loadMorePresentationResults()">{{ copy.morePresentations }}</button>
+          (click)="loadMorePresentationResults()">{{ presentationCopy.morePresentations }}</button>
       }
       @if (presentationEdit(); as edit) {
         <form class="aq-panel aq-grid" aria-labelledby="aq-presentation-edit-heading" (submit)="savePresentationEdit($event)">
           <h3 id="aq-presentation-edit-heading">
-            {{ edit.mode === 'duplicate' ? copy.presentationDuplicate : copy.presentationEdit }} · {{ edit.source.presentation.title }}
+            {{ edit.mode === 'duplicate' ? presentationCopy.presentationDuplicate : presentationCopy.presentationEdit }} · {{ edit.source.presentation.title }}
           </h3>
-          <label>{{ copy.presentationTitle }}
+          <label>{{ presentationCopy.presentationTitle }}
             <input #presentationEditTitle type="text" data-testid="aq-presentation-edit-title" required maxlength="200"
               [disabled]="busy()" [value]="edit.title"
               (input)="updatePresentationEdit('title', $any($event.target).value)">
           </label>
-          <label>{{ copy.presentationVenue }}
+          <label>{{ presentationCopy.presentationVenue }}
             <input type="text" data-testid="aq-presentation-edit-venue" maxlength="300" [disabled]="busy()" [value]="edit.venue"
               (input)="updatePresentationEdit('venue', $any($event.target).value)">
           </label>
-          <label>{{ copy.presentationStart }}
+          <label>{{ presentationCopy.presentationStart }}
             <input type="datetime-local" data-testid="aq-presentation-edit-start" required step="0.001" [disabled]="busy()" [value]="edit.start"
               (input)="updatePresentationEdit('start', $any($event.target).value)">
           </label>
-          <label>{{ copy.presentationEnd }}
+          <label>{{ presentationCopy.presentationEnd }}
             <input type="datetime-local" data-testid="aq-presentation-edit-end" required step="0.001" [disabled]="busy()" [value]="edit.end"
               (input)="updatePresentationEdit('end', $any($event.target).value)">
           </label>
           @if (presentationConflict()) {
-            <p role="status">{{ copy.presentationConflict }}</p>
+            <p role="status">{{ presentationCopy.presentationConflict }}</p>
             <button type="button" data-testid="aq-presentation-edit-reload" [disabled]="busy()"
-              (click)="reloadPresentationEdit()">{{ copy.presentationReload }}</button>
+              (click)="reloadPresentationEdit()">{{ presentationCopy.presentationReload }}</button>
           }
           <div class="aq-actions">
             <button type="submit" [disabled]="busy() || presentationConflict()">
-              {{ edit.mode === 'duplicate' ? copy.presentationDuplicateSave : copy.presentationSave }}
+              {{ edit.mode === 'duplicate' ? presentationCopy.presentationDuplicateSave : presentationCopy.presentationSave }}
             </button>
-            <button type="button" [disabled]="busy()" (click)="cancelPresentationEdit(true)">{{ copy.presentationCancel }}</button>
+            <button type="button" [disabled]="busy()" (click)="cancelPresentationEdit(true)">{{ presentationCopy.presentationCancel }}</button>
           </div>
         </form>
       }
       <form (submit)="createPresentation($event)">
-        <label>発表名 <input type="text" required [value]="title()" (input)="title.set($any($event.target).value)"></label>
-        <label>会場 <input type="text" [value]="venue()" (input)="venue.set($any($event.target).value)"></label>
-        <label>開始日時（この端末の時間帯）
+        <label>{{ presentationCopy.presentationTitle }} <input type="text" required [value]="title()" (input)="title.set($any($event.target).value)"></label>
+        <label>{{ presentationCopy.presentationVenue }} <input type="text" [value]="venue()" (input)="venue.set($any($event.target).value)"></label>
+        <label>{{ presentationCopy.presentationCreateStart }}
           <input type="datetime-local" required [value]="start()" (input)="start.set($any($event.target).value)">
         </label>
-        <label>終了日時（この端末の時間帯）
+        <label>{{ presentationCopy.presentationCreateEnd }}
           <input type="datetime-local" required [value]="end()" (input)="end.set($any($event.target).value)">
         </label>
-        <button type="submit" [disabled]="busy()">発表を追加</button>
+        <button type="submit" [disabled]="busy()">{{ presentationCopy.presentationCreate }}</button>
       </form>
-      <h2>名簿の取り込み</h2>
+    </section>
+    <section class="aq-management-section" aria-labelledby="aq-management-roster">
+      <h2 id="aq-management-roster">名簿の取り込み</h2>
       <p>UTF-8 のCSVを使用します。列は presentationId、role、personRef、pendingRosterRef の順です。</p>
       <label>CSVファイル <input type="file" accept=".csv,text/csv" [disabled]="busy()" (change)="upload($event)"></label>
       @if (preview(); as result) {

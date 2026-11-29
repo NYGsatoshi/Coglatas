@@ -1198,6 +1198,13 @@ describe('AqManagement workspace navigation', () => {
     const harness = await RouterTestingHarness.create('/manage/event');
     const root = harness.routeNativeElement!;
     const search = root.querySelector<HTMLInputElement>('[data-testid="aq-presentation-search"]')!;
+    const section = search.closest<HTMLElement>('section')!;
+    const i18n = TestBed.inject(I18nService);
+    const initialLocale = i18n.locale();
+    i18n.setLocale('ja');
+    harness.detectChanges();
+    expect(section.lang).toBe('ja');
+    expect(search.labels?.[0].textContent).toContain('発表名または会場');
     search.value = 'presentation';
     search.dispatchEvent(new Event('input'));
     search.form!.requestSubmit();
@@ -1215,6 +1222,22 @@ describe('AqManagement workspace navigation', () => {
     expect(document.activeElement).toBe(title);
     expect(title.value).toBe('Synthetic presentation');
     expect(venue.value).toBe('Second venue');
+    const startInput = section.querySelector<HTMLInputElement>('[data-testid="aq-presentation-edit-start"]')!;
+    const originalStart = startInput.value;
+    const calendarTime = section.querySelector('time')!;
+    const japaneseTime = calendarTime.textContent;
+    i18n.setLocale('en');
+    harness.detectChanges();
+    expect(section.lang).toBe('en');
+    expect(root.querySelector('section.aq-page')?.getAttribute('lang')).toBe('ja');
+    expect(root.querySelector('#aq-management-roster')?.textContent).toBe('名簿の取り込み');
+    expect(search.labels?.[0].textContent).toContain('Presentation title or venue');
+    expect(title.labels?.[0].textContent).toContain('Presentation title');
+    expect(startInput.labels?.[0].textContent).toContain('Start (UTC)');
+    expect(search.value).toBe('presentation');
+    expect(startInput.value).toBe(originalStart);
+    expect(calendarTime.dateTime).toBe(initial.presentation.startAt);
+    expect(calendarTime.textContent).not.toBe(japaneseTime);
     title.value = 'Updated presentation';
     title.dispatchEvent(new Event('input'));
     venue.value = '';
@@ -1233,6 +1256,11 @@ describe('AqManagement workspace navigation', () => {
     expect(read.mock.calls.filter(([path, params]) => path === 'events/event/presentations'
       && params?.['search'] === 'presentation' && !params['cursor'])).toHaveLength(2);
     expect(root.querySelector('[data-testid="aq-presentation-list"]')?.classList.contains('aq-presentation-grid')).toBe(true);
+    expect(section.querySelector('[role=status]')?.textContent).toBe('Presentation changes saved.');
+    i18n.setLocale('ja');
+    harness.detectChanges();
+    expect(section.querySelector('[role=status]')?.textContent).toBe('発表の変更を保存しました。');
+    i18n.setLocale(initialLocale);
   });
 
   it('keeps a conflicting draft until the organizer explicitly reloads the current presentation', async () => {
