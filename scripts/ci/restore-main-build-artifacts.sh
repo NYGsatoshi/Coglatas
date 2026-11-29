@@ -40,7 +40,7 @@ fi
 image_name="$(tr -d '\r\n' < "$image_name_file")"
 image_id="$(tr -d '\r\n' < "$image_id_file")"
 expected_image_name="coglatas-main-runtime:$expected_sha"
-if [[ "${GITHUB_EVENT_NAME:-}" == pull_request ]]; then
+if [[ "${GITHUB_EVENT_NAME:-}" == pull_request || "${GITHUB_EVENT_NAME:-}" == merge_group ]]; then
   expected_image_name="coglatas-pr-functional:$expected_sha"
 fi
 [[ "$image_name" == "$expected_image_name" ]] || {
