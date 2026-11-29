@@ -32,7 +32,24 @@ completed queue work; it is not proof of browser receipt or access. Pending,
 processing, retry, dead-lettered and cancelled work do not qualify the handoff.
 No production authorization, cancellation or outbox behavior changes.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5d441cc6c0793cde8d7fd09682e168c36806ac3d99e1ededceedcad88c258d5c -->
+
+### Security runtime scanner state
+
+The security runtime launcher creates a private temporary directory for each
+scanner lane. Stages read validated lifecycle data from that directory and
+derive scanner paths and the target from the runtime configuration.
+
+For manual staged runs, set `COGLATAS_SECURITY_RUNTIME_STATE_DIR` to a fresh
+absolute directory created with `mktemp -d` under a trusted temporary parent.
+Pass the same directory to preparation, scanner stages, and cleanup. A single
+`all` invocation can allocate its own directory.
+
 ## Security Foundation boundary (#1117-#1121 completed; #1122 exit candidate)
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 The ProjectIDE Domain now defines immutable security subject/resource/policy/
 compiler references, separate execution/outcome types and non-authoritative
