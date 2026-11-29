@@ -1020,19 +1020,19 @@ describe('AqManagement workspace navigation', () => {
     expect(harness.routeNativeElement!.querySelector('[data-testid="aq-common-form"]')).toBeNull();
     expect(harness.routeNativeElement!.querySelector('[role="alert"]')).not.toBeNull();
   });
-  it('downloads a published program QR through the Event route', async () => {
+  it.each(['png', 'svg'])('downloads the published program QR as %s through the Event route', async format => {
     download.mockReturnValue(of(new Blob(['PNG'], { type: 'image/png' })));
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     try {
       const harness = await RouterTestingHarness.create('/manage/event');
       const button = () => [...harness.routeNativeElement!.querySelectorAll('button')]
-        .find(item => item.textContent?.trim() === '発表一覧のQR画像を保存');
+        .find(item => item.textContent?.trim() === '発表一覧のQR画像を保存 ' + format.toUpperCase());
       expect(button()).toBeUndefined();
       programPublished = true;
       [...harness.routeNativeElement!.querySelectorAll('button')].find(item => item.textContent?.trim() === '更新')!.click();
       harness.detectChanges();
       button()!.click();
-      expect(download).toHaveBeenCalledExactlyOnceWith('events/event/program-code/qr-export');
+      expect(download).toHaveBeenCalledExactlyOnceWith('events/event/program-code/qr-export', { format });
       expect(click).toHaveBeenCalledOnce();
     } finally {
       click.mockRestore();

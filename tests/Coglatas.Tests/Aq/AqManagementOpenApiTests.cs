@@ -101,9 +101,9 @@ public sealed class AqManagementOpenApiTests
         Assert.True(EnvelopeData(root, rotate, "200").TryGetProperty("entryRef", out _));
         var programQr = paths.GetProperty("/api/v1/core/events/{eventId}/program-code/qr-export")
             .GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content");
-        var programImage = Assert.Single(programQr.EnumerateObject());
-        Assert.Equal("image/png", programImage.Name);
-        Assert.Equal("binary", Resolve(root, programImage.Value.GetProperty("schema")).GetProperty("format").GetString());
+        Assert.Equal(["image/png", "image/svg+xml"], programQr.EnumerateObject().Select(item => item.Name).Order(StringComparer.Ordinal));
+        foreach (var programImage in programQr.EnumerateObject())
+            Assert.Equal("binary", Resolve(root, programImage.Value.GetProperty("schema")).GetProperty("format").GetString());
         var share = paths.GetProperty("/api/v1/core/survey-campaigns/{campaignId}/qr-share")
             .GetProperty("get").GetProperty("responses");
         var shareData = EnvelopeData(root, share, "200");
