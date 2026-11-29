@@ -5,6 +5,7 @@ import copy
 import datetime as dt
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,11 +14,15 @@ import zipfile
 
 from test_performance_db_campaign import ROOT, manifest, identity, group, rehash, campaign, approval, PerformanceContractError
 
-REPOSITORY = "NYGsatoshi/Coglatas"
+HISTORICAL_REPOSITORY = "NYGsatoshi/Coglatas"
 
 
 class AssignmentTransitionTests(unittest.TestCase):
     def setUp(self):
+        # The mocked approval URLs and API use the repository recorded in the historical fixture.
+        repository = patch.dict(os.environ, {"GITHUB_REPOSITORY": HISTORICAL_REPOSITORY})
+        repository.start()
+        self.addCleanup(repository.stop)
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
@@ -73,7 +78,7 @@ class AssignmentTransitionTests(unittest.TestCase):
         self.value["environmentAssignmentTransition"]["predecessorRawGroupsSha256"] = campaign.digest(self.groups)
 
     def api(self, repository, path):
-        self.assertEqual(REPOSITORY, repository)
+        self.assertEqual(HISTORICAL_REPOSITORY, repository)
         if path == "":
             return {"owner": {"login": "reviewer"}}
         if path == "/issues/comments/789":
@@ -312,7 +317,14 @@ class AssignmentTransitionTests(unittest.TestCase):
                      {"user": {"login": "another-user"}}):
             with self.subTest(edit=edit), patch.dict(self.rule_review, edit):
                 with self.assertRaisesRegex(PerformanceContractError, "owner-approval-missing-or-late"):
-                    campaign.validate_assignment_policy(self.policy, repository=REPOSITORY, api=self.api)
+                    campaign.validate_assignment_policy(self.policy, repository=HISTORICAL_REPOSITORY, api=self.api)
+
+    def test_review_cannot_use_a_different_repository_path(self):
+        for repository in ("Coglatate/Coglatas", "someone/Coglatas"):
+            with self.subTest(repository=repository):
+                reference = self.rule_reference.replace(HISTORICAL_REPOSITORY, repository)
+                with self.assertRaisesRegex(PerformanceContractError, "assignment-owner-reference-invalid"):
+                    campaign.review_comment(HISTORICAL_REPOSITORY, reference, self.api)
 
     def test_new_campaign_requires_positive_exact_owner_authorization(self):
         review = {"user": {"login": "reviewer"}, "created_at": "2026-10-05T01:00:30Z", "updated_at": "2026-10-05T01:00:30Z",
@@ -344,10 +356,10 @@ class AssignmentTransitionTests(unittest.TestCase):
                     "path": campaign.WORKFLOW, "run_attempt": 1, "status": "completed", "conclusion": "failure",
                     "created_at": self.declaration["runCreatedAtUtc"]}
         with self.assertRaisesRegex(PerformanceContractError, "workflow-provenance-invalid"):
-            approval.trusted_artifact(REPOSITORY, {"artifact": artifact}, self.declaration, api)
+            approval.trusted_artifact(HISTORICAL_REPOSITORY, {"artifact": artifact}, self.declaration, api)
         with patch.object(approval.urllib.request, "build_opener") as opener, patch.dict(approval.os.environ, {"GH_TOKEN": "synthetic-test"}):
             opener.return_value.open.return_value.__enter__.return_value.read.return_value = raw_stream.getvalue()
-            self.assertEqual(self.documents, approval.trusted_failed_artifact(REPOSITORY, artifact, self.declaration, api))
+            self.assertEqual(self.documents, approval.trusted_failed_artifact(HISTORICAL_REPOSITORY, artifact, self.declaration, api))
 
 class ZeroCaptureRecoveryTests(unittest.TestCase):
     def setUp(self):
