@@ -22,11 +22,12 @@
       type="password"
       formControlName="password"
       autocomplete="new-password"
-      aria-describedby="invite-password-error"
+      aria-describedby="invite-password-help invite-password-error"
       data-testid="invite-password"
     />
     <app-field-error id="invite-password-error" [messages]="passwordMessages" />
   </label>
+  <span id="invite-password-help">{{ i18n.translate('invite.passwordHelp') }}</span>
 
   <label class="invite-registration-form__field">
     <span>{{ i18n.translate('password.confirm') }}</span>

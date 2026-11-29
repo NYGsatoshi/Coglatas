@@ -17,6 +17,7 @@ public sealed class InviteAcceptancePostgreSqlTests
 {
     private const string Token = "issue-527-invite-token";
     private const string InviteEmail = "invitee@example.com";
+    private const string ExistingPassword = "ExistingPassword123";
     private const string InvitePassword = "InvitePassword123";
     private static readonly DateTimeOffset Now = new(2026, 9, 2, 3, 0, 0, TimeSpan.Zero);
 
@@ -85,8 +86,8 @@ public sealed class InviteAcceptancePostgreSqlTests
             var secondService = CreateService(secondScope.Context, secondScope.CurrentTenant);
 
             var results = await Task.WhenAll(
-                firstService.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored display name", InvitePassword)),
-                secondService.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored display name", InvitePassword)));
+                firstService.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored display name", ExistingPassword)),
+                secondService.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored display name", ExistingPassword)));
 
             var success = Assert.Single(results, result => result.IsSuccess);
             var denied = Assert.Single(results, result => !result.IsSuccess);
@@ -132,7 +133,7 @@ public sealed class InviteAcceptancePostgreSqlTests
                 await using (var scope = CreateTenantScope(database, graph.Tenant))
                 {
                     var service = CreateService(scope.Context, scope.CurrentTenant);
-                    var result = await service.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored", InvitePassword));
+                    var result = await service.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored", ExistingPassword));
 
                     Assert.False(result.IsSuccess);
                     Assert.Equal("Invite is invalid or expired.", result.Error);
@@ -175,7 +176,7 @@ public sealed class InviteAcceptancePostgreSqlTests
             await using (var scope = CreateTenantScope(database, graph.Tenant))
             {
                 var service = CreateService(scope.Context, scope.CurrentTenant);
-                var result = await service.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored", InvitePassword));
+                var result = await service.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored", ExistingPassword));
 
                 Assert.False(result.IsSuccess);
                 Assert.Equal("Invite is invalid or expired.", result.Error);
@@ -219,7 +220,7 @@ public sealed class InviteAcceptancePostgreSqlTests
             await using (var scope = CreateTenantScope(database, graph.Tenant))
             {
                 var service = CreateService(scope.Context, scope.CurrentTenant);
-                var result = await service.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored", InvitePassword));
+                var result = await service.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored", ExistingPassword));
 
                 Assert.True(result.IsSuccess, result.Error);
             }
@@ -412,7 +413,7 @@ public sealed class InviteAcceptancePostgreSqlTests
                 DisplayName = "Existing Invitee",
                 Email = InviteEmail,
                 NormalizedEmail = InviteEmail.ToUpperInvariant(),
-                PasswordHash = hasher.HashPassword("ExistingPassword123"),
+                PasswordHash = hasher.HashPassword(ExistingPassword),
                 SystemRole = SystemRole.User,
                 Status = UserStatus.Active
             };
