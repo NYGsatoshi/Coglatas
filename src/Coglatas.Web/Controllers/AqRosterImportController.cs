@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Xml;
 using Coglatas.Application.Common;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Web.Models;
@@ -40,7 +41,10 @@ public sealed class AqRosterImportController(
     public async Task<IActionResult> Preview(Guid eventId, [Required] IFormFile? file, CancellationToken cancellationToken)
     {
         if (file is null || file.Length is <= 0 or > MaximumBytes || Request.Form.Files.Count != 1 || Request.Form.Count != 0)
-            return Invalid("Provide one bounded CSV file.");
+            return Invalid("Provide one bounded CSV or XLSX file.");
+        if (string.Equals(Path.GetExtension(file.FileName), ".xlsx", StringComparison.OrdinalIgnoreCase))
+            return await PreviewWorkbookAsync(eventId, file, cancellationToken);
+
         AqRosterNormalizedRows? normalized;
         try
         {
@@ -67,6 +71,25 @@ public sealed class AqRosterImportController(
 
         if (normalized is null)
             return Invalid("The roster CSV contains too many rows.");
+
+        return Respond(await management.PreviewRosterAsync(eventId, normalized.Rows, normalized.Diagnostics, _previewCodec, cancellationToken));
+    }
+
+    private async Task<IActionResult> PreviewWorkbookAsync(Guid eventId, IFormFile file, CancellationToken cancellationToken)
+    {
+        AqRosterNormalizedRows? normalized;
+        try
+        {
+            using var stream = file.OpenReadStream();
+            normalized = AqRosterRowNormalizer.Normalize(AqRosterWorkbook.Read(stream, Columns, cancellationToken), cancellationToken);
+        }
+        catch (Exception error) when (error is InvalidDataException or XmlException)
+        {
+            return Invalid("The roster XLSX must contain one worksheet with the roster header and plain-text cells.");
+        }
+
+        if (normalized is null)
+            return Invalid("The roster XLSX contains too many rows.");
 
         return Respond(await management.PreviewRosterAsync(eventId, normalized.Rows, normalized.Diagnostics, _previewCodec, cancellationToken));
     }
