@@ -1,4 +1,5 @@
-:host {
+:host { display: block; min-inline-size: 0; }
+.aq-question {
   border: 1px solid var(--coglatas-color-border-default);
   border-radius: var(--aq-preview-radius, .75rem);
   background: var(--coglatas-color-bg-surface);

@@ -74,8 +74,8 @@
               }
             }
             @for (field of form.fields; track field.fieldKey; let i = $index) {
-              <fieldset [aqSurveyQuestion]="field" [index]="i" [answer]="answers().get(field.fieldKey)"
-                [invalid]="invalidFields().has(field.fieldKey)" (answerChanged)="setAnswer(field.fieldKey, $event)"></fieldset>
+              <app-aq-survey-question [field]="field" [index]="i" [answer]="answers().get(field.fieldKey)"
+                [invalid]="invalidFields().has(field.fieldKey)" (answerChanged)="setAnswer(field.fieldKey, $event)" />
             }
             <button type="submit" class="aq-primary aq-submit">{{ state() === 'sending' ? copy.submitting :
               form.requiresConfirmation ? copy.review : copy.submit }}</button>

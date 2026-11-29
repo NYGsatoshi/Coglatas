@@ -74,7 +74,7 @@
         <app-aq-description [source]="description()" [interactiveLinks]="false" />
       }
       @for (field of fields(); track field.fieldKey; let i = $index) {
-        <fieldset [aqSurveyQuestion]="field" [index]="i" identifierPrefix="aq-preview" [disabled]="true"></fieldset>
+        <app-aq-survey-question [field]="field" [index]="i" identifierPrefix="aq-preview" [disabled]="true" />
       } @empty {
         <p>{{ copy.empty }}</p>
       }

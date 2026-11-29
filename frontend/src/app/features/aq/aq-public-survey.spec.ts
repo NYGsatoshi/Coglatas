@@ -216,8 +216,11 @@ describe('AqPublicSurvey', () => {
 
     try {
       const root = fixture.nativeElement as HTMLElement;
-      expect(root.querySelector('legend')?.textContent).toContain('選択してください');
-      const selected = root.querySelector<HTMLInputElement>('input[type=radio]')!;
+      const group = root.querySelector('app-aq-survey-question > fieldset')!;
+      const legend = group.querySelector(':scope > legend');
+      expect(legend).toBe(group.firstElementChild);
+      expect(legend?.textContent).toContain('選択してください');
+      const selected = group.querySelector<HTMLInputElement>('input[type=radio]')!;
       selected.click();
       expect(selected.labels?.[0].textContent).toContain('空');
       const language = root.querySelector<HTMLSelectElement>('app-aq-public-language select')!;
@@ -225,7 +228,7 @@ describe('AqPublicSurvey', () => {
       language.dispatchEvent(new Event('change'));
       fixture.detectChanges();
 
-      expect(root.querySelector('legend')?.textContent).toContain('Select an option');
+      expect(legend?.textContent).toContain('Select an option');
       expect(selected.checked).toBe(true);
       expect(selected.labels?.[0].textContent).toContain('Sky');
       expect(root.querySelectorAll<HTMLInputElement>('input[type=radio]')[1].labels?.[0].textContent).toContain('川');
