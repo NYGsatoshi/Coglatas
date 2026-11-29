@@ -155,19 +155,22 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             var saved = (await ReadAsync(initial, HttpStatusCode.OK)).GetProperty("data");
             Assert.Equal(1, saved.GetProperty("revision").GetInt64());
 
-            using var first = await SendAsync(host.Client, HttpMethod.Patch, commonDraftRoute + "/questions",
+            var firstEdit = SendAsync(host.Client, HttpMethod.Patch, commonDraftRoute + "/questions",
                 new
                 {
                     expectedVersionNo = 1,
                     field = new { fieldKey = "rating", label = "First change", type = "number", required = true }
                 });
-            await ReadAsync(first, HttpStatusCode.OK);
-            using var second = await SendAsync(host.Client, HttpMethod.Patch, commonDraftRoute + "/questions",
+            var secondEdit = SendAsync(host.Client, HttpMethod.Patch, commonDraftRoute + "/questions",
                 new
                 {
                     expectedVersionNo = 1,
                     field = new { fieldKey = "follow-up", label = "Second change", type = "text", required = false }
                 });
+            await Task.WhenAll(firstEdit, secondEdit);
+            using var first = await firstEdit;
+            using var second = await secondEdit;
+            await ReadAsync(first, HttpStatusCode.OK);
             await ReadAsync(second, HttpStatusCode.OK);
             using var stale = await SendAsync(host.Client, HttpMethod.Put, commonDraftRoute,
                 new { expectedVersionNo = 1, fields = questions });
