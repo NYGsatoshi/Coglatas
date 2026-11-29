@@ -104,10 +104,14 @@ public sealed partial class AqSurveyManagementService
         AqFormField? input, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out SurveyField? field)
     {
         field = null;
-        if (input is null || !TryWireEnum(input.Type, out SurveyFieldType type))
+        if (input is null || !TryWireEnum(input.Type, out SurveyFieldType type) ||
+            input.Constraints?.SupportsChoiceOrder(type) == false)
             return false;
 
-        field = new SurveyField(input.FieldKey, input.Label, type, input.Required, input.Options ?? [], input.Constraints);
+        var proposed = new SurveyField(input.FieldKey, input.Label, type, input.Required, input.Options ?? [], input.Constraints);
+        if (!proposed.HasValidLabelTranslations())
+            return false;
+        field = proposed;
         return true;
     }
 
