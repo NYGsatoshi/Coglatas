@@ -277,35 +277,16 @@ public sealed class AnnouncementAnalyticsService(
             return false;
         }
 
-        var publishedTargets = await distributionStore.GetAnnouncementTargetsAsync(
-            announcement.TenantId,
-            announcement.Id,
-            cancellationToken);
-        if (publishedTargets.Count > 0)
-        {
-            // Multi-audience analytics describe the union cohort. Requiring
-            // management authority over every persisted target prevents a
-            // manager of one scope from inferring aggregate activity belonging
-            // to another selected scope.
-            foreach (var target in publishedTargets)
-            {
-                if (!await CanManageTargetAsync(userId, target, cancellationToken))
-                {
-                    return false;
-                }
-            }
-            return true;
-        }
+        Task<bool> CanManageTarget(AnnouncementDraftTargetRequest target) =>
+            CanManageTargetAsync(userId, target, cancellationToken);
 
-        // Legacy Announcements predate the #388 sidecar. Preserve the stricter
-        // manager-only policy while deriving their one effective scope from the
-        // legacy columns.
-        return await CanManageTargetAsync(
-            userId,
-            new AnnouncementDraftTargetRequest(
-                announcement.WorkspaceId,
-                announcement.GroupId,
-                announcement.ChannelId),
+        return await AnnouncementScopeAuthorization.CanManageAllTargetsAsync(
+            distributionStore,
+            announcement,
+            CanManageTarget,
+            target => AnnouncementScopeAuthorization.IsScopedTarget(target)
+                ? CanManageTarget(target)
+                : Task.FromResult(false),
             cancellationToken);
     }
 
@@ -316,28 +297,16 @@ public sealed class AnnouncementAnalyticsService(
     {
         if (target.ChannelId.HasValue)
         {
-            if (!target.GroupId.HasValue || !target.WorkspaceId.HasValue)
-            {
-                return false;
-            }
             return await channelAuthorization.CanManageChannel(userId, target.ChannelId.Value, cancellationToken);
         }
 
         if (target.GroupId.HasValue)
         {
-            if (!target.WorkspaceId.HasValue)
-            {
-                return false;
-            }
             return await groupAuthorization.CanManageGroup(userId, target.GroupId.Value, cancellationToken);
         }
 
-        if (target.WorkspaceId.HasValue)
-        {
-            return await workspaceAuthorization.CanManageWorkspace(userId, target.WorkspaceId.Value, cancellationToken);
-        }
-
-        return false;
+        return target.WorkspaceId is { } workspaceId &&
+            await workspaceAuthorization.CanManageWorkspace(userId, workspaceId, cancellationToken);
     }
 
     private async Task<bool> IsSystemAdminAsync(Guid userId, CancellationToken cancellationToken)

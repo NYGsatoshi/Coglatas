@@ -120,8 +120,10 @@ PY
 # be persisted outside the Git worktree so unrelated pulls cannot silently switch
 # a Quick Tunnel deployment back to Caddy. CI verifies fail-closed behavior when
 # no mode is configured, then verifies the persisted TryCloudflare path without a
-# positional argument, and finally checks an explicit Caddy override.
+# positional argument, and finally checks that Caddy mode requires a hostname
+# for the tracked TLS configuration.
 bash -n deploy/sakura/deploy.sh
+unset COGLATAS_CADDYFILE COGLATAS_PUBLIC_HOST HTTPS_PORT
 chmod 600 "$deploy_env" "$deploy_license"
 cat > "$deploy_env" <<'EOF'
 DB_PASSWORD=ci_dummy_password
@@ -150,14 +152,29 @@ printf '%s\n' 'COGLATAS_EDGE_MODE=trycloudflare' >> "$deploy_env"
 
 COGLATAS_SOURCE_DIR="$PWD" \
 COGLATAS_DEPLOY_ENV="$deploy_env" \
-COGLATAS_CADDYFILE="$PWD/deploy/sakura/Caddyfile" \
 SYNCFUSION_LICENSE_FILE="$deploy_license" \
 COGLATAS_DEPLOY_VALIDATE_ONLY=true \
   bash deploy/sakura/deploy.sh
 
+if output="$(
+  COGLATAS_SOURCE_DIR="$PWD" \
+    COGLATAS_DEPLOY_ENV="$deploy_env" \
+    SYNCFUSION_LICENSE_FILE="$deploy_license" \
+    COGLATAS_DEPLOY_VALIDATE_ONLY=true \
+      bash deploy/sakura/deploy.sh caddy 2>&1
+)"; then
+  echo "deploy.sh must reject bundled Caddy mode without a public hostname." >&2
+  exit 1
+fi
+grep -q 'set COGLATAS_PUBLIC_HOST' <<<"$output"
+
+cat >> "$deploy_env" <<'EOF'
+COGLATAS_PUBLIC_HOST=portal.example.com
+HTTPS_PORT=443
+EOF
+
 COGLATAS_SOURCE_DIR="$PWD" \
 COGLATAS_DEPLOY_ENV="$deploy_env" \
-COGLATAS_CADDYFILE="$PWD/deploy/sakura/Caddyfile" \
 SYNCFUSION_LICENSE_FILE="$deploy_license" \
 COGLATAS_DEPLOY_VALIDATE_ONLY=true \
   bash deploy/sakura/deploy.sh caddy
