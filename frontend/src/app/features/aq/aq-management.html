@@ -619,7 +619,7 @@
           </div>
         }
         @if (selectedTarget()) {
-          <app-aq-qr-share [campaignId]="campaignId()" [targetId]="targetId()" [suspended]="busy()" />
+          <app-aq-qr-share [campaignId]="campaignId()" [targetId]="targetId()" [projectId]="projectId()" [suspended]="busy()" />
         }
         <div class="aq-actions">
           <button type="button" [disabled]="busy() || !selectedTarget()" (click)="download('png')">QR画像 PNG</button>

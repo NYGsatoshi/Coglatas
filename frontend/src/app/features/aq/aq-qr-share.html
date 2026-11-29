@@ -19,6 +19,14 @@
       <button type="button" (click)="copyUrl()">回答URLをコピー</button>
       <button type="button" (click)="copyQr()">QR画像をコピー</button>
       <button type="button" (click)="showProjection(projection)">全画面QR表示</button>
+      @if (projectId()) {
+        <button #projectShareButton type="button" [disabled]="suspended()" [attr.aria-expanded]="projectShareOpen()"
+          (click)="projectShareOpen.set(true)">Coglatasで共有</button>
+        @if (projectShareOpen()) {
+          <app-aq-project-link-share [projectId]="projectId()" [url]="current.surveyUrl" [refreshUrl]="refreshProjectShareUrl"
+            (dismissed)="projectShareOpen.set(false); projectShareButton.focus()" />
+        }
+      }
     </div>
     <dialog #projection class="qr-projection" aria-labelledby="aq-qr-projection-title"
       (cancel)="$event.preventDefault(); closeProjection(projection)" (close)="closeProjection(projection)">

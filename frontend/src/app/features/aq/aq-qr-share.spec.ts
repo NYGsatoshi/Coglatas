@@ -1,5 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of, Subject, throwError } from 'rxjs';
+import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
+import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
+import { MessagingApi } from '../messaging/messaging.api';
 import { AqApi } from './aq-api';
 import { AQ_QR_ARTIFACTS, AqQrShare, AqQrShareData, validAqQrShare } from './aq-qr-share';
 
@@ -60,6 +63,41 @@ describe('AqQrShare', () => {
     expect(root.textContent).toContain(value.title);
     expect(root.querySelector('dialog')?.textContent).toContain(value.title);
     expect(button(root, 'A4ポスター PDFを保存')).toBeTruthy();
+  });
+
+  it('rechecks the selected survey through its protected share route before posting to Coglatas', async () => {
+    const channel = { id: 'channel', workspaceId: 'workspace', projectId: 'project', type: 1,
+      title: 'Project channel', isArchived: false };
+    const messaging = {
+      listConversations: vi.fn(() => of({ items: [channel] })),
+      getConversation: vi.fn(() => of({ ...channel, isLocked: false,
+        members: [{ userId: 'operator', canRead: true, canPost: true }] })),
+      sendMessage: vi.fn(),
+    };
+    TestBed.overrideProvider(MessagingApi, { useValue: messaging });
+    TestBed.overrideProvider(AuthSessionFacade, { useValue: {
+      currentTenant: () => ({ tenantId: 'tenant', isAvailable: true }), currentUser: () => ({ userId: 'operator' }),
+    } });
+    TestBed.overrideProvider(ActiveWorkspaceFacade, { useValue: { activeWorkspace: () => ({ id: 'workspace' }) } });
+    read.mockReturnValueOnce(of(share('a'))).mockReturnValueOnce(of(share('b')));
+    const root = await mount();
+    fixture.componentRef.setInput('projectId', 'project');
+    fixture.detectChanges();
+    button(root, 'Coglatasで共有').click();
+    fixture.detectChanges();
+    const destination = root.querySelector('select')!;
+    destination.value = channel.id;
+    destination.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(messaging.sendMessage).not.toHaveBeenCalled();
+    button(root, '公開リンクを送信').click();
+    fixture.detectChanges();
+    expect(read.mock.calls).toEqual([
+      ['survey-campaigns/campaign/qr-share', { targetId: 'target-a' }],
+      ['survey-campaigns/campaign/qr-share', { targetId: 'target-a' }],
+    ]);
+    expect(messaging.sendMessage).not.toHaveBeenCalled();
+    expect(root.querySelector('app-aq-project-link-share [role=alert]')).not.toBeNull();
   });
 
   it('clears the previous URL and ignores a late response on target change', async () => {
