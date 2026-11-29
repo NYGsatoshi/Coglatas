@@ -146,7 +146,19 @@ that is directly reachable from untrusted clients.
 
 ## Authorization
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:bfa4ecb232e5177b90c7d9a790088c077e780b78b5ac75b9351a2dbb308562ec -->
+
 Controllers provide coarse `[Authorize]` checks. Resource authorization is generally implemented in application services.
+
+Restricted Student Record reads and export grant issuance, build, and download
+check current Workspace membership and the current parent Workspace before
+applying the field policy. An active member may retain access in a normally
+archived Workspace. Administrative archival that sets `DeletedAt` denies
+access even if membership and a previously issued grant remain in place.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Form authorization reads the active, undeleted actor and the complete parent
 authority graph through a scoped untracked query boundary. Existing Forms also

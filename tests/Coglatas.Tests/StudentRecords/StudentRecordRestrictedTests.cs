@@ -9,6 +9,35 @@ namespace Coglatas.Tests.StudentRecords;
 
 public sealed class StudentRecordRestrictedTests
 {
+    [Theory]
+    [InlineData(WorkspaceStatus.Archived, true)]
+    [InlineData(WorkspaceStatus.Deleted, false)]
+    public async Task WorkspaceDeletionBlocksRestrictedReadsAndEveryExportStage(
+        WorkspaceStatus status,
+        bool hasDeletionTimestamp)
+    {
+        var fixture = new Fixture(null, useWorkspaceSchoolAccess: true);
+        var workspace = fixture.Workspaces.Workspace;
+        workspace.Status = WorkspaceStatus.Archived;
+        Assert.True((await fixture.Service.GetRestrictedAsync(fixture.Record.Id, RestrictedRequest())).IsSuccess);
+        var pendingGrant = await RequestExportGrantAsync(fixture);
+        var builtGrant = await RequestExportGrantAsync(fixture);
+        Assert.True((await fixture.Service.BuildRestrictedExportAsync(builtGrant.ExportPackageGrantId)).IsSuccess);
+
+        workspace.Status = status;
+        if (hasDeletionTimestamp)
+        {
+            workspace.MarkDeleted(fixture.Clock.UtcNow);
+        }
+
+        Assert.Null((await fixture.Service.GetRestrictedAsync(fixture.Record.Id, RestrictedRequest())).Value);
+        Assert.Null((await fixture.Service.RequestRestrictedExportAsync(fixture.Record.Id, ExportRequest())).Value);
+        Assert.Null((await fixture.Service.BuildRestrictedExportAsync(pendingGrant.ExportPackageGrantId)).Value);
+        Assert.Null((await fixture.Service.DownloadRestrictedExportAsync(builtGrant.ExportPackageGrantId)).Value);
+        Assert.Equal(2, fixture.ExportGrants.Grants.Count);
+        Assert.Null(fixture.ExportGrants.Grants.Single(grant => grant.Id == pendingGrant.ExportPackageGrantId).BuiltAt);
+    }
+
     [Fact]
     public void StudentRecordRestrictedFieldsAreClassified()
     {
@@ -655,14 +684,14 @@ public sealed class StudentRecordRestrictedTests
 
     private sealed class Fixture
     {
-        public Fixture(StudentRecordSchoolAccessContext? context)
+        public Fixture(StudentRecordSchoolAccessContext? context, bool useWorkspaceSchoolAccess = false)
         {
             Record.TenantId = TenantId;
             Record.WorkspaceId = WorkspaceId;
             CurrentUser = new FakeCurrentUser(UserId);
             CurrentTenant = new FakeCurrentTenant(TenantId);
             StudentRecords = new FakeStudentRecordRepository(Record);
-            Workspaces = new FakeWorkspaceRepository(WorkspaceId, UserId, WorkspaceRole.Admin);
+            Workspaces = new FakeWorkspaceRepository(WorkspaceId, TenantId, UserId, WorkspaceRole.Admin);
             SchoolAccess = new FakeStudentRecordSchoolAccessContextProvider(context);
             ExportGrants = new FakeStudentRecordExportGrantRepository();
             Clock = new FakeClock();
@@ -671,7 +700,9 @@ public sealed class StudentRecordRestrictedTests
             Service = new StudentRecordService(
                 StudentRecords,
                 ExportGrants,
-                new StudentRecordAuthorizationService(Workspaces, SchoolAccess),
+                new StudentRecordAuthorizationService(
+                    Workspaces,
+                    useWorkspaceSchoolAccess ? new WorkspaceSchoolAccessContextProvider(Workspaces) : SchoolAccess),
                 CurrentUser,
                 CurrentTenant,
                 Clock,
@@ -699,7 +730,7 @@ public sealed class StudentRecordRestrictedTests
         public FakeCurrentUser CurrentUser { get; }
         private FakeCurrentTenant CurrentTenant { get; }
         private FakeStudentRecordRepository StudentRecords { get; }
-        private FakeWorkspaceRepository Workspaces { get; }
+        public FakeWorkspaceRepository Workspaces { get; }
         public FakeStudentRecordSchoolAccessContextProvider SchoolAccess { get; }
         public FakeStudentRecordExportGrantRepository ExportGrants { get; }
         public FakeClock Clock { get; }
@@ -734,8 +765,10 @@ public sealed class StudentRecordRestrictedTests
         }
     }
 
-    private sealed class FakeWorkspaceRepository(Guid workspaceId, Guid userId, WorkspaceRole role) : IWorkspaceRepository
+    private sealed class FakeWorkspaceRepository(Guid workspaceId, Guid tenantId, Guid userId, WorkspaceRole role) : IWorkspaceRepository
     {
+        public Workspace Workspace { get; } = new() { Id = workspaceId, TenantId = tenantId };
+
         public Task<IReadOnlyList<Workspace>> ListForUserAsync(Guid requestedUserId, bool includeAll, CancellationToken cancellationToken = default)
         {
             return Task.FromResult<IReadOnlyList<Workspace>>([]);
@@ -743,7 +776,7 @@ public sealed class StudentRecordRestrictedTests
 
         public Task<Workspace?> GetByIdAsync(Guid requestedWorkspaceId, CancellationToken cancellationToken = default)
         {
-            return Task.FromResult<Workspace?>(null);
+            return Task.FromResult<Workspace?>(requestedWorkspaceId == workspaceId ? Workspace : null);
         }
 
         public Task<WorkspaceMember?> GetMemberAsync(Guid requestedWorkspaceId, Guid requestedUserId, CancellationToken cancellationToken = default)
