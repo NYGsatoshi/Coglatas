@@ -390,15 +390,22 @@ public sealed partial class AqSurveyManagementService(
         IReadOnlyDictionary<string, object?>? metadata = null) =>
         audit.LogUserActionAsync(actor, action, "AqSurveyManagement", id, metadata: metadata, cancellationToken: token);
 
-    private async Task<Result<AqManagementPage<TResponse>>> PageAsync<T, TResponse>(
+    private Task<Result<AqManagementPage<TResponse>>> PageAsync<T, TResponse>(
         System.Linq.Expressions.Expression<Func<T, bool>> filter, Guid scope, string? cursor, int pageSize,
+        Func<T, TResponse> map, CancellationToken token, string query = "")
+        where T : Entity, ITenantEntity =>
+        PageAsync<T, TResponse>((after, take, ct) => store.PageAsync(filter, after, take, ct),
+            scope, cursor, pageSize, map, token, query);
+
+    private async Task<Result<AqManagementPage<TResponse>>> PageAsync<T, TResponse>(
+        Func<Guid?, int, CancellationToken, Task<IReadOnlyList<T>>> read, Guid scope, string? cursor, int pageSize,
         Func<T, TResponse> map, CancellationToken token, string query = "")
         where T : Entity, ITenantEntity
     {
         if (pageSize is < 1 or > 100 || !TryReadCursor<T>(cursor, scope, out var after, query))
             return Invalid<AqManagementPage<TResponse>>("The cursor or page size is invalid.");
 
-        var entities = await store.PageAsync(filter, after, pageSize + 1, token);
+        var entities = await read(after, pageSize + 1, token);
         var items = entities.Take(pageSize).Select(map).ToArray();
         var next = entities.Count > pageSize ? MakeCursor<T>(entities[pageSize - 1].Id, scope, query) : null;
         return Success(new AqManagementPage<TResponse>(items, next));
