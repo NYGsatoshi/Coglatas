@@ -836,4 +836,70 @@ describe('AqManagement workspace navigation', () => {
       expectedVersionNo: 3, startAt: null, endAt: '2026-11-29T16:00:00+09:00',
     });
   });
+
+  it('persists explicit public-field choices and only lets an existing restricted name field be removed', async () => {
+    const settings = { nameMode: 'anonymous', publicFields: ['title', 'presenterNames'], programTargets: [],
+      programPublished: false, receptionStopped: false, resultsStopped: false, accountBindingAllowed: false, timeZone: 'Asia/Tokyo' };
+    read.mockImplementation(path => path === 'events/event/feedback-settings'
+      ? of({ versionNo: 6, settings }) : readDefault(path));
+    command.mockReturnValue(of({ versionNo: 7, settings: { ...settings, publicFields: ['title', 'venue'] } }));
+
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const venue = root.querySelector<HTMLInputElement>('[data-testid="aq-program-field-venue"]')!;
+    const save = root.querySelector<HTMLButtonElement>('[data-testid="aq-save-program-fields"]')!;
+    expect(save.disabled).toBe(true);
+    expect(venue.checked).toBe(false);
+    expect(root.querySelector('[data-testid="aq-program-field-presenterNames"]')).toBeNull();
+    venue.click();
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-remove-program-presenter-names"]')!.click();
+    harness.detectChanges();
+    expect(command).not.toHaveBeenCalled();
+    save.click();
+    harness.detectChanges();
+
+    expect(command).toHaveBeenCalledWith('PATCH', 'events/event/feedback-settings', {
+      expectedVersionNo: 6, publicFields: ['title', 'venue'],
+    });
+    expect(venue.checked).toBe(true);
+    expect(save.disabled).toBe(true);
+    expect(root.querySelector('[data-testid="aq-remove-program-presenter-names"]')).toBeNull();
+  });
+
+  it('changes only the selected presentation’s public-program target', async () => {
+    const campaign = { id: 'campaign', eventId: 'event', formDefinitionId: 'form', versionNo: 1 };
+    const target = { id: 'target', campaignId: campaign.id, presentationId: 'presentation', versionNo: 4 };
+    const retained = { presentationId: 'unrelated', targetId: 'unrelated-target' };
+    const selected = { presentationId: target.presentationId, targetId: target.id };
+    let versionNo = 2;
+    let settings = { nameMode: 'anonymous', publicFields: ['title'], programTargets: [retained, selected],
+      programPublished: true, receptionStopped: false, resultsStopped: false, accountBindingAllowed: false, timeZone: 'Asia/Tokyo' };
+    read.mockImplementation(path => {
+      switch (path) {
+        case 'events/event/feedback-settings': return of({ versionNo, settings });
+        case 'events/event/survey-campaigns': return of({ items: [campaign] });
+        case 'survey-campaigns/campaign/targets': return of({ items: [target] });
+        default: return readDefault(path);
+      }
+    });
+    command.mockImplementation((_method, _path, request) => {
+      settings = { ...settings, programTargets: request.programTargets };
+      return of({ versionNo: ++versionNo, settings });
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', campaign.id);
+    select(harness, 'aq-target', target.id);
+
+    const root = harness.routeNativeElement!;
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-remove-program-target"]')!.click();
+    harness.detectChanges();
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-add-program-target"]')!.click();
+    harness.detectChanges();
+
+    expect(command.mock.calls).toEqual([
+      ['PATCH', 'events/event/feedback-settings', { expectedVersionNo: 2, programTargets: [retained] }],
+      ['PATCH', 'events/event/feedback-settings', { expectedVersionNo: 3, programTargets: [retained, selected] }],
+    ]);
+    expect(root.querySelector('[data-testid="aq-remove-program-target"]')).not.toBeNull();
+  });
 });
