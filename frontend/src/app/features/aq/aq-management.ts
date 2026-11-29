@@ -26,6 +26,14 @@ interface Presentation {
   presentation: { id: string; title: string };
   versionNo: number;
 }
+interface PresentationResults {
+  resultsStopped: boolean;
+  effectiveResultsStopped: boolean;
+  versionNo: number;
+}
+type PresentationResultsState =
+  | { state: 'idle' | 'loading' | 'failed' }
+  | { state: 'ready'; settings: PresentationResults };
 interface ResponseCapacity { limit: number | null; historyReconciled: boolean }
 interface Campaign { id: string; formDefinitionId: string; enabled: boolean; published: boolean; versionNo: number; responseCapacity?: ResponseCapacity }
 interface Target {
@@ -73,6 +81,8 @@ export class AqManagement {
   protected readonly programCode = signal('');
   protected readonly campaignId = signal('');
   protected readonly targetId = signal('');
+  protected readonly resultPresentationId = signal('');
+  protected readonly presentationResults = signal<PresentationResultsState>({ state: 'idle' });
   protected readonly busy = signal(false);
   protected readonly failed = signal(false);
   protected readonly outcome = signal('');
@@ -105,6 +115,7 @@ export class AqManagement {
   private id = '';
   private generation = 0;
   private targetGeneration = 0;
+  private presentationResultsGeneration = 0;
   private previewKey = '';
 
   constructor() {
@@ -124,6 +135,7 @@ export class AqManagement {
       this.programCode.set('');
       this.campaignId.set('');
       this.targetId.set('');
+      this.loadPresentationResults('');
       this.receptionWindowError.set(null);
       this.load();
     });
@@ -157,6 +169,11 @@ export class AqManagement {
         this.durationDays.set(invitations ? String(invitations.maximumActiveSeconds / 86400) : '30');
         this.presentations.set(result.presentations.items);
         this.campaigns.set(result.campaigns.items);
+        const resultPresentation = this.resultPresentationId();
+        if (resultPresentation) {
+          this.loadPresentationResults(result.presentations.items.some(row => row.presentation.id === resultPresentation)
+            ? resultPresentation : '');
+        }
         if (this.campaignId()) this.reloadTargets(this.campaignId());
         this.busy.set(false);
       },
@@ -265,6 +282,36 @@ export class AqManagement {
       expectedVersionNo: settings.versionNo,
       [name]: checked,
     }), '設定を更新しました。');
+  }
+
+  protected loadPresentationResults(presentationId: string): void {
+    const generation = ++this.presentationResultsGeneration;
+    this.resultPresentationId.set(presentationId);
+    this.presentationResults.set({ state: presentationId ? 'loading' : 'idle' });
+    if (!presentationId) return;
+
+    this.api.read<PresentationResults>(this.presentationResultsPath(presentationId))
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: settings => {
+          if (generation === this.presentationResultsGeneration) this.presentationResults.set({ state: 'ready', settings });
+        },
+        error: () => {
+          if (generation === this.presentationResultsGeneration) this.presentationResults.set({ state: 'failed' });
+        },
+      });
+  }
+
+  protected updatePresentationResults(): void {
+    const id = this.resultPresentationId();
+    const current = this.presentationResults();
+    if (!id || current.state !== 'ready') return;
+
+    this.act(this.api.command<PresentationResults>('PATCH', this.presentationResultsPath(id), {
+      expectedVersionNo: current.settings.versionNo,
+      resultsStopped: !current.settings.resultsStopped,
+    }), this.copy.presentationResultsSaved,
+    settings => this.presentationResults.set({ state: 'ready', settings }),
+    false, () => this.loadPresentationResults(id));
   }
 
   protected createPresentation(event: Event): void {
@@ -576,7 +623,12 @@ export class AqManagement {
     return 'events/' + aqSegment(this.id);
   }
 
-  private act<T>(action: Observable<T>, message: string, done?: (result: T) => void, reload = true): void {
+  private presentationResultsPath(presentationId: string): string {
+    return 'presentations/' + aqSegment(presentationId) + '/feedback-settings';
+  }
+
+  private act<T>(action: Observable<T>, message: string, done?: (result: T) => void, reload = true,
+    onError?: () => void): void {
     if (this.busy()) return;
     const generation = this.generation;
     this.busy.set(true);
@@ -594,6 +646,7 @@ export class AqManagement {
         if (generation !== this.generation) return;
         this.busy.set(false);
         this.failed.set(true);
+        onError?.();
       },
     });
   }

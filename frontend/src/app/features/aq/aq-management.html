@@ -64,6 +64,34 @@
           <li><a [routerLink]="['/aq/feedback', row.presentation.id]">{{ row.presentation.title }}</a></li>
         } @empty { <li>発表はまだ登録されていません。</li> }
       </ul>
+      @if (presentations().length) {
+        <div class="aq-panel aq-grid">
+          <h3>{{ copy.presentationResults }}</h3>
+          <label>{{ copy.presentationResultsSelection }}
+            <select [value]="resultPresentationId()" [disabled]="busy()" (change)="loadPresentationResults($any($event.target).value)">
+              <option value="">選択してください</option>
+              @for (row of presentations(); track row.presentation.id) {
+                <option [value]="row.presentation.id">{{ row.presentation.title }}</option>
+              }
+            </select>
+          </label>
+          @let results = presentationResults();
+          @switch (results.state) {
+            @case ('loading') { <p role="status">読み込み中…</p> }
+            @case ('failed') {
+              <p role="alert">{{ copy.presentationResultsUnavailable }}</p>
+              <button type="button" (click)="loadPresentationResults(resultPresentationId())">再読み込み</button>
+            }
+            @case ('ready') {
+              <p role="status">{{ results.settings.resultsStopped ? copy.presentationResultsStopped :
+                results.settings.effectiveResultsStopped ? copy.presentationResultsEventStop : copy.presentationResultsOpen }}</p>
+              <button type="button" [disabled]="busy()" (click)="updatePresentationResults()">
+                {{ results.settings.resultsStopped ? copy.resumePresentationResults : copy.stopPresentationResults }}
+              </button>
+            }
+          }
+        </div>
+      }
       <form (submit)="createPresentation($event)">
         <label>発表名 <input type="text" required [value]="title()" (input)="title.set($any($event.target).value)"></label>
         <label>会場 <input type="text" [value]="venue()" (input)="venue.set($any($event.target).value)"></label>

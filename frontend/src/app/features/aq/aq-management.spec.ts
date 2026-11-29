@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { AqApi, SurveyField } from './aq-api';
 import { AqManagement } from './aq-management';
 
@@ -29,6 +29,15 @@ describe('AqManagement workspace navigation', () => {
       case 'events/event/survey-campaigns':
         return of({ items: [{ id: 'campaign', formDefinitionId: 'form', enabled: true, published: true, versionNo: 2,
           responseCapacity: { limit: 5, historyReconciled: true } }] });
+      case 'events/event/presentations':
+        return of({ items: [
+          { presentation: { id: 'presentation', title: 'Scoped presentation' }, versionNo: 1 },
+          { presentation: { id: 'denied', title: 'Restricted presentation' }, versionNo: 1 },
+        ] });
+      case 'presentations/presentation/feedback-settings':
+        return of({ resultsStopped: false, effectiveResultsStopped: true, versionNo: 7 });
+      case 'presentations/denied/feedback-settings':
+        return throwError(() => ({ httpStatus: 404 }));
       case 'survey-campaigns/campaign/targets':
         return of({ items: [{ id: 'target', presentationId: 'presentation', versionNo: 3,
           settings: { enabled: true, resultsStopped: false, receptionStopped: false, requiresConfirmation: false },
@@ -115,7 +124,7 @@ describe('AqManagement workspace navigation', () => {
 
   it.each([
     ['この発表の回答受付を停止', 'receptionStopped'],
-    ['この発表の結果閲覧を停止', 'resultsStopped'],
+    ['この割り当ての結果閲覧を停止', 'resultsStopped'],
   ])('saves %s independently of the other target settings', async (label, setting) => {
     command.mockReturnValue(of({}));
     const harness = await RouterTestingHarness.create('/manage/event');
@@ -133,6 +142,34 @@ describe('AqManagement workspace navigation', () => {
     expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'survey-targets/target', {
       expectedVersionNo: 3, [setting]: true,
     });
+  });
+
+  it('uses the current presentation result version and clears settings on scope denial', async () => {
+    command.mockReturnValue(of({ resultsStopped: true, effectiveResultsStopped: true, versionNo: 8 }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement as HTMLElement;
+    const selection = root.querySelector<HTMLSelectElement>('option[value="denied"]')!.parentElement as HTMLSelectElement;
+    const panel = selection.closest('.aq-panel')!;
+    const select = (id: string) => {
+      selection.value = id;
+      selection.dispatchEvent(new Event('change'));
+      harness.detectChanges();
+    };
+    const action = (label: string) => [...panel.querySelectorAll<HTMLButtonElement>('button')]
+      .find(button => button.textContent?.includes(label));
+
+    select('presentation');
+    expect(panel.textContent).toContain('イベント全体の停止が適用されています');
+    action('発表全体の結果閲覧を停止')!.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'presentations/presentation/feedback-settings', {
+      expectedVersionNo: 7, resultsStopped: true,
+    });
+    expect(action('発表全体の結果閲覧を再開')).toBeDefined();
+
+    select('denied');
+    expect(panel.querySelector('[role="alert"]')?.textContent).toContain('結果閲覧設定を確認できませんでした');
+    expect(action('発表全体の結果閲覧を再開')).toBeUndefined();
   });
 
   it('edits reception in the Event time zone and saves an inherited target boundary', async () => {
