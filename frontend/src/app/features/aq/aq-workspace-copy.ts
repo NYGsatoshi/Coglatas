@@ -57,6 +57,13 @@ export const AQ_WORKSPACE_COPY = {
   noQuestionDifferences: '設問に変更はありません。',
   saveQuestionDraft: '設問の下書きを保存',
   loadQuestionDraft: '保存した下書きを読み込む',
+  reviewDraftConflict: '保存された設問とこの画面の変更を比較',
+  draftConflictReadFailed: '最新の下書きを読み込めませんでした。',
+  latestDraftRevision: '最新の下書きの版',
+  savedDraftQuestion: '保存されている設問',
+  proposedDraftQuestion: 'この画面で編集中の設問',
+  absentDraftQuestion: '設問なし',
+  noDraftConflicts: '表示されている設問に差はありません。',
   questionDraftStatus: {
     loading: '保存した下書きを読み込んでいます。',
     saving: '下書きを保存しています。',

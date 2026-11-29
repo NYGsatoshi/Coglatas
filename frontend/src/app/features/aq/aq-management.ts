@@ -204,6 +204,23 @@ export class AqManagement {
   protected readonly questionUndo = signal<SurveyField[][]>([]);
   protected readonly questionRedo = signal<SurveyField[][]>([]);
   protected readonly questionDraftStatus = signal<'saving' | 'loading' | 'saved' | 'loaded' | 'missing' | 'unsaved' | 'conflict' | 'failed' | null>(null);
+  protected readonly conflictReview = signal<QuestionDraft | null>(null);
+  protected readonly conflictReviewFailed = signal(false);
+  protected readonly conflictChanges = computed(() => {
+    const current = this.conflictReview();
+    if (!current) return [];
+    const local = this.fields();
+    const serverByKey = new Map(current.questions.map((question, index) => [question.field.fieldKey, { ...question, index }]));
+    const proposalKeys = new Set(local.map(field => field.fieldKey));
+    const changed = local.flatMap((field, index) => {
+      const saved = serverByKey.get(field.fieldKey);
+      return saved && saved.index === index && sameQuestion(field, saved.field)
+        ? [] : [{ key: field.fieldKey, saved: saved?.field.label ?? null, proposed: field.label }];
+    });
+    const missing = current.questions.flatMap(({ field }) => proposalKeys.has(field.fieldKey)
+      ? [] : [{ key: field.fieldKey, saved: field.label, proposed: null }]);
+    return [...changed, ...missing];
+  });
   private questionDraftPath = '';
   private questionDraftRevision = 0;
   private draftQuestions: DraftQuestion[] = [];
@@ -851,6 +868,31 @@ export class AqManagement {
       }, false);
   }
 
+  protected reviewDraftConflict(): void {
+    const path = this.currentQuestionDraftPath();
+    if (!path || this.busy() || this.questionDraftStatus() !== 'conflict') return;
+    const generation = this.generation;
+    const formGeneration = this.formGeneration;
+    const targetGeneration = this.targetGeneration;
+    const current = () => formGeneration === this.formGeneration && targetGeneration === this.targetGeneration
+      && path === this.currentQuestionDraftPath() && this.questionDraftStatus() === 'conflict';
+    this.busy.set(true);
+    this.conflictReview.set(null);
+    this.conflictReviewFailed.set(false);
+    this.api.read<QuestionDraft>(path).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: draft => {
+        if (generation !== this.generation) return;
+        this.busy.set(false);
+        if (current()) this.conflictReview.set(draft);
+      },
+      error: () => {
+        if (generation !== this.generation) return;
+        this.busy.set(false);
+        if (current()) this.conflictReviewFailed.set(true);
+      },
+    });
+  }
+
   protected loadQuestionDraft(): void {
     const path = this.currentQuestionDraftPath();
     if (!path || this.busy()) return;
@@ -904,6 +946,8 @@ export class AqManagement {
       && targetGeneration === this.targetGeneration && path === this.currentQuestionDraftPath();
 
     this.cancelQuestionAutosave();
+    this.conflictReview.set(null);
+    this.conflictReviewFailed.set(false);
     this.busy.set(true);
     this.questionDraftStatus.set(pending);
     operation.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
@@ -937,6 +981,8 @@ export class AqManagement {
     this.questionDraftPath = '';
     this.questionDraftRevision = 0;
     this.draftQuestions = [];
+    this.conflictReview.set(null);
+    this.conflictReviewFailed.set(false);
     this.questionDraftStatus.set(null);
   }
 
