@@ -4,11 +4,12 @@ import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, I
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
-import { catchError, distinctUntilChanged, forkJoin, map, Observable, of, switchMap } from 'rxjs';
+import { catchError, distinctUntilChanged, firstValueFrom, forkJoin, map, Observable, of, switchMap } from 'rxjs';
 import { AqApi, ManageableEventCandidate, Page, SurveyField, SurveyLabelTranslations, aqSegment } from './aq-api';
 import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
-import { createCryptographicUuid } from '../../core/security/client-id';
+import { createCryptographicUuid, createLocalOpaqueId } from '../../core/security/client-id';
+import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { AQ_PRESENTATION_COPY } from './aq-presentation-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqDesignPreview } from './aq-design-preview';
@@ -312,6 +313,9 @@ export class AqManagement {
   private questionDraftPath = '';
   private questionDraftRevision = 0;
   private draftQuestions: DraftQuestion[] = [];
+  private questionDraftGeneration = 0;
+  private questionDraftWriteGeneration = 0;
+  private readonly questionDraftRefreshing = signal(false);
   private questionAutosaveTimer: ReturnType<typeof setTimeout> | undefined;
   protected readonly invalidQuestionLabels = computed(() => this.fields().some(field =>
     !field.label.trim() || field.options?.some(option => !option.label.trim())));
@@ -346,6 +350,8 @@ export class AqManagement {
 
   constructor() {
     this.destroyRef.onDestroy(() => this.cancelQuestionAutosave());
+    const realtime = inject(RealtimeFacade);
+    this.destroyRef.onDestroy(realtime.registerCatchUp(createLocalOpaqueId('aq-draft'), () => this.refreshOpenedQuestionDraft()));
     inject(ActivatedRoute).paramMap.pipe(
       map(params => params.get('eventId') ?? ''),
       distinctUntilChanged(),
@@ -1126,7 +1132,7 @@ export class AqManagement {
     this.questionAutosaveTimer = setTimeout(() => {
       this.questionAutosaveTimer = undefined;
       if (this.questionDraftStatus() !== 'unsaved') return;
-      if (this.busy()) this.scheduleQuestionAutosave();
+      if (this.busy() || this.questionDraftRefreshing()) this.scheduleQuestionAutosave();
       else this.saveQuestionDraft();
     }, QUESTION_AUTOSAVE_DELAY_MS);
   }
@@ -1233,6 +1239,49 @@ export class AqManagement {
     });
   }
 
+  private async refreshOpenedQuestionDraft(): Promise<void> {
+    const path = this.currentQuestionDraftPath();
+    if (!path || path !== this.questionDraftPath || this.questionDraftRevision === 0 || this.questionDraftRefreshing()) return;
+
+    const generation = this.generation;
+    const draftGeneration = this.questionDraftGeneration;
+    const targetGeneration = this.targetGeneration;
+    const writeGeneration = this.questionDraftWriteGeneration;
+    const startedDuringWrite = this.questionDraftStatus() === 'saving' || this.questionDraftStatus() === 'loading';
+    const current = () => generation === this.generation && draftGeneration === this.questionDraftGeneration
+      && targetGeneration === this.targetGeneration
+      && path === this.currentQuestionDraftPath();
+
+    this.questionDraftRefreshing.set(true);
+    try {
+      const draft = await firstValueFrom(this.api.read<QuestionDraft>(path).pipe(takeUntilDestroyed(this.destroyRef)),
+        { defaultValue: undefined });
+      if (!draft || !current() || startedDuringWrite || writeGeneration !== this.questionDraftWriteGeneration ||
+          draft.revision <= this.questionDraftRevision) return;
+
+      const status = this.questionDraftStatus();
+      this.cancelQuestionAutosave();
+      if (status !== 'saved' && status !== 'loaded') {
+        this.conflictReview.set(null);
+        this.conflictReviewFailed.set(false);
+        this.questionDraftStatus.set('conflict');
+        return;
+      }
+
+      this.questionDraftRevision = draft.revision;
+      this.draftQuestions = draft.questions;
+      this.resetQuestionHistory(draft.questions.map(question => question.field));
+      this.questionDraftStatus.set('loaded');
+    } catch (error) {
+      if (!current()) return;
+      if (!isAccessLost(error)) throw error;
+      this.failed.set(true);
+      this.clearEventAccess();
+    } finally {
+      if (draftGeneration === this.questionDraftGeneration) this.questionDraftRefreshing.set(false);
+    }
+  }
+
   protected saveQuestionDraft(): void {
     const path = this.currentQuestionDraftPath();
     if (!path || this.busy()) return;
@@ -1268,6 +1317,7 @@ export class AqManagement {
     const generation = this.generation;
     const formGeneration = this.formGeneration;
     const targetGeneration = this.targetGeneration;
+    ++this.questionDraftWriteGeneration;
     const current = () => generation === this.generation && formGeneration === this.formGeneration
       && targetGeneration === this.targetGeneration && path === this.currentQuestionDraftPath();
 
@@ -1303,6 +1353,8 @@ export class AqManagement {
   }
 
   private clearQuestionDraft(): void {
+    ++this.questionDraftGeneration;
+    this.questionDraftRefreshing.set(false);
     this.cancelQuestionAutosave();
     this.questionDraftPath = '';
     this.questionDraftRevision = 0;
@@ -1314,7 +1366,8 @@ export class AqManagement {
 
   protected draftReviewPending(): boolean {
     const status = this.questionDraftStatus();
-    return status === 'conflict' || (this.questionDraftRevision > 0 && status !== 'saved' && status !== 'loaded');
+    return this.questionDraftRefreshing() || status === 'conflict' ||
+      (this.questionDraftRevision > 0 && status !== 'saved' && status !== 'loaded');
   }
 
   protected publishQuestions(kind: 'common' | 'target'): void {

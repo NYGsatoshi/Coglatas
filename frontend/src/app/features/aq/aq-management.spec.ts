@@ -5,6 +5,7 @@ import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Observable, of, Subject, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
+import { RealtimeFacade, type RealtimeCatchUpCallback } from '../../core/realtime/realtime.facade';
 import { AqApi, SurveyField } from './aq-api';
 import { AqManagement } from './aq-management';
 
@@ -16,6 +17,7 @@ describe('AqManagement workspace navigation', () => {
   ];
   const command = vi.fn();
   const download = vi.fn();
+  let catchUp: RealtimeCatchUpCallback;
   let shareCode = 'a';
   const surveyUrl = () => 'https://example.test/app/aq/surveys/' + shareCode.repeat(64);
   const share = () => of({ title: '発表 A', surveyUrl: surveyUrl(),
@@ -62,6 +64,10 @@ describe('AqManagement workspace navigation', () => {
       providers: [
         provideRouter([{ path: 'manage/:eventId', component: AqManagement }]),
         { provide: AqApi, useValue: { read, command, download, eventScope: () => of({ projectId: 'project' }) } },
+        { provide: RealtimeFacade, useValue: { registerCatchUp: (_owner: string, callback: RealtimeCatchUpCallback) => {
+          catchUp = callback;
+          return () => {};
+        } } },
       ],
     });
   });
@@ -76,6 +82,79 @@ describe('AqManagement workspace navigation', () => {
   function more(harness: RouterTestingHarness, list: string): HTMLButtonElement | null {
     return harness.routeNativeElement!.querySelector(`[data-testid="aq-more-${list}"]`);
   }
+
+  async function openReconnectDraft() {
+    const path = 'forms/form/question-draft';
+    read.mockImplementation(request => request === path
+      ? of({ revision: 4, questions: [{ field: fields[0], versionNo: 4 }] }) : readDefault(request));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-common-form', 'form');
+    const root = harness.routeNativeElement!;
+    root.querySelector<HTMLButtonElement>('[data-testid=aq-load-question-draft]')!.click();
+    harness.detectChanges();
+    const question = () => root.querySelector<HTMLInputElement>('[data-testid=aq-question-duplicate]')!
+      .closest('li')!.querySelector<HTMLInputElement>('label input')!;
+    return { harness, path, root, question };
+  }
+
+  it('reloads an opened clean draft on realtime catch-up and continues using the current revision', async () => {
+    const { harness, path, root, question } = await openReconnectDraft();
+    read.mockImplementation(request => request === path
+      ? of({ revision: 5, questions: [{ field: { ...fields[0], label: 'Refreshed question' }, versionNo: 5 }] }) : readDefault(request));
+    await catchUp({ deniedOwners: new Set() });
+    harness.detectChanges();
+    expect(read).toHaveBeenLastCalledWith(path);
+    expect(question().value).toBe('Refreshed question');
+    command.mockReturnValueOnce(of({ id: 'next-version' }));
+    root.querySelector<HTMLButtonElement>('[data-testid=aq-publish-common]')!.click();
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms/form/versions', {
+      expectedVersionNo: 1, expectedDraftRevision: 5, action: 'publish',
+    });
+  });
+
+  it('preserves an unsaved edit and blocks publication when the draft advanced on reconnect', async () => {
+    const { harness, path, root, question } = await openReconnectDraft();
+    const response = new Subject<unknown>();
+    read.mockImplementation(request => request === path ? response : readDefault(request));
+    const pending = catchUp({ deniedOwners: new Set() });
+    question().value = 'Local unsaved edit';
+    question().dispatchEvent(new Event('input'));
+    response.next({ revision: 5, questions: [{ field: { ...fields[0], label: 'Remote edit' }, versionNo: 5 }] });
+    response.complete();
+    await pending;
+    harness.detectChanges();
+    expect(question().value).toBe('Local unsaved edit');
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('別の編集');
+    expect(root.querySelector<HTMLButtonElement>('[data-testid=aq-publish-common]')?.disabled).toBe(true);
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it.each([401, 403, 404])('clears the protected question editor when reconnect reads return %s', async status => {
+    const { harness, path, root } = await openReconnectDraft();
+    read.mockImplementation(request => request === path
+      ? throwError(() => new HttpErrorResponse({ status })) : readDefault(request));
+    await catchUp({ deniedOwners: new Set() });
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid=aq-question-duplicate]')).toBeNull();
+    expect(root.querySelector('[data-testid=aq-publish-common]')).toBeNull();
+    expect(root.querySelector('[role=alert]')).not.toBeNull();
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it('ignores a reconnect response after the operator leaves that draft', async () => {
+    const { harness, path, root } = await openReconnectDraft();
+    const response = new Subject<unknown>();
+    read.mockImplementation(request => request === path ? response : readDefault(request));
+    const pending = catchUp({ deniedOwners: new Set() });
+    select(harness, 'aq-common-form', '');
+    response.next({ revision: 5, questions: [{ field: { ...fields[0], label: 'Old-scope question' }, versionNo: 5 }] });
+    response.complete();
+    await pending;
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid=aq-question-duplicate]')).toBeNull();
+    expect(root.querySelector('[data-testid=aq-common-form]')).not.toBeNull();
+    expect(command).not.toHaveBeenCalled();
+  });
 
   it('provides five keyboard-operable section shortcuts without hiding reception controls', async () => {
     const harness = await RouterTestingHarness.create('/manage/event');
