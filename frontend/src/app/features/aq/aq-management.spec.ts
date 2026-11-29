@@ -13,6 +13,10 @@ describe('AqManagement workspace navigation', () => {
       options: [{ optionKey: 'a', label: 'Option A' }, { optionKey: 'b', label: 'Option B' }] },
   ];
   const command = vi.fn();
+  let shareCode = 'a';
+  const surveyUrl = () => 'https://example.test/app/aq/surveys/' + shareCode.repeat(64);
+  const share = () => of({ title: '発表 A', surveyUrl: surveyUrl(),
+    pngBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW5kAAAAASUVORK5CYII=' });
   function readDefault(path: string): Observable<unknown> {
     switch (path) {
       case 'events/event/feedback-settings':
@@ -21,6 +25,14 @@ describe('AqManagement workspace navigation', () => {
           nameMode: 'anonymous', publicFields: [], programTargets: [], programPublished: false,
           receptionStopped: false, resultsStopped: false, accountBindingAllowed: false, timeZone: 'Asia/Tokyo',
         } });
+      case 'events/event/presentations':
+        return of({ items: [{ presentation: { id: 'presentation', title: '発表 A' }, versionNo: 1 }] });
+      case 'events/event/survey-campaigns':
+        return of({ items: [{ id: 'campaign', eventId: 'event', formDefinitionId: 'form', enabled: true, published: true, versionNo: 1 }] });
+      case 'survey-campaigns/campaign/targets':
+        return of({ items: [{ id: 'target', campaignId: 'campaign', presentationId: 'presentation', versionNo: 1, settings: { enabled: true, resultsStopped: false } }] });
+      case 'survey-campaigns/campaign/qr-share':
+        return share();
       case 'forms':
         return of({ items: [{ id: 'form', title: 'Form', versionNo: 1 }] });
       case 'forms/form/versions':
@@ -35,6 +47,7 @@ describe('AqManagement workspace navigation', () => {
 
   beforeEach(() => {
     command.mockReset();
+    shareCode = 'a';
     read.mockReset();
     TestBed.configureTestingModule({
       providers: [
@@ -179,6 +192,8 @@ describe('AqManagement workspace navigation', () => {
           return of(campaign);
         case 'survey-campaigns/campaign-later/targets':
           return params?.['cursor'] ? of({ items: [target] }) : of({ items: [firstTarget], nextCursor: 'target-next' });
+        case 'survey-campaigns/campaign-later/qr-share':
+          return params?.['targetId'] === target.id ? share() : throwError(() => new HttpErrorResponse({ status: 404 }));
         case 'survey-targets/target-later':
           return failedTargetRefresh ? throwError(() => new HttpErrorResponse({ status: 500 }))
             : of({ ...target, versionNo: 4 });
@@ -204,13 +219,14 @@ describe('AqManagement workspace navigation', () => {
     expect(read).toHaveBeenCalledWith('survey-campaigns/campaign-later');
     expect(read).toHaveBeenCalledWith('survey-targets/target-later');
     expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-target"]')?.value).toBe(target.id);
-    expect(root.querySelector('a[href="/aq/surveys/rotated-reference"]')).not.toBeNull();
+    expect(read).toHaveBeenCalledWith('survey-campaigns/campaign-later/qr-share', { targetId: target.id });
+    expect(root.querySelector<HTMLInputElement>('app-aq-qr-share input[type=url]')?.value).toBe(surveyUrl());
 
     more(harness, 'targets')!.click();
     harness.detectChanges();
     expect(root.querySelectorAll('[data-testid="aq-target"] option[value="target-later"]')).toHaveLength(1);
     select(harness, 'aq-target', firstTarget.id);
-    expect(root.querySelector('a[href="/aq/surveys/rotated-reference"]')).toBeNull();
+    expect(root.querySelector('app-aq-qr-share input[type=url]')).toBeNull();
 
     select(harness, 'aq-target', target.id);
     failedTargetRefresh = true;
@@ -259,4 +275,44 @@ describe('AqManagement workspace navigation', () => {
     expect(harness.routeNativeElement!.querySelector('[data-testid="aq-common-form"]')).toBeNull();
     expect(harness.routeNativeElement!.querySelector('[role="alert"]')).not.toBeNull();
   });
+  it('shares only the selected survey target and replaces the old QR after a successful rotation', async () => {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement as HTMLElement;
+    const distribution = () => root.querySelector('#aq-management-distribution')!.closest('section')!;
+    const findButton = (text: string) => Array.from(distribution().querySelectorAll('button'))
+      .find(button => button.textContent?.includes(text))!;
+    function choose(value: string): void {
+      const control = Array.from(distribution().querySelectorAll('select'))
+        .find(select => Array.from(select.options).some(option => option.value === value))!;
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      harness.detectChanges();
+    }
+    expect(root.querySelector('app-aq-qr-share')).toBeNull();
+    choose('campaign');
+    expect(findButton('QR画像 PNG').disabled).toBe(true);
+    expect(root.querySelector('app-aq-qr-share')).toBeNull();
+    choose('target');
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect(findButton('QR画像 PNG').disabled).toBe(false);
+    expect(root.querySelector<HTMLInputElement>('app-aq-qr-share input[type=url]')?.value).toBe(surveyUrl());
+    expect(read).toHaveBeenCalledWith('survey-campaigns/campaign/qr-share', { targetId: 'target' });
+
+    const rotation = new Subject<unknown>();
+    command.mockReturnValueOnce(rotation);
+    findButton('回答リンクを発行または更新').click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledWith('POST', 'survey-targets/target/public-code/rotate', { expectedVersionNo: 1 });
+    expect(findButton('QR画像 PNG').disabled).toBe(true);
+    expect(root.querySelector('app-aq-qr-share input[type=url]')).toBeNull();
+    shareCode = 'b';
+    rotation.next({ entryRef: 'b'.repeat(64) });
+    rotation.complete();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect(root.querySelector<HTMLInputElement>('app-aq-qr-share input[type=url]')?.value).toBe(surveyUrl());
+    expect(root.querySelector<HTMLInputElement>('app-aq-qr-share input[type=url]')?.value).not.toBe('https://example.test/app/aq/surveys/' + 'a'.repeat(64));
+  });
+
 });
