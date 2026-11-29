@@ -215,6 +215,11 @@ public sealed class AqOperatorHostedPostgreSqlTests
             await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             Assert.Equal(2, await db.Set<SurveyPublicCode>().CountAsync(x => x.SurveyTargetId == targetId && x.RevokedAtUtc.HasValue));
             Assert.Equal(2, await db.Set<PresentationParticipant>().CountAsync(x => x.PresentationId == presentationId));
+            await AssertQrGenerationHistoryAsync(database, project, host.Actor.Id,
+                (targetId, nameof(SurveyTarget), "preview"), (targetId, nameof(SurveyTarget), "preview"),
+                (targetId, nameof(SurveyTarget), "png"), (targetId, nameof(SurveyTarget), "svg"),
+                (campaignId, nameof(SurveyCampaign), "pdf"),
+                (targetId, nameof(SurveyTarget), "preview"), (targetId, nameof(SurveyTarget), "preview"));
         });
 
     [PostgreSqlFact]
@@ -305,7 +310,35 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
             using (var revoked = await guest.GetAsync(publicRoute + newCode + "/presentations"))
                 Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
+            await AssertQrGenerationHistoryAsync(database, project, host.Actor.Id,
+                (activity.Id, nameof(ActivityEvent), "preview"), (activity.Id, nameof(ActivityEvent), "png"),
+                (activity.Id, nameof(ActivityEvent), "svg"), (activity.Id, nameof(ActivityEvent), "pdf"),
+                (activity.Id, nameof(ActivityEvent), "preview"), (activity.Id, nameof(ActivityEvent), "preview"));
         });
+
+    private static async Task AssertQrGenerationHistoryAsync(string database, Project project, Guid actor,
+        params (Guid EntityId, string EntityType, string Format)[] expected)
+    {
+        await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+        var history = await db.AuditLogs.AsNoTracking()
+            .Where(row => row.Action == "aq.distribution.qr.generate").ToArrayAsync();
+        Assert.Equal(expected.Length, history.Length);
+        var observed = history.Select(row =>
+        {
+            Assert.Equal(actor, row.ActorUserId);
+            Assert.Equal(project.TenantId, row.TenantId);
+            Assert.Equal(project.WorkspaceId, row.WorkspaceId);
+            Assert.Equal(project.Id, row.ProjectId);
+            Assert.Null(row.Summary);
+            Assert.Null(row.IpAddress);
+            Assert.Null(row.UserAgent);
+            using var metadata = JsonDocument.Parse(row.MetadataJson!);
+            Assert.Equal(["format", "outcome"], metadata.RootElement.EnumerateObject().Select(item => item.Name).Order());
+            Assert.Equal("generated", metadata.RootElement.GetProperty("outcome").GetString());
+            return (row.EntityId!.Value, row.EntityType, metadata.RootElement.GetProperty("format").GetString()!);
+        });
+        Assert.Equal(expected.Order(), observed.Order());
+    }
 
     [PostgreSqlFact]
     public Task RosterPreviewDoesNotWriteAndCommitUsesConfirmedSourceVersionAndIdempotency() =>

@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Coglatas.Application.Common;
+using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Domain.Entities;
 
@@ -10,6 +11,7 @@ public sealed record AqChangedCode(long VersionNo, string State,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EntryRef);
 public sealed record AqPresentationQrEntry(string Title, string EntryRef);
 public sealed record AqProgramQrEntry(string Title, string EntryRef);
+public enum AqQrArtifactFormat { Preview, Png, Svg, Pdf }
 
 public sealed partial class AqSurveyManagementService
 {
@@ -61,12 +63,52 @@ public sealed partial class AqSurveyManagementService
             return Success(new AqChangedCode(target.VersionNo, rotate ? "active" : "revoked", replacement));
         }, cancellationToken);
 
-    public async Task<Result<AqProgramQrEntry>> ReadProgramQrEntryAsync(Guid eventId, CancellationToken token)
-    {
-        var scope = await RequireEventAsync(eventId, Manage, token);
-        if (!scope.IsSuccess)
-            return Failure<AqProgramQrEntry>(scope.ErrorDetail!);
+    public Task<Result<T>> GenerateProgramQrArtifactAsync<T>(Guid eventId, AqQrArtifactFormat format,
+        Func<AqProgramQrEntry, Result<T>> generate, CancellationToken cancellationToken) =>
+        WriteEventAsync(eventId, Manage, async (scope, token) =>
+        {
+            var entry = await ReadProgramQrEntryAsync(eventId, token);
+            if (!entry.IsSuccess)
+                return Failure<T>(entry.ErrorDetail!);
 
+            return await ObserveQrGenerationAsync(scope, nameof(ActivityEvent), eventId, format, generate(entry.Value!), token);
+        }, cancellationToken);
+
+    public Task<Result<T>> GenerateSurveyQrArtifactAsync<T>(Guid campaignId, Guid? targetId, AqQrArtifactFormat format,
+        Func<IReadOnlyList<AqPresentationQrEntry>, Result<T>> generate, CancellationToken cancellationToken) =>
+        store.WriteAsync(async token =>
+        {
+            var scoped = await RequireCampaignAsync(campaignId, Manage, token);
+            if (!scoped.IsSuccess)
+                return Failure<T>(scoped.ErrorDetail!);
+
+            var (scope, campaign) = scoped.Value;
+            var entries = await ListQrEntriesAsync(campaign, targetId, token);
+            if (!entries.IsSuccess)
+                return Failure<T>(entries.ErrorDetail!);
+
+            var entityType = targetId.HasValue ? nameof(SurveyTarget) : nameof(SurveyCampaign);
+            return await ObserveQrGenerationAsync(scope, entityType, targetId ?? campaign.Id, format, generate(entries.Value!), token);
+        }, cancellationToken);
+
+    private async Task<Result<T>> ObserveQrGenerationAsync<T>(EventScope scope, string entityType, Guid entityId,
+        AqQrArtifactFormat format, Result<T> artifact, CancellationToken token)
+    {
+        if (artifact.IsSuccess)
+        {
+            await audit.LogAsync(new AuditLogEntry(scope.Actor, "aq.distribution.qr.generate", entityType, entityId,
+                WorkspaceId: scope.Project.WorkspaceId, GroupId: scope.Project.GroupId, ProjectId: scope.Project.Id,
+                Metadata: new Dictionary<string, object?>
+                {
+                    ["format"] = format.ToString().ToLowerInvariant(),
+                    ["outcome"] = "generated"
+                }), token);
+        }
+        return artifact;
+    }
+
+    private async Task<Result<AqProgramQrEntry>> ReadProgramQrEntryAsync(Guid eventId, CancellationToken token)
+    {
         var binding = await store.FindAsync<SurveyPublicCode>(
             code => code.EventId == eventId && code.RevokedAtUtc == null, token);
         var entryRef = ReadQrCode(binding);
@@ -79,16 +121,13 @@ public sealed partial class AqSurveyManagementService
             : Success(new AqProgramQrEntry(program.Title ?? string.Empty, entryRef));
     }
 
-    public async Task<Result<IReadOnlyList<AqPresentationQrEntry>>> ListQrEntriesAsync(
-        Guid campaignId, Guid? targetId, CancellationToken cancellationToken)
+    private async Task<Result<IReadOnlyList<AqPresentationQrEntry>>> ListQrEntriesAsync(
+        SurveyCampaign campaign, Guid? targetId, CancellationToken cancellationToken)
     {
-        var scoped = await RequireCampaignAsync(campaignId, Manage, cancellationToken);
-        if (!scoped.IsSuccess)
-            return Failure<IReadOnlyList<AqPresentationQrEntry>>(scoped.ErrorDetail!);
-        if (!scoped.Value.Campaign.IsPublished)
+        if (!campaign.IsPublished)
             return NotFound<IReadOnlyList<AqPresentationQrEntry>>();
 
-        var items = await store.PageAsync<SurveyTarget>(x => x.CampaignId == campaignId && x.PublishedSchemaId != null
+        var items = await store.PageAsync<SurveyTarget>(x => x.CampaignId == campaign.Id && x.PublishedSchemaId != null
             && (!targetId.HasValue || x.Id == targetId), null, AssignmentLimit + 1, cancellationToken);
         if (items.Count > AssignmentLimit)
             return Failure<IReadOnlyList<AqPresentationQrEntry>>(new("ExportTooLarge", "The selected QR batch exceeds the supported size."));
