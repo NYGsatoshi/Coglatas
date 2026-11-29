@@ -550,8 +550,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         var campaignId = Assert.Single(targets.Select(target => target.CampaignId).Distinct());
         var campaignCount = await db.Set<SurveyCampaign>().Where(row => row.Id == campaignId)
             .Select(row => row.AcceptedResponseCount).SingleAsync();
-        Assert.Equal((long)acceptedCount, campaignCount);
-        Assert.Equal((long)acceptedCount, targets.Sum(target => target.AcceptedResponseCount));
+        Assert.Equal(acceptedCount, campaignCount);
+        Assert.Equal(acceptedCount, targets.Sum(target => target.AcceptedResponseCount));
 
         var submissions = await db.Set<FormSubmission>()
             .Where(row => row.SurveyTargetId.HasValue && targetIds.Contains(row.SurveyTargetId.Value))
