@@ -311,7 +311,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 
     private static async Task<SeededSurvey> SeedAsync(
         string database, AdmissionHost host, Project project, ActivityEvent activity, bool presenterFeedbackFixture = false,
-        SurveyField? additionalQuestion = null, Guid? existingSettingsId = null)
+        SurveyField? additionalQuestion = null, Guid? existingSettingsId = null, Guid? existingCampaignId = null)
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         var settings = existingSettingsId is { } settingsId
@@ -323,18 +323,29 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 presenterNamesApproved: false);
             db.Add(settings);
         }
-        var definition = FormDefinition.Create(activity.TenantId, host.Actor.Id, null, null,
-            project.Id, FormPurpose.Survey, "Synthetic audience feedback");
+        var campaign = existingCampaignId is { } campaignId
+            ? await db.Set<SurveyCampaign>().SingleAsync(row => row.Id == campaignId && row.EventId == activity.Id)
+            : null;
+        var definition = campaign is null
+            ? FormDefinition.Create(activity.TenantId, host.Actor.Id, null, null,
+                project.Id, FormPurpose.Survey, "Synthetic audience feedback")
+            : await db.Set<FormDefinition>().SingleAsync(row => row.Id == campaign.FormDefinitionId);
         var presentation = Presentation.Create(activity, "Synthetic presentation", "Unselected room",
             activity.StartsAt, activity.EndsAt);
-        var campaign = SurveyCampaign.Create(activity, project, definition);
-        campaign.SetPublication(campaign.VersionNo, true, true);
+        if (campaign is null)
+        {
+            campaign = SurveyCampaign.Create(activity, project, definition);
+            campaign.SetPublication(campaign.VersionNo, true, true);
+        }
         var target = SurveyTarget.Create(campaign, presentation, Guid.NewGuid().ToString("N"));
         target.Configure(target.VersionNo, settings, null, null, true, false);
         var publishedAt = DateTimeOffset.UtcNow.AddMinutes(-5);
         var questions = new List<SurveyField> { new(FieldKey, "Comment", SurveyFieldType.Text, true, []) };
         if (presenterFeedbackFixture) questions.Add(new SurveyField("score", "Score", SurveyFieldType.Number, false, []));
-        var common = FormVersion.Publish(definition, 1, questions, publishedAt);
+        var common = existingCampaignId is null
+            ? FormVersion.Publish(definition, 1, questions, publishedAt)
+            : await db.Set<FormVersion>().Include(row => row.Fields)
+                .SingleAsync(row => row.FormDefinitionId == definition.Id);
         var extra = TargetQuestionSetVersion.Publish(target, 1, additionalQuestion is null ? [] : [additionalQuestion], publishedAt);
         var schema = PublishedSurveySchema.Compose(target, common, extra, Guid.NewGuid().ToString("N"), publishedAt);
         var programCode = Guid.NewGuid().ToString("N");
@@ -342,7 +353,9 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         var codec = host.Services.GetRequiredService<IAqPublicProjectionCodec>();
         var publicTarget = SurveyPublicCode.ForTarget(target, AqPublicSurveyService.Hash(targetCode), codec.ProtectEntry(targetCode));
 
-        db.AddRange(definition, presentation, campaign, target, common, extra);
+        if (existingCampaignId is null)
+            db.AddRange(definition, campaign, common);
+        db.AddRange(presentation, target, extra);
         if (presenterFeedbackFixture)
         {
             var membership = await db.WorkspaceMembers.SingleAsync(row =>
@@ -455,7 +468,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         return (await requests, observed);
     }
 
-    private static async Task<bool> ObservePostgreSqlWaitersAsync(string database, int blockerId, Task requests)
+    private static async Task<bool> ObservePostgreSqlWaitersAsync(string database, int blockerId, Task requests, int minimumWaiters = 2)
     {
         var started = TimeProvider.System.GetTimestamp();
         while (!requests.IsCompleted && TimeProvider.System.GetElapsedTime(started) < TimeSpan.FromSeconds(10))
@@ -472,7 +485,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 )
                 SELECT count(*) FROM blocked
                 """, ("blocker", blockerId));
-            if (waiting >= 2)
+            if (waiting >= minimumWaiters)
             {
                 return true;
             }

@@ -24,13 +24,18 @@ describe('AqManagement workspace navigation', () => {
         return of({ versionNo: 1, programCodeState: 'unissued', settings: {
           nameMode: 'anonymous', publicFields: [], programTargets: [], programPublished: false,
           receptionStopped: false, resultsStopped: false, accountBindingAllowed: false, timeZone: 'Asia/Tokyo',
+          startAt: '2026-11-29T00:00:00Z', endAt: '2026-11-29T08:00:00Z',
         } });
       case 'events/event/presentations':
         return of({ items: [{ presentation: { id: 'presentation', title: '発表 A' }, versionNo: 1 }] });
       case 'events/event/survey-campaigns':
-        return of({ items: [{ id: 'campaign', eventId: 'event', formDefinitionId: 'form', enabled: true, published: true, versionNo: 1 }] });
+        return of({ items: [{ id: 'campaign', eventId: 'event', formDefinitionId: 'form', enabled: true, published: true, versionNo: 2,
+          responseCapacity: { limit: 5, historyReconciled: true } }] });
       case 'survey-campaigns/campaign/targets':
-        return of({ items: [{ id: 'target', campaignId: 'campaign', presentationId: 'presentation', versionNo: 1, settings: { enabled: true, resultsStopped: false } }] });
+        return of({ items: [{ id: 'target', campaignId: 'campaign', presentationId: 'presentation', versionNo: 3,
+          settings: { enabled: true, resultsStopped: false, receptionStopped: false, requiresConfirmation: false },
+          effectiveStartsAt: '2026-11-29T00:00:00Z', effectiveEndsAt: '2026-11-29T08:00:00Z',
+          responseCapacity: { limit: null, historyReconciled: false } }] });
       case 'survey-campaigns/campaign/qr-share':
         return share();
       case 'forms':
@@ -114,7 +119,8 @@ describe('AqManagement workspace navigation', () => {
       presentations: (i: number) => ({ presentation: { id: `presentation-${i}`, title: `Talk ${i}` }, versionNo: 1 }),
       forms: (i: number) => ({ id: `form-${i}`, title: `Form ${i}`, versionNo: 1 }),
       campaigns: (i: number) => ({ id: `campaign-${i}`, formDefinitionId: 'form-1', published: false }),
-      targets: (i: number) => ({ id: `target-${i}`, presentationId: `presentation-${i}`, versionNo: 1 }),
+      targets: (i: number) => ({ id: `target-${i}`, presentationId: `presentation-${i}`, versionNo: 1,
+        settings: { enabled: true, resultsStopped: false } }),
       versions: (i: number) => ({ id: `version-${i}`, versionNo: i, state: 'published' }),
       approvals: (i: number) => ({ invitation: { id: `approval-${i}`, versionNo: 1 }, presentationLabel: `Approval ${i}` }),
     };
@@ -179,7 +185,8 @@ describe('AqManagement workspace navigation', () => {
 
   it('keeps a later campaign and target after link rotation and clears the link when the target changes', async () => {
     const campaign = { id: 'campaign-later', eventId: 'event', formDefinitionId: 'form', versionNo: 2 };
-    const target = { id: 'target-later', campaignId: campaign.id, presentationId: 'talk-later', versionNo: 3 };
+    const target = { id: 'target-later', campaignId: campaign.id, presentationId: 'talk-later', versionNo: 3,
+      settings: { enabled: true, resultsStopped: false } };
     const firstTarget = { ...target, id: 'target-first', presentationId: 'talk-first' };
     let failedTargetRefresh = false;
     read.mockImplementation((path, params) => {
@@ -303,7 +310,7 @@ describe('AqManagement workspace navigation', () => {
     command.mockReturnValueOnce(rotation);
     findButton('回答リンクを発行または更新').click();
     harness.detectChanges();
-    expect(command).toHaveBeenCalledWith('POST', 'survey-targets/target/public-code/rotate', { expectedVersionNo: 1 });
+    expect(command).toHaveBeenCalledWith('POST', 'survey-targets/target/public-code/rotate', { expectedVersionNo: 3 });
     expect(findButton('QR画像 PNG').disabled).toBe(true);
     expect(root.querySelector('app-aq-qr-share input[type=url]')).toBeNull();
     shareCode = 'b';
@@ -315,4 +322,78 @@ describe('AqManagement workspace navigation', () => {
     expect(root.querySelector<HTMLInputElement>('app-aq-qr-share input[type=url]')?.value).not.toBe('https://example.test/app/aq/surveys/' + 'a'.repeat(64));
   });
 
+
+  it('sends an explicit uncapped campaign setting and withholds the editor for unresolved target history', async () => {
+    command.mockReturnValue(of({}));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement as HTMLElement;
+    function select(value: string) {
+      const selectElement = root.querySelector(`option[value="${value}"]`)!.parentElement as HTMLSelectElement;
+      selectElement.value = value;
+      selectElement.dispatchEvent(new Event('change'));
+      harness.detectChanges();
+    }
+    select('campaign');
+    select('target');
+    const limitControls = root.querySelectorAll<HTMLInputElement>('form input[min="0"]');
+    expect(limitControls).toHaveLength(1);
+    expect(limitControls[0].value).toBe('5');
+    expect(root.textContent).toContain('過去の受付件数の確認が完了するまで');
+
+    limitControls[0].value = '';
+    limitControls[0].form!.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'survey-campaigns/campaign', {
+      expectedVersionNo: 2, responseCapacity: { limit: null },
+    });
+  });
+
+  it.each([
+    ['この発表の回答受付を停止', 'receptionStopped'],
+    ['この発表の結果閲覧を停止', 'resultsStopped'],
+  ])('saves %s independently of the other target settings', async (label, setting) => {
+    command.mockReturnValue(of({}));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement as HTMLElement;
+    for (const value of ['campaign', 'target']) {
+      const control = root.querySelector(`option[value="${value}"]`)!.parentElement as HTMLSelectElement;
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      harness.detectChanges();
+    }
+    const stop = [...root.querySelectorAll<HTMLButtonElement>('button')]
+      .find(button => button.textContent?.includes(label));
+    expect(stop).toBeDefined();
+    stop!.click();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'survey-targets/target', {
+      expectedVersionNo: 3, [setting]: true,
+    });
+  });
+
+  it('edits reception in the Event time zone and saves an inherited target boundary', async () => {
+    command.mockReturnValue(of({}));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement as HTMLElement;
+    const eventForm = root.querySelector<HTMLFormElement>('[data-testid="aq-event-reception-window"]')!;
+    const eventFields = eventForm.querySelectorAll('input');
+    expect(eventFields[0].value).toBe('2026-11-29T09:00:00+09:00');
+    eventFields[0].value = '2026-11-29T09:00:00+08:00';
+    eventForm.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(command).not.toHaveBeenCalled();
+
+    for (const value of ['campaign', 'target']) {
+      const control = root.querySelector(`option[value="${value}"]`)!.parentElement as HTMLSelectElement;
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      harness.detectChanges();
+    }
+    const targetForm = root.querySelector<HTMLFormElement>('[data-testid="aq-target-reception-window"]')!;
+    const targetFields = targetForm.querySelectorAll('input');
+    expect(targetFields[0].value).toBe('');
+    expect(targetForm.querySelector('time')?.textContent).toContain('2026-11-29T09:00:00+09:00');
+    targetFields[1].value = '2026-11-29T16:00:00+09:00';
+    targetForm.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'survey-targets/target', {
+      expectedVersionNo: 3, startAt: null, endAt: '2026-11-29T16:00:00+09:00',
+    });
+  });
 });

@@ -8,6 +8,7 @@ import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqQrShare } from './aq-qr-share';
+import { formatReceptionTime, receptionInstant } from './aq-reception-time';
 
 interface EventSettings {
   nameMode: 'anonymous' | 'optionalName' | 'requiredName';
@@ -18,6 +19,8 @@ interface EventSettings {
   receptionStopped: boolean;
   resultsStopped: boolean;
   programPublished: boolean;
+  startAt: string;
+  endAt: string;
   timeZone: string;
 }
 interface EventManagement { settings: EventSettings; versionNo: number; programCodeState: string }
@@ -25,8 +28,21 @@ interface Presentation {
   presentation: { id: string; title: string };
   versionNo: number;
 }
-interface Campaign { id: string; eventId: string; formDefinitionId: string; enabled: boolean; published: boolean; versionNo: number }
-interface Target { id: string; campaignId: string; presentationId: string; versionNo: number; settings: { enabled: boolean; resultsStopped: boolean } }
+interface ResponseCapacity { limit: number | null; historyReconciled: boolean }
+interface Campaign { id: string; eventId: string; formDefinitionId: string; enabled: boolean; published: boolean; versionNo: number; responseCapacity?: ResponseCapacity }
+interface Target {
+  id: string;
+  campaignId: string;
+  presentationId: string;
+  versionNo: number;
+  settings: {
+    enabled: boolean; resultsStopped: boolean; receptionStopped?: boolean; requiresConfirmation?: boolean;
+    startAt?: string | null; endAt?: string | null;
+  };
+  effectiveStartsAt?: string | null;
+  effectiveEndsAt?: string | null;
+  responseCapacity?: ResponseCapacity;
+}
 interface FormSummary { id: string; title: string; versionNo: number }
 interface QuestionVersion { id: string; versionNo: number; state: string }
 interface Approval {
@@ -137,6 +153,8 @@ export class AqManagement {
   protected readonly questionRequired = signal(false);
   protected readonly versionReason = signal('');
   protected readonly timeZone = signal(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  protected readonly formatReceptionTime = formatReceptionTime;
+  protected readonly receptionWindowError = signal<string | null>(null);
   protected readonly invitesEnabled = signal(false);
   protected readonly decisionDays = signal('7');
   protected readonly durationDays = signal('30');
@@ -158,6 +176,7 @@ export class AqManagement {
       this.preview.set(null);
       this.programCode.set('');
       this.selectCampaign('');
+      this.receptionWindowError.set(null);
       this.load();
     });
   }
@@ -266,20 +285,42 @@ export class AqManagement {
 
   protected initializeReception(event: Event): void {
     event.preventDefault();
-    const start = new Date(this.start());
-    const end = new Date(this.end());
     const zone = this.timeZone().trim();
-    if (!Number.isFinite(start.getTime()) || !(start < end) || !zone) {
-      this.failed.set(true);
+    const startAt = this.start().trim();
+    const endAt = this.end().trim();
+    const start = receptionInstant(startAt, zone);
+    const end = receptionInstant(endAt, zone);
+    if (start === null || end === null || start >= end) {
+      this.receptionWindowError.set('event');
       return;
     }
+    this.receptionWindowError.set(null);
     this.act(this.api.command('PATCH', this.eventPath() + '/feedback-settings', {
-      expectedVersionNo: 1, startAt: start.toISOString(), endAt: end.toISOString(),
+      expectedVersionNo: 1, startAt, endAt,
       timeZone: zone, publicFields: ['title', 'time', 'venue', 'timeZone'],
     }), 'アンケートの受付を設定しました。', () => {
       this.start.set('');
       this.end.set('');
     });
+  }
+
+  protected saveReceptionWindow(event: Event, target: Target | null, startValue: string, endValue: string): void {
+    event.preventDefault();
+    const current = this.data();
+    if (!current || this.busy()) return;
+    const zone = current.settings.timeZone;
+    const startAt = startValue.trim() || null;
+    const endAt = endValue.trim() || null;
+    const start = receptionInstant(startAt ?? formatReceptionTime(current.settings.startAt, zone), zone);
+    const end = receptionInstant(endAt ?? formatReceptionTime(current.settings.endAt, zone), zone);
+    if ((!target && (!startAt || !endAt)) || start === null || end === null || start >= end) {
+      this.receptionWindowError.set(target?.id ?? 'event');
+      return;
+    }
+    this.receptionWindowError.set(null);
+    const path = target ? 'survey-targets/' + aqSegment(target.id) : this.eventPath() + '/feedback-settings';
+    this.act(this.api.command('PATCH', path, { expectedVersionNo: target?.versionNo ?? current.versionNo, startAt, endAt }),
+      this.copy.receptionWindowSaved);
   }
 
   protected saveInvitationPolicy(event: Event): void {
@@ -599,6 +640,27 @@ export class AqManagement {
     this.act(this.api.command('PATCH', 'survey-campaigns/' + aqSegment(campaign.id), {
       expectedVersionNo: campaign.versionNo, enabled: true, published: true,
     }), 'アンケートを公開しました。');
+  }
+
+  protected saveResponseLimit(event: Event, path: 'survey-campaigns' | 'survey-targets',
+    scope: Campaign | Target, value: string): void {
+    event.preventDefault();
+    if (this.busy() || !scope.responseCapacity?.historyReconciled) return;
+    const limit = value === '' ? null : Number(value);
+    if (limit !== null && (!Number.isSafeInteger(limit) || limit < 0)) {
+      this.failed.set(true);
+      return;
+    }
+    this.act(this.api.command('PATCH', path + '/' + aqSegment(scope.id), {
+      expectedVersionNo: scope.versionNo, responseCapacity: { limit },
+    }), this.copy.responseLimitSaved);
+  }
+
+  protected updateTargetSettings(target: Target, settings: Partial<Pick<Target['settings'],
+    'receptionStopped' | 'resultsStopped' | 'requiresConfirmation'>>): void {
+    this.act(this.api.command('PATCH', 'survey-targets/' + aqSegment(target.id), {
+      expectedVersionNo: target.versionNo, ...settings,
+    }), this.copy.targetSettingsSaved);
   }
 
   protected createTarget(): void {

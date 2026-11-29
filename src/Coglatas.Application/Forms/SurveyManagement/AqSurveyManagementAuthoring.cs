@@ -154,9 +154,13 @@ public sealed partial class AqSurveyManagementService
                     return Failure<AqCampaignSummary>(new("CapabilityDenied", "Retention policy management is separately authorized."));
                 return Conflict<AqCampaignSummary>("No approved retention policy is available in this scope.");
             }
-            if (request.Enabled is null && request.Published is null)
+            if (request.Enabled is null && request.Published is null && request.ResponseCapacity is null)
                 return Invalid<AqCampaignSummary>("Provide a campaign setting to update.");
-            item.SetPublication(request.ExpectedVersionNo, request.Enabled ?? item.IsEnabled, request.Published ?? item.IsPublished);
+            var capacityError = ValidateResponseCapacity<AqCampaignSummary>(request.ResponseCapacity, item.ResponseCapacityHistoryReconciled);
+            if (capacityError is not null)
+                return capacityError;
+            item.SetPublication(request.ExpectedVersionNo, request.Enabled ?? item.IsEnabled, request.Published ?? item.IsPublished,
+                request.ResponseCapacity is { } capacity ? new SurveyResponseLimitChange(capacity.Limit) : null);
             await AuditAsync(scope.Actor, "aq.campaign.settings.update", item.Id, token);
             return Success(ToCampaign(item));
         }, cancellationToken);
@@ -214,7 +218,8 @@ public sealed partial class AqSurveyManagementService
                 return Conflict<AqTargetSummary>("The campaign already has a target for this presentation.");
 
             var target = SurveyTarget.Create(campaign, presentation, NewOpaqueToken());
-            target.Configure(target.VersionNo, settings, boundaries.StartAt, boundaries.EndAt, boundaries.Enabled, boundaries.ResultsStopped);
+            target.Configure(target.VersionNo, settings, boundaries.StartAt, boundaries.EndAt, boundaries.Enabled, boundaries.ResultsStopped,
+                receptionStopped: boundaries.ReceptionStopped, requiresConfirmation: boundaries.RequiresConfirmation);
             store.Add(target);
             await store.FlushAsync(token);
             var now = clock.UtcNow;
@@ -249,13 +254,18 @@ public sealed partial class AqSurveyManagementService
             if (!TryDateBoundary(request.StartAt, target.StartsAtUtc, out var start)
                 || !TryDateBoundary(request.EndAt, target.EndsAtUtc, out var end))
                 return Invalid<AqTargetSummary>("Target reception boundaries must be valid timestamps or null.");
+            var capacityError = ValidateResponseCapacity<AqTargetSummary>(request.ResponseCapacity, target.ResponseCapacityHistoryReconciled);
+            if (capacityError is not null)
+                return capacityError;
 
             var publication = await CurrentPublicationAsync(target, token);
             var desiredResultsStop = request.ResultsStopped ?? target.ResultsStopped;
             var affected = desiredResultsStop != target.ResultsStopped ? new[] { target.PresentationId } : [];
             var readers = await CaptureFeedbackAccessAsync(affected, token);
             target.Configure(request.ExpectedVersionNo, settings, start, end,
-                request.Enabled ?? target.IsEnabled, desiredResultsStop);
+                request.Enabled ?? target.IsEnabled, desiredResultsStop,
+                request.ResponseCapacity is { } capacity ? new SurveyResponseLimitChange(capacity.Limit) : null,
+                request.ReceptionStopped, request.RequiresConfirmation);
             await AuditAsync(scope.Actor, "aq.target.settings.update", target.Id, token);
             await PublishFeedbackAccessChangesAsync(affected, readers, token);
             return Success(ToTarget(target, publication, settings));
@@ -439,8 +449,18 @@ public sealed partial class AqSurveyManagementService
                 .Select(x => new AqFieldCompatibility(x.FieldKey, x.FieldKey)).ToArray());
     }
 
+    private static Result<T>? ValidateResponseCapacity<T>(AqResponseCapacityChange? change, bool historyReconciled)
+    {
+        if (change?.Limit is not { } limit)
+            return null;
+        if (limit is < 0 or > SurveyResponseLimitChange.MaximumLimit)
+            return Invalid<T>("The response limit must be a nonnegative integer supported by the client.");
+        return historyReconciled ? null : Conflict<T>("The acceptance history must be reconciled before setting a response limit.");
+    }
+
     private static AqCampaignSummary ToCampaign(SurveyCampaign item) =>
-        new(item.Id, item.EventId, item.FormDefinitionId, item.VersionNo, item.IsEnabled, item.IsPublished, item.RetentionPolicyId);
+        new(item.Id, item.EventId, item.FormDefinitionId, item.VersionNo, item.IsEnabled, item.IsPublished, item.RetentionPolicyId,
+            new(item.ResponseLimit, item.ResponseCapacityHistoryReconciled));
 
     private static AqTargetSummary ToTarget(SurveyTarget item, PublishedSurveySchema? schema, EventFeedbackSettings? settings)
     {
@@ -453,7 +473,9 @@ public sealed partial class AqSurveyManagementService
                 window = SurveyReceptionWindow.Intersect(settings, item);
         }
         return new(item.Id, item.CampaignId, item.PresentationId, schema?.FormVersionId ?? Guid.Empty, item.VersionNo,
-            new(item.IsEnabled, item.ResultsStopped, item.StartsAtUtc, item.EndsAtUtc), window?.StartsAtUtc, window?.EndsAtUtc);
+            new(item.IsEnabled, item.ResultsStopped, item.StartsAtUtc, item.EndsAtUtc,
+                item.ReceptionStopped, item.RequiresConfirmation), window?.StartsAtUtc, window?.EndsAtUtc,
+            ResponseCapacity: new(item.ResponseLimit, item.ResponseCapacityHistoryReconciled));
     }
 
     private static string NewOpaqueToken() => Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));

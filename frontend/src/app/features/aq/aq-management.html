@@ -8,9 +8,11 @@
   @if (!busy() && !failed() && !data()) {
     <h2>受付の初期設定</h2>
     <form (submit)="initializeReception($event)">
-      <label>受付開始（この端末の時間帯） <input type="datetime-local" required [value]="start()" (input)="start.set($any($event.target).value)"></label>
-      <label>受付終了（この端末の時間帯） <input type="datetime-local" required [value]="end()" (input)="end.set($any($event.target).value)"></label>
+      <label>{{ copy.receptionStart }} <input type="text" required [value]="start()" (input)="start.set($any($event.target).value)"></label>
+      <label>{{ copy.receptionEnd }} <input type="text" required [value]="end()" (input)="end.set($any($event.target).value)"></label>
       <label>公開プログラムの時間帯 <input type="text" required [value]="timeZone()" (input)="timeZone.set($any($event.target).value)"></label>
+      <p>{{ copy.receptionWindowHint }}</p>
+      @if (receptionWindowError() === 'event') { <p role="alert">{{ copy.invalidReceptionWindow }}</p> }
       <button type="submit">受付を設定</button>
     </form>
   }
@@ -41,6 +43,19 @@
         <button type="button" (click)="rotateProgram()">発表一覧リンクを発行または更新</button>
         @if (programCode()) { <p><a [routerLink]="['/aq/events', programCode()]">発表一覧の公開リンク</a></p> }
       </fieldset>
+      <form class="aq-panel aq-grid" data-testid="aq-event-reception-window"
+        (submit)="saveReceptionWindow($event, null, eventReceptionStart.value, eventReceptionEnd.value)">
+        <h3>{{ copy.eventReceptionWindow }}</h3>
+        <p>{{ event.settings.timeZone }} · {{ copy.receptionWindowHint }}</p>
+        <label>{{ copy.receptionStart }}
+          <input #eventReceptionStart type="text" required [value]="formatReceptionTime(event.settings.startAt, event.settings.timeZone)">
+        </label>
+        <label>{{ copy.receptionEnd }}
+          <input #eventReceptionEnd type="text" required [value]="formatReceptionTime(event.settings.endAt, event.settings.timeZone)">
+        </label>
+        @if (receptionWindowError() === 'event') { <p role="alert">{{ copy.invalidReceptionWindow }}</p> }
+        <button type="submit" [disabled]="busy()">{{ copy.saveReceptionWindow }}</button>
+      </form>
     </section>
     <section class="aq-management-section" aria-labelledby="aq-management-presentations">
       <h2 id="aq-management-presentations" #presentationsHeading tabindex="-1">{{ copy.presentations }}</h2>
@@ -209,6 +224,21 @@
       }
       @if (campaignId()) {
         <button type="button" [disabled]="busy()" (click)="publishCampaign()">アンケートを公開</button>
+        @for (campaign of campaigns.items(); track campaign.id) {
+          @if (campaign.id === campaignId() && campaign.responseCapacity; as capacity) {
+            @if (capacity.historyReconciled) {
+              <form class="aq-panel aq-grid" (submit)="saveResponseLimit($event, 'survey-campaigns', campaign, campaignLimit.value)">
+                <label>{{ copy.campaignResponseLimit }}
+                  <input #campaignLimit type="number" min="0" step="1" [value]="capacity.limit ?? ''">
+                </label>
+                <p>{{ copy.responseLimitHint }}</p>
+                <button type="submit" [disabled]="busy()">{{ copy.saveResponseLimit }}</button>
+              </form>
+            } @else {
+              <p>{{ copy.campaignResponseLimit }} · {{ copy.responseLimitUnresolved }}</p>
+            }
+          }
+        }
         <div class="aq-panel aq-grid">
           <label>割り当て先の発表
             <select [value]="targetPresentation()" (change)="targetPresentation.set($any($event.target).value)">
@@ -249,6 +279,59 @@
             (click)="loadMore(targets, targetsPath(campaignId()))">{{ copy.moreTargets }}</button>
         }
         @if (selectedTarget()) {
+          @for (target of targets.items(); track target.id) {
+            @if (target.id === targetId()) {
+              <form class="aq-panel aq-grid" data-testid="aq-target-reception-window"
+                (submit)="saveReceptionWindow($event, target, targetReceptionStart.value, targetReceptionEnd.value)">
+                <h3>{{ copy.targetReceptionWindow }}</h3>
+                <p>{{ event.settings.timeZone }} · {{ copy.receptionWindowHint }} {{ copy.inheritedReceptionWindow }}</p>
+                <label>{{ copy.receptionStart }}
+                  <input #targetReceptionStart type="text" [value]="formatReceptionTime(target.settings.startAt, event.settings.timeZone)">
+                </label>
+                <label>{{ copy.receptionEnd }}
+                  <input #targetReceptionEnd type="text" [value]="formatReceptionTime(target.settings.endAt, event.settings.timeZone)">
+                </label>
+                @if (target.effectiveStartsAt && target.effectiveEndsAt) {
+                  <p>{{ copy.effectiveReceptionWindow }}
+                    <time [attr.datetime]="target.effectiveStartsAt">{{ formatReceptionTime(target.effectiveStartsAt, event.settings.timeZone) }}</time>
+                    — <time [attr.datetime]="target.effectiveEndsAt">{{ formatReceptionTime(target.effectiveEndsAt, event.settings.timeZone) }}</time>
+                  </p>
+                }
+                @if (receptionWindowError() === target.id) { <p role="alert">{{ copy.invalidReceptionWindow }}</p> }
+                <button type="submit" [disabled]="busy()">{{ copy.saveReceptionWindow }}</button>
+              </form>
+            }
+            @if (target.id === targetId()) {
+              <div class="aq-panel aq-actions">
+                @if (target.settings.receptionStopped !== undefined) {
+                  <button type="button" [disabled]="busy()" (click)="updateTargetSettings(target, {receptionStopped: !target.settings.receptionStopped})">
+                    {{ target.settings.receptionStopped ? copy.resumeTargetReception : copy.stopTargetReception }}
+                  </button>
+                }
+                <button type="button" [disabled]="busy()" (click)="updateTargetSettings(target, {resultsStopped: !target.settings.resultsStopped})">
+                  {{ target.settings.resultsStopped ? copy.resumeTargetResults : copy.stopTargetResults }}
+                </button>
+                @if (target.settings.requiresConfirmation !== undefined) {
+                  <button type="button" [disabled]="busy()" (click)="updateTargetSettings(target, {requiresConfirmation: !target.settings.requiresConfirmation})">
+                    {{ target.settings.requiresConfirmation ? copy.disableConfirmation : copy.enableConfirmation }}
+                  </button>
+                }
+              </div>
+            }
+            @if (target.id === targetId() && target.responseCapacity; as capacity) {
+              @if (capacity.historyReconciled) {
+                <form class="aq-panel aq-grid" (submit)="saveResponseLimit($event, 'survey-targets', target, targetLimit.value)">
+                  <label>{{ copy.targetResponseLimit }}
+                    <input #targetLimit type="number" min="0" step="1" [value]="capacity.limit ?? ''">
+                  </label>
+                  <p>{{ copy.responseLimitHint }}</p>
+                  <button type="submit" [disabled]="busy()">{{ copy.saveResponseLimit }}</button>
+                </form>
+              } @else {
+                <p>{{ copy.targetResponseLimit }} · {{ copy.responseLimitUnresolved }}</p>
+              }
+            }
+          }
           <div class="aq-panel aq-grid">
             <p>追加設問を使わない場合は、空の版を公開してください。</p>
             <button type="button" [disabled]="busy()" (click)="editQuestions('target'); focusSection(questionsHeading)">この発表の追加設問を編集</button>

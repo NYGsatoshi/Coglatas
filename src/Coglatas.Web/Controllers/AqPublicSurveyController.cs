@@ -147,12 +147,12 @@ public sealed class AqPublicSurveyController(
         return result.Receipt is { } receipt
             ? StatusCode(StatusCodes.Status201Created,
                 new ApiSuccessEnvelope<AqPublicAcceptance>(receipt.RequestId, new AqPublicAcceptance(true), []))
-            : Fail(result.ErrorCode!);
+            : Fail(result.ErrorCode!, result.Reason);
     }
 
     private bool IsEnabled() => configuration.GetValue<bool>("AQ:EnablePublicSurveys");
 
-    private IActionResult Fail(string code)
+    private IActionResult Fail(string code, string? reason = null)
     {
         var (status, message) = code switch
         {
@@ -165,11 +165,13 @@ public sealed class AqPublicSurveyController(
             "UnsupportedMediaType" => (415, "The request Content-Type is not supported."),
             "IdempotencyConflict" => (409, "The key has already been used for a different submission."),
             "ConcurrentModification" => (409, "A matching request is in progress. Retry with the same key."),
+            "InvalidStateTransition" when reason == AqPublicSurveyService.ResponseCapacityExhausted =>
+                (409, "The form has reached its response limit."),
             "InvalidStateTransition" => (409, "The form has changed or is closed for submission."),
             "ValidationFailed" => (400, "The public survey request is invalid."),
             _ => throw new InvalidOperationException("Unknown public survey result.")
         };
-        return StatusCode(status, ApiEnvelope.Error(HttpContext, status, code, message));
+        return StatusCode(status, ApiEnvelope.Error(HttpContext, status, code, message, target: reason));
     }
 }
 
