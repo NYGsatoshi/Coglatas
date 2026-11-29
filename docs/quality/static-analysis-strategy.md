@@ -100,7 +100,7 @@ ID before routing. The read-only routing job then distinguishes:
 
 - `main`: scan the exact pushed Main SHA.
 - Another branch: only pushes by the previously authorized repository owner
-  account, `NYGsatoshi`, are eligible. The workflow pins its actor ID after
+  account are eligible. The workflow pins its immutable actor ID after
   the move to the Coglatate organization. Query GitHub for an open PR targeting
   `main` and require the exact upstream repository ID for both head and base,
   the head branch and the pushed SHA. Only one uniquely verified PR
