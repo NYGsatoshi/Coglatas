@@ -109,9 +109,22 @@ public sealed partial class AqSurveyManagementService
     {
         if (campaign is { IsEnabled: false } || !target.IsEnabled)
             issues.Add(new("ProgramTargetReceptionDisabled", false, presentation.Id, presentation.Title));
-        if (!participants.Any(row => row.Role == PresentationParticipantRole.Presenter && row.UserId.HasValue))
+        var hasPresenter = false;
+        var hasReviewer = false;
+        foreach (var participant in participants)
+        {
+            if (!participant.UserId.HasValue)
+                continue;
+
+            hasPresenter |= participant.Role == PresentationParticipantRole.Presenter;
+            hasReviewer |= participant.Role == PresentationParticipantRole.Reviewer;
+            if (hasPresenter && hasReviewer)
+                break;
+        }
+
+        if (!hasPresenter)
             issues.Add(new("ProgramPresenterAssignmentMissing", false, presentation.Id, presentation.Title));
-        if (!participants.Any(row => row.Role == PresentationParticipantRole.Reviewer && row.UserId.HasValue))
+        if (!hasReviewer)
             issues.Add(new("ProgramReviewerAssignmentMissing", false, presentation.Id, presentation.Title));
     }
 
