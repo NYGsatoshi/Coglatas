@@ -28,11 +28,16 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             var beforeValue = Assert.Single(before.Values);
             Assert.Equal(FormSubmissionStatus.Submitted, before.Status);
 
-            using var created = await host.PostAsync("/api/forms", new CreateFormRequest(
-                host.Workspace.Id, null, null, "Ordinary synthetic control", null));
-            Assert.Equal(HttpStatusCode.OK, created.StatusCode);
-            var ordinary = await created.Content.ReadFromJsonAsync<FormDetailResponse>();
-            Assert.NotNull(ordinary);
+            var ordinary = new InternalForm
+            {
+                TenantId = host.Tenant.Id,
+                WorkspaceId = host.Workspace.Id,
+                CreatedByUserId = host.Actor.Id,
+                Title = "Ordinary synthetic control",
+                Status = FormStatus.Draft
+            };
+            db.InternalForms.Add(ordinary);
+            await db.SaveChangesAsync();
             var ordinaryPath = $"/api/forms/{ordinary.Id:D}";
             using (var edited = await PatchAsync(host.Client, ordinaryPath, new UpdateFormRequest(Title: "Updated ordinary control")))
                 Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
