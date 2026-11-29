@@ -59,7 +59,9 @@ public sealed record AqPresentationResultsUpdateRequest(long ExpectedVersionNo, 
 public sealed record AqPresentationResultsSettings(bool ResultsStopped, bool EffectiveResultsStopped, long VersionNo);
 
 public sealed record AqFormOwnerRequest(string ScopeType, Guid ScopeId);
-public sealed record AqCreateFormRequest(AqFormOwnerRequest? Owner, string Purpose, string Title, string? Description);
+public sealed record AqFormCopySource(Guid FormId, Guid VersionId);
+public sealed record AqCreateFormRequest(AqFormOwnerRequest? Owner, string Purpose, string Title, string? Description,
+    AqFormCopySource? CopyFrom = null);
 public sealed record AqFormCreated(Guid Id, string State, long VersionNo);
 public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string State, long VersionNo);
 public sealed record AqFormField(

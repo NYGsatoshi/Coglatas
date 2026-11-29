@@ -39,10 +39,37 @@ public sealed partial class AqSurveyManagementService
             if (parent is null || !await forms.CanCreateForm(actor, workspaceId, groupId, projectId, token)
                 || !await HasAsync(actor, parent.Value, EditQuestions, token))
                 return NotFound<AqFormCreated>();
+            var description = request.Description;
+            FormVersion? sourceVersion = null;
+            if (request.CopyFrom is { } source)
+            {
+                if (source.FormId == Guid.Empty || source.VersionId == Guid.Empty)
+                    return Invalid<AqFormCreated>("Supply an existing source form and version.");
+                var sourceForm = await RequireFormAsync(source.FormId, token);
+                if (!sourceForm.IsSuccess)
+                    return Failure<AqFormCreated>(sourceForm.ErrorDetail!);
+                sourceVersion = await store.FindCommonVersionAsync(source.FormId, source.VersionId, token);
+                if (sourceVersion is null)
+                    return NotFound<AqFormCreated>();
+                description ??= sourceForm.Value!.Description;
+            }
+
             var form = FormDefinition.Create(currentTenant.TenantId, actor, workspaceId, groupId, projectId,
-                FormPurpose.Survey, request.Title, request.Description);
+                FormPurpose.Survey, request.Title, description);
             store.Add(form);
-            await AuditAsync(actor, "aq.form.create", form.Id, token);
+            if (sourceVersion is not null)
+            {
+                var draft = SurveyQuestionDraft.Create(form);
+                draft.ReplaceQuestions(sourceVersion.Fields.OrderBy(field => field.SortOrder)
+                    .Select(field => field.ToSurveyField())
+                    .Select(field => field with
+                    {
+                        FieldKey = Guid.NewGuid().ToString("N"),
+                        Options = field.Options.Select(option => option with { OptionKey = Guid.NewGuid().ToString("N") }).ToArray()
+                    }).ToArray());
+                store.Add(draft);
+            }
+            await AuditAsync(actor, sourceVersion is null ? "aq.form.create" : "aq.form.duplicate", form.Id, token);
             return Success(new AqFormCreated(form.Id, "draft", form.VersionNo));
         }, cancellationToken);
 
