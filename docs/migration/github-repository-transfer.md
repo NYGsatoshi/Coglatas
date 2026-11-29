@@ -1,58 +1,38 @@
-# GitHub repository transfer: Coglatas organization to NYGsatoshi
+# GitHub repository transfer to Coglatate
 
-This runbook covers transfer of GitHub repository ID `1261244608` from
-`Coglatas/Coglatas` to `NYGsatoshi/Coglatas`.
+The product repository moved from `NYGsatoshi/Coglatas` to
+`Coglatate/Coglatas`. Its GitHub repository ID is `1261244608`. The earlier
+`Coglatas/Coglatas` name is also recorded in the governance transfer history.
+To update a product checkout, run:
 
-## Invariants
+```sh
+git remote set-url origin https://github.com/Coglatate/Coglatas.git
+git remote -v
+```
 
-- Repository ID `1261244608` is the stable repository identity.
-- Required merge checks remain `build-test`, `frontend-test`,
-  `security-scan`, and `publication-readiness`.
-- Commit signatures and synthetic human-approval statuses are not merge gates.
-- Active workflows must not depend on the current owner name when GitHub exposes
-  `github.repository_id` or `GITHUB_REPOSITORY`.
-- Future GHCR release image names intentionally follow `GITHUB_REPOSITORY`;
-  after transfer they use the `nygsatoshi/coglatas` namespace.
+## Repository and maintainer identity
 
-## Before transfer
+- Use `github.repository_id` or `GITHUB_REPOSITORY_ID` to identify an execution
+  in the canonical repository. Construct same-repository PR queries, workflow
+  refs and API URLs from GitHub's current repository name.
+- `NYGsatoshi` (user ID `285141121`) remains the designated individual for
+  maintainer-only analysis and recovery. The PR head owner for branches in
+  this repository is the organization `Coglatate`.
+- The required contexts and producers are listed in
+  [the required-check registry](../../governance/required-checks.json).
+  Compare the effective rules on `main` to that registry.
+- Historical campaign manifests, approval comments, run receipts and release
+  digests retain the identities recorded when they were produced.
 
-1. Merge the repository-transfer preparation PR while the repository is still
-   `Coglatas/Coglatas`.
-2. Confirm the four required checks pass on `main`.
-3. Confirm active default-branch rulesets contain only the intended CI and PR
-   protections.
-4. Record the `syncfusion-licensed-build` Environment configuration and verify
-   its secret remains configured.
-5. Do not create a new repository at either the old or target location during
-   the transfer.
+## Verify integrations after the transfer
 
-## Transfer
+| Integration | Verification |
+| --- | --- |
+| GitHub Actions and rulesets | On a fresh PR, check the required producers on the current head. After merge, inspect a fresh Main push and the Main check receipts. Verify any self-hosted runner group used by the repository allows the new organization repository. |
+| SonarQube Cloud | Check the GitHub App installation on the destination and the binding of the existing Sonar project. Confirm the router selects the exact head of an open same-repository PR pushed by the designated maintainer, the scan uploads, and the app reports its Quality Gate on that SHA. Use the Sonar organization and project keys shown by the existing service. |
+| Licensed builds and Qodana | Verify the expected licensed job can access its configured environment and completes. When Qodana is enabled, check that its GitHub integration can report a fresh analysis. |
+| Container releases | New release workflows derive `ghcr.io/coglatate/coglatas` from the current repository. Existing GHCR packages stay in the original owner's namespace. Check the package's Actions access and any deployment that pulls a previously published digest before switching it to a newly published image. |
+| Other installed apps | For any expected PR review or status that is absent, check the app's installation scope in the organization and the repository selection in its service. Confirm delivery on a new PR head. |
 
-Use GitHub repository settings to transfer `Coglatas/Coglatas` to the personal
-account `NYGsatoshi`. Keep the repository name `Coglatas`.
-
-## Immediately after transfer
-
-1. Confirm the repository ID is still `1261244608`.
-2. Confirm `main`, open pull requests, issues, releases, rulesets, Actions
-   history, Environments, and repository secrets are present.
-3. Confirm the active rulesets still require:
-   - `build-test`
-   - `frontend-test`
-   - `security-scan`
-   - `publication-readiness`
-4. Run or observe a new `main` CI and Publication Readiness execution.
-5. Run `Qodana Deep Analysis` on `main` and confirm the local reusable
-   workflow resolves successfully.
-6. Update local clones:
-   `git remote set-url origin https://github.com/NYGsatoshi/Coglatas.git`.
-
-## Follow-up cleanup
-
-After the transfer is stable, remove `Coglatas/Coglatas` from
-`repository_aliases` in the governance policy and regenerate
-`governance/controls.md`.
-
-Historical links do not need cosmetic rewriting solely because the owner changed
-when GitHub's redirect is sufficient. Runtime workflow references and policy
-identity checks must not rely on that redirect.
+See [GitHub's repository transfer documentation](https://docs.github.com/en/repositories/creating-and-managing-repositories/transferring-a-repository)
+and [package permissions after transfers](https://docs.github.com/en/packages/learn-github-packages/about-permissions-for-github-packages#about-repository-transfers).

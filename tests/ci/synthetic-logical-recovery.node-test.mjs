@@ -12,12 +12,11 @@ import { assertDisjoint, assertSameSnapshot, assertTruncatedArchiveFailure, awai
 import { prepareRecoveryWorkflow, validateRecoveryReceipt, validateRecoveryReceiptData, writeRecoveryReceipt } from '../../scripts/ci/synthetic-logical-recovery-receipt.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const repository = 'NYGsatoshi/Coglatas';
 const image = 'sha256:' + 'a'.repeat(64), project = 'coglatas-recovery-123-1-0123456789ab-target';
-const validHost = () => ({ GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'NYGsatoshi/Coglatas',
-  GITHUB_REPOSITORY_ID: '1261244608', GITHUB_ACTOR: repository.split('/')[0], GITHUB_EVENT_NAME: 'workflow_dispatch',
+const validHost = () => ({ GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'Coglatate/Coglatas',
+  GITHUB_REPOSITORY_ID: '1261244608', GITHUB_ACTOR: 'NYGsatoshi', GITHUB_ACTOR_ID: '285141121', GITHUB_EVENT_NAME: 'workflow_dispatch',
   COGLATAS_LOGICAL_RECOVERY_SELECTED: '1', GITHUB_RUN_ATTEMPT: '1', GITHUB_RUN_ID: '123', GITHUB_SHA: 'b'.repeat(40),
-  GITHUB_WORKFLOW_REF: 'NYGsatoshi/Coglatas/.github/workflows/licensed-real-backend-acceptance.yml@refs/heads/test/recovery' });
+  GITHUB_WORKFLOW_REF: 'Coglatate/Coglatas/.github/workflows/licensed-real-backend-acceptance.yml@refs/heads/test/recovery' });
 const configuration = () => ({
   services: { app: { image, environment: {
     ASPNETCORE_ENVIRONMENT: 'Test', Tenancy__AppMode: 'SaaS', Tenancy__TenantResolutionStrategy: 'HeaderForDevelopmentOnly',
@@ -274,8 +273,8 @@ await test('strict snapshots preserve adjacent bigint sequence values and reject
 
 await test('only the exact first-attempt owner-dispatched Linux workflow is admitted', () => {
   assert.deepEqual(hostedContract(validHost(), 'linux', []), { runId: '123', attempt: 1, sourceSha: 'b'.repeat(40) });
-  for (const mutation of [{ GITHUB_ACTIONS: 'false' }, { GITHUB_REPOSITORY_ID: '0' }, { GITHUB_ACTOR: 'another-user' },
-    { GITHUB_REPOSITORY: 'other/Coglatas' }, { GITHUB_ACTOR: 'another-user', GITHUB_REPOSITORY_OWNER: 'another-user' },
+  for (const mutation of [{ GITHUB_ACTIONS: 'false' }, { GITHUB_REPOSITORY_ID: '0' }, { GITHUB_ACTOR_ID: '999', GITHUB_ACTOR: 'another-user' },
+    { GITHUB_REPOSITORY: 'other/Coglatas' }, { GITHUB_ACTOR_ID: '999', GITHUB_ACTOR: 'another-user', GITHUB_REPOSITORY_OWNER: 'another-user' },
     { GITHUB_EVENT_NAME: 'pull_request' }, { GITHUB_RUN_ATTEMPT: '2' }, { COGLATAS_LOGICAL_RECOVERY_SELECTED: '0' },
     { GITHUB_WORKFLOW_REF: 'other/repo/.github/workflows/licensed-real-backend-acceptance.yml@refs/heads/main' }])
     assert.throws(() => hostedContract({ ...validHost(), ...mutation }, 'linux', []), { code: 'HOST_CONTRACT' });
@@ -488,7 +487,7 @@ function closedReceipt(fixture, status = 'ERROR') {
 await test('selected unsupported workflow identities fail before admission output or receipt selection', t => {
   const fixture = receiptFixture(t);
   for (const change of [{ GITHUB_EVENT_NAME: 'schedule' }, { GITHUB_EVENT_NAME: 'workflow_call' },
-    { GITHUB_ACTOR: 'another-user' }, { GITHUB_RUN_ATTEMPT: '2' }, { GITHUB_REPOSITORY_ID: '0' },
+    { GITHUB_ACTOR_ID: '999', GITHUB_ACTOR: 'another-user' }, { GITHUB_RUN_ATTEMPT: '2' }, { GITHUB_REPOSITORY_ID: '0' },
     { DOCKER_HOST: 'ssh://example.test' }, { COGLATAS_RECOVERY_REUSE_MAIN_ARTIFACTS: 'true' }]) {
     const env = { ...fixture.env, ...change };
     assert.throws(() => prepareRecoveryWorkflow(hostedContract(env, 'linux', []), env, fixture));
