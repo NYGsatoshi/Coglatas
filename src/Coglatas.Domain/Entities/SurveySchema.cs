@@ -199,6 +199,8 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
     public Guid TargetQuestionSetVersionId { get; private set; }
     public string VersionRef { get; private set; } = string.Empty;
     public string SchemaDigest { get; private set; } = string.Empty;
+    public string? BranchSnapshotJson { get; private set; }
+    public string? AppearanceSnapshotJson { get; private set; }
     public DateTimeOffset PublishedAtUtc { get; private set; }
     public IReadOnlyList<PublishedSurveySchemaField> Fields => _fields.AsReadOnly();
 
@@ -245,12 +247,64 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
             .. SurveySchemaSnapshot.ReadPart<SurveyField[]>(additionalSnapshotJson)
         ]);
 
+    internal void SetNewAppearance(PublishedSurveyAppearance appearance) =>
+        AppearanceSnapshotJson = appearance.WriteSnapshot();
+
+    public static PublishedSurveySchema AssembleInactiveBranch(
+        SurveyTarget target, FormVersion common, SurveyBranchPublication revision)
+    {
+        if (target.PublishedSchemaId != revision.PreviousSchemaId ||
+            target.VersionNo != revision.ExpectedTargetVersionNo || common.Id != revision.CommonVersionId)
+        {
+            throw new InvalidOperationException("The current survey publication has changed.");
+        }
+
+        var schema = Compose(target, common, revision.AdditionalVersion, revision.VersionRef,
+            revision.AdditionalVersion.PublishedAtUtc);
+        schema.BranchSnapshotJson = revision.Branches.Json;
+        schema.SchemaDigest = revision.SchemaDigest;
+        return schema;
+    }
+
     public static string ComputeDigest(string commonSnapshotJson, string additionalSnapshotJson)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData("AQ-SCHEMA-v1"u8);
         AppendSnapshot(hash, commonSnapshotJson);
         AppendSnapshot(hash, additionalSnapshotJson);
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    public static string ComputeDigest(string commonSnapshotJson, string additionalSnapshotJson, SurveyBranchSnapshot branches)
+    {
+        ArgumentNullException.ThrowIfNull(branches);
+        branches.RequirePublishedFields(ReadFields(commonSnapshotJson, additionalSnapshotJson));
+        return ComputeBranchDigest(commonSnapshotJson, additionalSnapshotJson, branches.Json);
+    }
+
+    /// <summary>Reconstructs trusted stored branch metadata after verifying the composed schema digest.</summary>
+    public static SurveyBranchSnapshot? ReadBranchSnapshot(string commonSnapshotJson, string additionalSnapshotJson,
+        string? branchSnapshotJson, string schemaDigest)
+    {
+        var branches = branchSnapshotJson is null ? null
+            : SurveyBranchSnapshot.Read(branchSnapshotJson, ReadFields(commonSnapshotJson, additionalSnapshotJson));
+        var expected = branches is null ? ComputeDigest(commonSnapshotJson, additionalSnapshotJson)
+            : ComputeBranchDigest(commonSnapshotJson, additionalSnapshotJson, branches.Json);
+        if (!string.Equals(expected, schemaDigest, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The published survey snapshot does not match its schema digest.");
+        }
+
+        return branches;
+    }
+
+    private static string ComputeBranchDigest(string commonSnapshotJson, string additionalSnapshotJson, string branchSnapshotJson)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData("AQ-SCHEMA-v2"u8);
+        AppendSnapshot(hash, commonSnapshotJson);
+        AppendSnapshot(hash, additionalSnapshotJson);
+        AppendSnapshot(hash, branchSnapshotJson);
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 

@@ -477,6 +477,9 @@ public sealed class SurveyTarget : AuditableEntity, ITenantEntity
         if (schema.TenantId != TenantId || schema.SurveyTargetId != Id || schema.FormDefinitionId != FormDefinitionId)
             throw new ArgumentException("Only a schema published for this target can become current.", nameof(schema));
 
+        if (schema.BranchSnapshotJson is not null)
+            throw new InvalidOperationException("Executable branch metadata is not available on the current survey admission path.");
+
         PublishedSchemaId = schema.Id;
         VersionNo = nextVersion;
     }

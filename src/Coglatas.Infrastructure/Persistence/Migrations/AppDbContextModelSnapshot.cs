@@ -5322,6 +5322,12 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AppearanceSnapshotJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("BranchSnapshotJson")
+                        .HasColumnType("text");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -5375,6 +5381,10 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
 
                     b.ToTable("published_survey_schemas", null, t =>
                         {
+                            t.HasCheckConstraint("CK_published_survey_schemas_appearance_bytes", " \"AppearanceSnapshotJson\" IS NULL OR octet_length(\"AppearanceSnapshotJson\") BETWEEN 1 AND 8192 ");
+
+                            t.HasCheckConstraint("CK_published_survey_schemas_branch_bytes", " \"BranchSnapshotJson\" IS NULL OR octet_length(\"BranchSnapshotJson\") BETWEEN 1 AND 65536 ");
+
                             t.HasCheckConstraint("CK_published_survey_schemas_digest", "\"SchemaDigest\" ~ '^[0-9a-f]{64}$'");
                         });
                 });
