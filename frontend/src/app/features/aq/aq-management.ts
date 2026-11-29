@@ -838,10 +838,10 @@ export class AqManagement {
     }));
   }
 
-  protected downloadProgramQr(): void {
+  protected downloadProgramQr(format: 'png' | 'svg'): void {
     if (!this.data()?.settings.programPublished) return;
-    this.act(this.api.download(this.eventPath() + '/program-code/qr-export'),
-      this.copy.programQrSaved, blob => this.saveQrBlob(blob, 'event-program-qr.png'), false);
+    this.act(this.api.download(this.eventPath() + '/program-code/qr-export', { format }),
+      this.copy.programQrSaved, blob => this.saveQrBlob(blob, 'event-program-qr.' + format), false);
   }
 
   protected download(format: 'pdf' | 'png' | 'svg', layout?: string): void {
