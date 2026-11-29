@@ -43,9 +43,12 @@ public sealed partial class AqSurveyManagementService
                 return DraftConflict();
 
             var draft = existing ?? owner.Value!;
+            var previousRevision = draft.Revision;
             draft.ReplaceQuestions(fields);
             if (existing is null)
                 store.Add(draft);
+            if (draft.Revision != previousRevision)
+                await AuditDraftRevisionAsync(ownerId, forTarget, draft.Revision, token);
 
             return Success(ToDraft(draft));
         }, cancellationToken);
@@ -69,9 +72,16 @@ public sealed partial class AqSurveyManagementService
                 }
 
                 var draft = await FindDraftAsync(ownerId, forTarget, token);
-                return draft is null || !draft.TryUpdateQuestion(field, request.ExpectedVersionNo.Value)
-                    ? DraftConflict()
-                    : Success(ToDraft(draft));
+                if (draft is null)
+                    return DraftConflict();
+
+                var previousRevision = draft.Revision;
+                if (!draft.TryUpdateQuestion(field, request.ExpectedVersionNo.Value))
+                    return DraftConflict();
+                if (draft.Revision != previousRevision)
+                    await AuditDraftRevisionAsync(ownerId, forTarget, draft.Revision, token);
+
+                return Success(ToDraft(draft));
             }, cancellationToken);
 
             if (result.ErrorDetail?.Code != "ConcurrentModification" || attempt == maxAttempts)
@@ -152,4 +162,19 @@ public sealed partial class AqSurveyManagementService
 
     private static Result<AqQuestionDraft> DraftConflict() =>
         Failure<AqQuestionDraft>(new("RowVersionConflict", "Reload the current draft before updating it."));
+
+    private Task AuditDraftRevisionAsync(Guid ownerId, bool forTarget, long revision, CancellationToken token) =>
+        AuditAsync(currentUser.UserId!.Value, forTarget ? "aq.target.draft.save" : "aq.form.draft.save", ownerId, token,
+            new Dictionary<string, object?> { ["draftRevision"] = revision });
+
+    private Task AuditQuestionVersionAsync(Guid actor, string action, Guid versionId, Guid ownerId, int versionNumber,
+        long? reviewedDraftRevision, CancellationToken token) =>
+        AuditAsync(actor, action, versionId, token, reviewedDraftRevision is { } revision
+            ? new Dictionary<string, object?>
+            {
+                ["ownerId"] = ownerId,
+                ["publishedVersion"] = versionNumber,
+                ["reviewedDraftRevision"] = revision
+            }
+            : null);
 }
