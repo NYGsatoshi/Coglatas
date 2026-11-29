@@ -218,6 +218,8 @@ describe('AqManagement workspace navigation', () => {
     await vi.waitFor(() => expect(command).toHaveBeenCalledWith(
       'PATCH', 'forms/form/question-draft/questions', { expectedVersionNo: 2, field: first },
     ), { timeout: 2500 });
+    harness.detectChanges();
+    expect(questionLabel().readOnly).toBe(true);
 
     saved.next({ revision: 6, questions: [{ field: first, versionNo: 6 }, { field: concurrent, versionNo: 5 }] });
     saved.complete();
@@ -225,6 +227,7 @@ describe('AqManagement workspace navigation', () => {
     const labels = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-testid="aq-question-duplicate"]'), duplicate =>
       duplicate.closest('li')!.querySelector<HTMLInputElement>('label input')!.value);
     expect(labels).toEqual(['Edited first', 'Edited by another operator']);
+    expect(questionLabel().readOnly).toBe(false);
     expect(button('aq-undo-question-edit').disabled).toBe(true);
     expect(button('aq-publish-common').disabled).toBe(false);
   });
