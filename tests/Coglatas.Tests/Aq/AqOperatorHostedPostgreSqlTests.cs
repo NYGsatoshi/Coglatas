@@ -112,6 +112,30 @@ public sealed class AqOperatorHostedPostgreSqlTests
             var targetId = target.GetProperty("id").GetGuid();
             var code = target.GetProperty("surveyEntryRef").GetString();
 
+            // A presentation can have one target in each of several campaigns.
+            var otherCampaign = await WriteAsync(host.Client, HttpMethod.Post, eventRoute + "/survey-campaigns", new
+            {
+                formDefinitionId = formId,
+                policyRef = activity.Id
+            }, HttpStatusCode.Created);
+            var otherCampaignRoute = $"{core}/survey-campaigns/{otherCampaign.GetProperty("id").GetGuid():D}";
+            await WriteAsync(host.Client, HttpMethod.Patch, otherCampaignRoute, new
+            {
+                expectedVersionNo = otherCampaign.GetProperty("versionNo").GetInt64(),
+                enabled = true,
+                published = true
+            });
+            var otherTarget = await WriteAsync(host.Client, HttpMethod.Post, otherCampaignRoute + "/targets", new
+            {
+                presentationId,
+                commonVersionId = common.GetProperty("id").GetGuid(),
+                settings = new { enabled = true, resultsStopped = false }
+            }, HttpStatusCode.Created);
+            var otherTargetId = otherTarget.GetProperty("id").GetGuid();
+            var otherCode = otherTarget.GetProperty("surveyEntryRef").GetString();
+            Assert.NotEqual(targetId, otherTargetId);
+            Assert.NotEqual(code, otherCode);
+
             var draft = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
             {
                 expectedVersionNo = settings.GetProperty("versionNo").GetInt64(),
@@ -148,6 +172,17 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 responseCapacity = new { limit = 2L }
             });
             Assert.Equal(2L, publishedCampaign.GetProperty("responseCapacity").GetProperty("limit").GetInt64());
+            using (var ambiguous = await SendAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = scoped.GetProperty("versionNo").GetInt64(),
+                programPublished = true,
+                publicFields = new[] { "title" },
+                programTargets = new[] { new { presentationId, targetId }, new { presentationId, targetId = otherTargetId } }
+            }))
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, ambiguous.StatusCode);
+            }
+
             var ready = await GetAsync(host.Client, eventRoute + "/program-readiness");
             Assert.True(ready.GetProperty("ready").GetBoolean());
             Assert.Equal(scoped.GetProperty("versionNo").GetInt64(), ready.GetProperty("expectedVersionNo").GetInt64());
@@ -175,6 +210,8 @@ public sealed class AqOperatorHostedPostgreSqlTests
             });
             var publicProgramPath = "/api/v1/public/events/" + program.GetProperty("entryRef").GetString() + "/presentations";
             using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            var otherPublicPath = "/api/v1/public/surveys/" + otherCode;
+            var otherForm = await GetAsync(guest, otherPublicPath);
             var listing = await GetAsync(guest, publicProgramPath);
             var publicPresentation = Assert.Single(listing.GetProperty("presentations").EnumerateArray());
             Assert.Equal(code, publicPresentation.GetProperty("surveyEntryRef").GetString());
@@ -291,7 +328,9 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
             var currentForm = await GetAsync(guest, "/api/v1/public/surveys/" + newCode);
             Assert.Equal(previousForm.GetProperty("versionRef").GetString(), currentForm.GetProperty("versionRef").GetString());
+            Assert.Equal(previousForm.GetProperty("schemaDigest").GetString(), currentForm.GetProperty("schemaDigest").GetString());
             Assert.Equal(previousForm.GetProperty("localMarkerKey").GetString(), currentForm.GetProperty("localMarkerKey").GetString());
+            Assert.NotEqual(otherForm.GetProperty("localMarkerKey").GetString(), currentForm.GetProperty("localMarkerKey").GetString());
             var rotatedProgram = await GetAsync(guest, publicProgramPath);
             Assert.Equal(newCode, Assert.Single(rotatedProgram.GetProperty("presentations").EnumerateArray())
                 .GetProperty("surveyEntryRef").GetString());
@@ -309,7 +348,14 @@ public sealed class AqOperatorHostedPostgreSqlTests
             using (var revokedShare = await host.Client.GetAsync(shareRoute))
                 Assert.Equal(HttpStatusCode.NotFound, revokedShare.StatusCode);
 
+            var revokedProgram = await GetAsync(guest, publicProgramPath);
+            Assert.Empty(revokedProgram.GetProperty("presentations").EnumerateArray());
+            var remainingForm = await GetAsync(guest, otherPublicPath);
+            Assert.Equal(otherForm.GetProperty("localMarkerKey").GetString(), remainingForm.GetProperty("localMarkerKey").GetString());
+
             await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var storedSelection = await db.Set<SurveyProgramEntry>().SingleAsync(x => x.PresentationId == presentationId);
+            Assert.Equal(targetId, storedSelection.SurveyTargetId);
             Assert.Equal(2, await db.Set<SurveyPublicCode>().CountAsync(x => x.SurveyTargetId == targetId && x.RevokedAtUtc.HasValue));
             Assert.Equal(2, await db.Set<PresentationParticipant>().CountAsync(x => x.PresentationId == presentationId));
         });
