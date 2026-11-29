@@ -305,6 +305,77 @@ public sealed class InviteAcceptancePostgreSqlTests
         });
     }
 
+    [PostgreSqlFact]
+    public async Task LoginAndExistingAccountInviteCannotIssueFromAnOutdatedAccountSnapshot()
+    {
+        var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
+        {
+            var graph = await SeedInviteAsync(database, seedExistingEligibleUser: true);
+            var userId = graph.ExistingUser!.Id;
+            await using var acceptance = CreateTenantScope(database, graph.Tenant);
+            var snapshot = await acceptance.Context.Users.SingleAsync(user => user.Id == userId);
+
+            await using (var change = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var account = await change.Users.SingleAsync(user => user.Id == userId);
+                account.SystemRole = SystemRole.Teacher;
+                await new SessionRepository(change).RevokeUserSessionsAsync(userId, Now);
+                await change.SaveChangesAsync();
+                Assert.NotEqual(snapshot.SessionGeneration, account.SessionGeneration);
+            }
+
+            var service = CreateService(acceptance.Context, acceptance.CurrentTenant);
+            var login = await service.LoginAsync(new LoginRequest(InviteEmail, "ExistingPassword123"));
+            var acceptanceResult = await service.AcceptInviteAsync(new AcceptInviteRequest(Token, "Invitee", InvitePassword));
+
+            Assert.False(login.IsSuccess);
+            Assert.False(acceptanceResult.IsSuccess);
+            await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            Assert.False(await verify.Sessions.AnyAsync(session => session.UserId == userId));
+            Assert.Null((await verify.Invites.SingleAsync(invite => invite.Id == graph.Invite.Id)).AcceptedAt);
+        });
+    }
+
+    [PostgreSqlFact]
+    public async Task SessionOutsideTheBulkRevocationQueryCannotAuthenticate()
+    {
+        var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
+        {
+            var graph = await SeedInviteAsync(database, seedExistingEligibleUser: true);
+            var userId = graph.ExistingUser!.Id;
+            await using (var change = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var count = await new SessionRepository(change).RevokeUserSessionsAsync(userId, Now);
+                Assert.Equal(0, count);
+                await change.SaveChangesAsync();
+            }
+
+            await using var scope = CreateTenantScope(database, graph.Tenant);
+            var sessions = new SessionRepository(scope.Context);
+            var lateSession = new Session
+            {
+                UserId = userId,
+                AccountGeneration = graph.ExistingUser.SessionGeneration,
+                SessionKeyHash = new Sha256TokenHasher().HashToken(Guid.NewGuid().ToString()),
+                ExpiresAt = Now.AddHours(1)
+            };
+            await sessions.AddAsync(lateSession);
+            await scope.Context.SaveChangesAsync();
+
+            var clock = new FixedClock(Now);
+            var validator = new UserSessionService(sessions, new TenantRepository(scope.Context),
+                new DbAuditLogger(scope.Context, clock, new AnonymousCurrentUser(), scope.CurrentTenant),
+                clock, new EfUnitOfWork(scope.Context));
+            var result = await validator.ValidateSessionAsync(userId, lateSession.Id, null, false);
+
+            Assert.False(result.IsValid);
+            Assert.Equal("SessionGenerationChanged", result.FailureReason);
+            Assert.Null((await sessions.GetCurrentByIdWithUserAsync(lateSession.Id))!.RevokedAt);
+        });
+    }
+
     private static AuthService CreateService(AppDbContext context, CurrentTenantService currentTenant)
     {
         var currentUser = new AnonymousCurrentUser();

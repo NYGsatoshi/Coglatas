@@ -21,7 +21,7 @@ public sealed class UserSessionService(
         CancellationToken cancellationToken = default)
     {
         var now = clock.UtcNow;
-        var session = await sessions.GetByIdWithUserAsync(sessionId, cancellationToken);
+        var session = await sessions.GetCurrentByIdWithUserAsync(sessionId, cancellationToken);
         if (session is null || session.UserId != userId)
         {
             return await FailAsync(userId, "SessionNotFound", cancellationToken);
@@ -42,6 +42,11 @@ public sealed class UserSessionService(
             return await FailAsync(userId, "UserInactive", cancellationToken);
         }
 
+        if (!session.MatchesAccountGeneration())
+        {
+            return await FailAsync(userId, "SessionGenerationChanged", cancellationToken);
+        }
+
         if (requireActiveTenantMembership && tenantId.HasValue)
         {
             var membership = await tenants.GetTenantUserAsync(tenantId.Value, userId, cancellationToken);
@@ -57,11 +62,15 @@ public sealed class UserSessionService(
 
         if (!session.LastSeenAt.HasValue || now - session.LastSeenAt.Value >= LastSeenUpdateInterval)
         {
-            session.LastSeenAt = now;
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            var tracked = await sessions.GetByIdWithUserAsync(sessionId, cancellationToken);
+            if (tracked is not null)
+            {
+                tracked.LastSeenAt = now;
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+            }
         }
 
-        return SessionValidationResult.Success();
+        return SessionValidationResult.Success(session.User.SystemRole);
     }
 
     public async Task<Result> RevokeSessionAsync(
@@ -104,9 +113,9 @@ public sealed class UserSessionService(
                 reason,
                 count,
                 cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
+        await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result<int>.Success(count);
     }
 

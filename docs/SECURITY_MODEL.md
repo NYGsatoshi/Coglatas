@@ -97,7 +97,15 @@ qualification record; an unqualified implementation candidate is not completion.
 - Configurable persisted lockout for existing users.
 - Database session records with expiry, revocation, and last-seen tracking.
 - Cookie principal validation on authenticated requests.
-- Logout and password-change session revocation behavior.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8f78efb5d75f76dc5c9d3e9d87a0a289d7be73ea81b022aeba91472fba42d65e -->
+
+- Logout revokes the current session. Password changes keep the session that made the change and revoke the others.
+- Login and existing-account invite acceptance lock and recheck the account snapshot before issuing a session. Bulk revocation advances the account generation in the same database save as the security change. A session with an earlier generation cannot authenticate, even if the revocation query did not see it. Cookie roles and role-derived capabilities come from the current account.
+- Apply migration `20261129000000_BindSessionsToAccountGeneration` with old app instances stopped. The migration revokes active sessions issued before the change, so existing users must sign in again.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - Suspended, archived, or deleted users cannot continue using an old cookie.
 
 ### Partially implemented

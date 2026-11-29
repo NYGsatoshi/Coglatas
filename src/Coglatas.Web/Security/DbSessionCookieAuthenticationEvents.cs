@@ -57,10 +57,23 @@ public sealed class DbSessionCookieAuthenticationEvents(
             RequiresActiveTenantMembership(context.HttpContext),
             context.HttpContext.RequestAborted);
 
-        if (!result.IsValid)
+        if (!result.IsValid || result.CurrentRole is not { } role || context.Principal is null)
         {
             await RejectAsync(context, result.FailureReason ?? "SessionInvalid");
+            return;
         }
+
+        var identity = (ClaimsIdentity)context.Principal.Identity!;
+        var roleName = role.ToString();
+        foreach (var claim in identity.Claims.Where(claim =>
+                     claim.Type == identity.RoleClaimType || claim.Type is "system_role" or "capability").ToArray())
+        {
+            identity.RemoveClaim(claim);
+        }
+
+        identity.AddClaim(new Claim(identity.RoleClaimType, roleName));
+        identity.AddClaim(new Claim("system_role", roleName));
+        identity.AddClaims(AuthCapabilities.ForRole(role).Select(capability => new Claim("capability", capability)));
     }
 
     private static bool RequiresActiveTenantMembership(HttpContext context)

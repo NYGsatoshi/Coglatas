@@ -231,6 +231,47 @@ public sealed class AuthSecurityHttpTests
         await controls.SaveAsync();
     }
 
+    [Fact]
+    public async Task PasswordChangeKeepsOnlyTheSessionThatChangedIt()
+    {
+        await using var app = await AuthSecurityTestApp.CreateAsync();
+        await app.LoginAndReadAsync();
+        using var otherBrowser = new HttpClient(new HttpClientHandler()) { BaseAddress = app.Client.BaseAddress };
+        using var csrf = await otherBrowser.GetAsync("/api/security/csrf-token");
+        var csrfPayload = await csrf.Content.ReadFromJsonAsync<CsrfTokenResponse>();
+        using var login = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login");
+        login.Content = JsonContent.Create(new LoginRequest(app.Email, "Password123"));
+        login.Headers.Add(SecurityOptions.CsrfHeaderName, csrfPayload!.Token);
+        using var loggedIn = await otherBrowser.SendAsync(login);
+        loggedIn.EnsureSuccessStatusCode();
+
+        using var change = new HttpRequestMessage(HttpMethod.Post, "/api/auth/change-password");
+        change.Content = JsonContent.Create(new ChangePasswordRequest("Password123", "NewPassword456"));
+        change.Headers.Add(SecurityOptions.CsrfHeaderName, await app.GetCsrfTokenAsync());
+        using var changed = await app.Client.SendAsync(change);
+        changed.EnsureSuccessStatusCode();
+
+        using var kept = await app.Client.GetAsync("/api/auth/me");
+        using var revoked = await otherBrowser.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, kept.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
+    }
+
+    [Fact]
+    public async Task CookieAuthorizationUsesThePersistedRole()
+    {
+        await using var app = await AuthSecurityTestApp.CreateAsync();
+        await app.UpdateUserAsync(user => user.SystemRole = SystemRole.SystemAdmin);
+        await app.LoginAndReadAsync();
+        using var allowed = await app.Client.GetAsync("/api/auth/test-system-admin");
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+
+        // Exercise the live role check independently of bulk session revocation.
+        await app.UpdateUserAsync(user => user.SystemRole = SystemRole.User);
+        using var denied = await app.Client.GetAsync("/api/auth/test-system-admin");
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+    }
+
     private static async Task ObserveAuthorizedCurrentUserAsync(AuthSecurityTestApp app, SecurityArchitectureHttpControlRecorder controls)
     {
         using var response = await app.Client.GetAsync("/api/auth/me");
@@ -345,6 +386,8 @@ public sealed class AuthSecurityHttpTests
             app.UseMiddleware<CsrfProtectionMiddleware>();
             app.UseAuthorization();
             app.MapControllers();
+            app.MapGet("/api/auth/test-system-admin", () => Results.Ok())
+                .RequireAuthorization(policy => policy.RequireRole(SystemRole.SystemAdmin.ToString()));
 
             await app.StartAsync();
 

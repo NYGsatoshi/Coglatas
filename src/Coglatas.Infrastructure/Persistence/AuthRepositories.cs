@@ -36,6 +36,28 @@ public sealed class UserRepository(AppDbContext dbContext) : IUserRepository
         return await dbContext.Users.AsNoTracking().Where(user => ids.Contains(user.Id) && user.DeletedAt == null && user.Status == UserStatus.Active).ToListAsync(cancellationToken);
     }
 
+    public async Task<bool> IsCurrentForSessionIssuanceAsync(User user, CancellationToken cancellationToken = default)
+    {
+        if (dbContext.Database.IsRelational())
+        {
+            if (dbContext.Database.CurrentTransaction is null)
+            {
+                throw new InvalidOperationException("Session issuance requires a transaction.");
+            }
+
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM users WHERE \"Id\" = {user.Id} FOR NO KEY UPDATE",
+                cancellationToken);
+        }
+
+        var current = await dbContext.Users.AsNoTracking().FirstOrDefaultAsync(
+            account => account.Id == user.Id && account.Status == UserStatus.Active && account.DeletedAt == null,
+            cancellationToken);
+        return current is not null && current.SessionGeneration == user.SessionGeneration &&
+            current.PasswordHash == user.PasswordHash && current.SystemRole == user.SystemRole &&
+            current.NormalizedEmail == user.NormalizedEmail;
+    }
+
     public async Task AddAsync(User user, CancellationToken cancellationToken = default)
     {
         await dbContext.Users.AddAsync(user, cancellationToken);
@@ -106,21 +128,35 @@ public sealed class SessionRepository(AppDbContext dbContext) : ISessionReposito
 
     public async Task<int> RevokeUserSessionsAsync(Guid userId, DateTimeOffset revokedAt, Guid? exceptSessionId = null, CancellationToken cancellationToken = default)
     {
-        var query = dbContext.Sessions
-            .Where(session => session.UserId == userId && !session.RevokedAt.HasValue);
-
-        if (exceptSessionId.HasValue)
+        var account = await dbContext.Users.FirstOrDefaultAsync(user => user.Id == userId, cancellationToken);
+        if (account is null)
         {
-            query = query.Where(session => session.Id != exceptSessionId.Value);
+            return 0;
         }
 
-        var activeSessions = await query.ToListAsync(cancellationToken);
+        var previousGeneration = account.SessionGeneration;
+        account.SessionGeneration = Guid.NewGuid();
+
+        // The account change, generation, and revocations are saved together.
+        // A session missed by this query still carries the previous generation.
+        var activeSessions = await dbContext.Sessions
+            .Where(session => session.UserId == userId && !session.RevokedAt.HasValue)
+            .ToListAsync(cancellationToken);
+        var count = 0;
         foreach (var session in activeSessions)
         {
-            session.RevokedAt = revokedAt;
+            if (session.Id == exceptSessionId && session.AccountGeneration == previousGeneration)
+            {
+                session.AccountGeneration = account.SessionGeneration;
+            }
+            else
+            {
+                session.RevokedAt = revokedAt;
+                count++;
+            }
         }
 
-        return activeSessions.Count;
+        return count;
     }
 }
 

@@ -12,6 +12,10 @@ public interface IUserRepository
 
     Task<IReadOnlyList<User>> GetActiveByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<User>>([]);
 
+    /// <summary>Checks the credential and authority snapshot under a lock held through session issuance.</summary>
+    Task<bool> IsCurrentForSessionIssuanceAsync(User user, CancellationToken cancellationToken = default) =>
+        Task.FromResult(true);
+
     Task AddAsync(User user, CancellationToken cancellationToken = default);
 }
 
