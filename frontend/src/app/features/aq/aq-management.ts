@@ -1,6 +1,6 @@
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
 import { DatePipe } from '@angular/common';
-import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
@@ -39,10 +39,18 @@ interface ProgramReadiness {
   issues: { code: string; blocking: boolean; presentationTitle?: string }[];
 }
 interface Presentation {
-  presentation: { id: string; title: string; venue?: string };
+  presentation: { id: string; title: string; startAt: string; endAt: string; venue?: string | null };
   versionNo: number;
 }
 interface ResponseCapacity { limit: number | null; historyReconciled: boolean; cumulativeAcceptedCount?: string }
+interface PresentationEdit {
+  source: Presentation;
+  mode: 'edit' | 'duplicate';
+  title: string;
+  venue: string;
+  start: string;
+  end: string;
+}
 interface Campaign { id: string; eventId: string; formDefinitionId: string; enabled: boolean; published: boolean; versionNo: number; responseCapacity?: ResponseCapacity }
 interface Target {
   id: string;
@@ -126,6 +134,12 @@ function updateLabelTranslation(translations: SurveyLabelTranslations | undefine
   return updated.ja == null && updated.en == null ? undefined : updated;
 }
 
+function utcDateTime(value: string): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '';
+  return date.toISOString().slice(0, -1);
+}
+
 class ManagementList<T> {
   readonly items = signal<T[]>([]);
   readonly nextCursor = signal('');
@@ -185,7 +199,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AqQrShare, AqQuestionSettings, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, RouterLink],
+  imports: [AqQrShare, AqQuestionSettings, CdkDrag, CdkDragHandle, CdkDropList, DatePipe, LucideGripVertical, RouterLink],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })
@@ -193,6 +207,10 @@ export class AqManagement {
   protected readonly copy = AQ_WORKSPACE_COPY;
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly presentationEditTitle = viewChild<ElementRef<HTMLInputElement>>('presentationEditTitle');
+  private readonly presentationHeading = viewChild<ElementRef<HTMLElement>>('presentationsHeading');
+  private presentationEditTrigger: HTMLButtonElement | null = null;
   protected readonly data = signal<EventManagement | null>(null);
   protected readonly presentations = new ManagementList<Presentation>(item => item.presentation.id, () => this.clearEventAccess());
   private readonly presentationSearchResults = new ManagementList<Presentation>(item => item.presentation.id, () => this.clearEventAccess());
@@ -224,6 +242,8 @@ export class AqManagement {
   protected readonly venue = signal('');
   protected readonly start = signal('');
   protected readonly end = signal('');
+  protected readonly presentationEdit = signal<PresentationEdit | null>(null);
+  protected readonly presentationConflict = signal(false);
   protected readonly projectId = signal('');
   protected readonly formTitle = signal('');
   protected readonly forms = new ManagementList<FormSummary>(item => item.id, () => this.clearEventAccess());
@@ -314,6 +334,7 @@ export class AqManagement {
       takeUntilDestroyed(),
     ).subscribe(id => {
       this.id = id;
+      this.cancelPresentationEdit();
       this.presentationSearchText.set('');
       this.presentationSearch.set('');
       this.projectId.set('');
@@ -453,6 +474,7 @@ export class AqManagement {
 
   private clearEventAccess(): void {
     ++this.generation;
+    this.cancelPresentationEdit();
     this.data.set(null);
     this.busy.set(false);
     this.projectId.set('');
@@ -609,6 +631,99 @@ export class AqManagement {
       this.start.set('');
       this.end.set('');
     });
+  }
+
+  protected beginPresentationEdit(source: Presentation, trigger?: HTMLButtonElement, mode: PresentationEdit['mode'] = 'edit'): void {
+    if (this.busy() || !utcDateTime(source.presentation.startAt) || !utcDateTime(source.presentation.endAt)) return;
+    if (trigger) this.presentationEditTrigger = trigger;
+    const { title, venue, startAt, endAt } = source.presentation;
+    const duplicateTitle = title + this.copy.presentationDuplicateSuffix;
+    this.presentationConflict.set(false);
+    this.presentationEdit.set({ source, mode,
+      title: mode === 'duplicate' && duplicateTitle.length <= 200 ? duplicateTitle : title,
+      venue: venue ?? '', start: utcDateTime(startAt), end: utcDateTime(endAt) });
+    afterNextRender(() => this.presentationEditTitle()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  protected updatePresentationEdit(field: 'title' | 'venue' | 'start' | 'end', value: string): void {
+    this.presentationEdit.update(edit => edit && { ...edit, [field]: value });
+  }
+
+  protected cancelPresentationEdit(restoreFocus = false): void {
+    const trigger = this.presentationEditTrigger;
+    this.presentationEditTrigger = null;
+    this.presentationEdit.set(null);
+    this.presentationConflict.set(false);
+    if (restoreFocus) {
+      afterNextRender(() => {
+        const destination = trigger?.isConnected ? trigger : this.presentationHeading()?.nativeElement;
+        destination?.focus();
+      }, { injector: this.injector });
+    }
+  }
+
+  protected reloadPresentationEdit(): void {
+    const edit = this.presentationEdit();
+    if (!edit || edit.mode !== 'edit') return;
+    const id = edit.source.presentation.id;
+    this.act(this.api.read<Presentation>(this.presentationPath(id)), this.copy.presentationReloaded, result => {
+      this.replacePresentation(result);
+      this.beginPresentationEdit(result);
+    }, false, error => this.handlePresentationEditError(error));
+  }
+
+  protected savePresentationEdit(event: Event): void {
+    event.preventDefault();
+    const edit = this.presentationEdit();
+    if (!edit || this.busy() || this.presentationConflict()) return;
+    const { id, startAt, endAt } = edit.source.presentation;
+    const title = edit.title.trim();
+    const venue = edit.venue.trim();
+    const unchangedStart = edit.start === utcDateTime(startAt);
+    const unchangedEnd = edit.end === utcDateTime(endAt);
+    const start = new Date(unchangedStart ? startAt : edit.start + 'Z');
+    const end = new Date(unchangedEnd ? endAt : edit.end + 'Z');
+    if (!title || title.length > 200 || venue.length > 300 || !(start < end)) {
+      this.failed.set(true);
+      return;
+    }
+    const schedule = {
+      title, venue: venue || null,
+      startAt: unchangedStart ? startAt : start.toISOString(),
+      endAt: unchangedEnd ? endAt : end.toISOString(),
+    };
+    const duplicate = edit.mode === 'duplicate';
+    const request = duplicate
+      ? this.api.command<Presentation>('POST', this.eventPath() + '/presentations', { schedule })
+      : this.api.command<Presentation>('PATCH', this.presentationPath(id), { expectedVersionNo: edit.source.versionNo, schedule });
+    this.act(request, duplicate ? this.copy.presentationDuplicated : this.copy.presentationSaved, () => {
+      this.cancelPresentationEdit();
+      this.programReadiness.set(null);
+      this.reloadPresentationLists();
+    }, false, error => this.handlePresentationEditError(error, !duplicate));
+  }
+
+  private presentationPath(id: string): string {
+    return this.eventPath() + '/presentations/' + aqSegment(id);
+  }
+
+  private replacePresentation(item: Presentation): void {
+    const replace = (rows: Presentation[]) => rows.map(row => row.presentation.id === item.presentation.id ? item : row);
+    this.presentations.items.update(replace);
+    this.presentationSearchResults.items.update(replace);
+  }
+
+  private reloadPresentationLists(): void {
+    this.presentations.loadFirst(this.api.read<Page<Presentation>>(this.eventPath() + '/presentations'),
+      this.destroyRef, () => this.failed.set(true));
+    if (this.data() && this.presentationSearch()) this.loadPresentationSearch();
+    afterNextRender(() => this.presentationHeading()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  private handlePresentationEditError(error: unknown, edit = true): void {
+    const { httpStatus } = normalizeApiError(error);
+    if (edit && httpStatus === 409) this.presentationConflict.set(true);
+    if (isAccessLost(error)) this.clearEventAccess();
   }
 
   protected rotateProgram(): void {
