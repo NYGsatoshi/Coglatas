@@ -9,6 +9,7 @@ import { AqApi, ManageableEventCandidate, Page, SurveyField, aqSegment } from '.
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
+import { currentSurveyOrderAlgorithmVersion } from './aq-attempt-order';
 import { AqQrShare } from './aq-qr-share';
 import { formatReceptionTime, receptionInstant } from './aq-reception-time';
 import { AqQuestionSettingChange, AqQuestionSettings, validQuestionSettings } from './aq-question-settings';
@@ -82,11 +83,12 @@ function sameAnswerContract(previous: SurveyField, next: SurveyField): boolean {
   if (previous.fieldKey !== next.fieldKey || previous.type !== next.type || previous.required !== next.required) return false;
   const earlier = previous.constraints;
   const later = next.constraints;
-  if (Boolean(earlier) !== Boolean(later)) return false;
-  if (earlier && later) {
-    const keys = new Set([...Object.keys(earlier), ...Object.keys(later)] as (keyof typeof earlier)[]);
-    if ([...keys].some(key => (earlier[key] ?? undefined) !== (later[key] ?? undefined))) return false;
-  }
+  if (earlier?.choiceOrderVersion == null && later?.choiceOrderVersion == null &&
+      Boolean(earlier) !== Boolean(later)) return false;
+  type ConstraintKey = keyof NonNullable<SurveyField['constraints']>;
+  const keys = new Set([...Object.keys(earlier ?? {}), ...Object.keys(later ?? {})] as ConstraintKey[]);
+  if ([...keys].some(key => key !== 'choiceOrderVersion' &&
+      (earlier?.[key] ?? undefined) !== (later?.[key] ?? undefined))) return false;
 
   const previousOptions = previous.options ?? [];
   const nextOptions = next.options ?? [];
@@ -96,6 +98,7 @@ function sameAnswerContract(previous: SurveyField, next: SurveyField): boolean {
 
 function sameQuestion(previous: SurveyField, next: SurveyField): boolean {
   return previous.label === next.label && sameAnswerContract(previous, next)
+    && previous.constraints?.choiceOrderVersion === next.constraints?.choiceOrderVersion
     && (previous.options ?? []).every((option, index) => option.label === next.options?.[index]?.label);
 }
 
@@ -791,6 +794,17 @@ export class AqManagement {
 
       const constraints = { ...field.constraints, [change.key]: change.value };
       return { ...field, constraints: Object.values(constraints).some(value => value !== undefined) ? constraints : undefined };
+    }));
+  }
+
+  protected setChoiceOrder(key: string, enabled: boolean): void {
+    if (this.busy()) return;
+    this.updateQuestions(fields => fields.map(field => {
+      if (field.fieldKey !== key || !this.isChoiceField(field)) return field;
+      const constraints = { ...field.constraints };
+      if (enabled) constraints.choiceOrderVersion = currentSurveyOrderAlgorithmVersion;
+      else delete constraints.choiceOrderVersion;
+      return { ...field, constraints: Object.keys(constraints).length ? constraints : undefined };
     }));
   }
 

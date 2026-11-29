@@ -7,6 +7,7 @@ import { AnswerValue, AqApi, PublicSurvey, ReceptionReason, Submission, SurveyFi
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqPublicLanguage } from './aq-public-language';
 import { AQ_PUBLIC_COPY, RECEPTION_REASONS, localizePublicNotice } from './aq-public-copy';
+import { orderSurveyShuffleGroup } from './aq-attempt-order';
 import { createCryptographicUuid } from '../../core/security/client-id';
 
 type SubmissionState = 'ready' | 'review' | 'checking' | 'closed' | 'sending' | 'pending' | 'expired' | 'accepted' | 'rejected';
@@ -52,6 +53,7 @@ export class AqPublicSurvey {
   private code = '';
   private generation = 0;
   private attempt?: Attempt;
+  private choiceOrderSeed?: { storageKey: string; value: string };
 
   constructor() {
     inject(ActivatedRoute).paramMap.pipe(
@@ -80,18 +82,74 @@ export class AqPublicSurvey {
     this.loadFailed.set(false);
     this.survey.set(null);
     this.api.form(this.code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: survey => {
-        if (generation !== this.generation) return;
-        this.survey.set(survey);
-        this.marked.set(this.readMarker(survey.localMarkerKey));
-        this.loading.set(false);
-      },
-      error: () => {
-        if (generation !== this.generation) return;
-        this.loading.set(false);
-        this.loadFailed.set(true);
-      },
+      next: survey => this.applyChoiceOrder(survey, generation,
+        ordered => this.finishLoad(ordered, generation), () => this.failLoad(generation)),
+      error: () => this.failLoad(generation),
     });
+  }
+
+  private applyChoiceOrder(survey: PublicSurvey, generation: number, ready: (survey: PublicSurvey) => void, failed: () => void): void {
+    if (generation !== this.generation) return;
+    if (survey.receptionState === 'closed' || !survey.fields.some(field => field.constraints?.choiceOrderVersion != null)) {
+      ready(survey);
+      return;
+    }
+    void this.orderChoices(survey).then(
+      ordered => { if (generation === this.generation) ready(ordered); },
+      () => { if (generation === this.generation) failed(); },
+    );
+  }
+
+  private finishLoad(survey: PublicSurvey, generation: number): void {
+    if (generation !== this.generation) return;
+    this.survey.set(survey);
+    this.marked.set(this.readMarker(survey.localMarkerKey));
+    this.loading.set(false);
+  }
+
+  private failLoad(generation: number): void {
+    if (generation !== this.generation) return;
+    this.loading.set(false);
+    this.loadFailed.set(true);
+  }
+
+  private async orderChoices(survey: PublicSurvey): Promise<PublicSurvey> {
+    const seed = this.seedForChoices(survey);
+    const fields = await Promise.all(survey.fields.map(async field => {
+      const version = field.constraints?.choiceOrderVersion;
+      if (version == null) return field;
+      if (!field.options?.length || (field.type !== 'singleChoice' && field.type !== 'multipleChoice')) {
+        throw new Error('A choice order version requires a published choice question.');
+      }
+
+      const slots = field.options.map(option => ({ key: option.optionKey, option }));
+      const ordered = await orderSurveyShuffleGroup(version, seed, 'choices', field.fieldKey, slots);
+      return { ...field, options: ordered.map(slot => slot.option) };
+    }));
+    return { ...survey, fields };
+  }
+
+  private seedForChoices(survey: PublicSurvey): string {
+    const storageKey = 'coglatas.aq.order.' + JSON.stringify([survey.localMarkerKey, survey.versionRef]);
+    if (this.choiceOrderSeed?.storageKey === storageKey) return this.choiceOrderSeed.value;
+
+    let value: string | null = null;
+    try {
+      value = sessionStorage.getItem(storageKey);
+    } catch {
+      // Sessions without usable storage can still keep a stable order in memory.
+    }
+    if (!value || !/^[0-9a-f-]{36}$/u.test(value)) {
+      value = createCryptographicUuid();
+      try {
+        sessionStorage.setItem(storageKey, value);
+      } catch {
+        // This reference affects display only. Answers remain in memory.
+      }
+    }
+
+    this.choiceOrderSeed = { storageKey, value };
+    return value;
   }
 
   protected displayNotice(notice: string): string {
@@ -166,38 +224,43 @@ export class AqPublicSurvey {
     const generation = this.generation;
     this.confirmationUnavailable.set(false);
     this.state.set('checking');
+    const failed = () => {
+      if (generation !== this.generation) return;
+      this.confirmationUnavailable.set(true);
+      this.showOutcome('review');
+    };
     this.api.form(this.code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: current => {
         if (generation !== this.generation) return;
-        this.reviewBody.set(null);
-        this.survey.set(current);
-        this.marked.set(this.readMarker(current.localMarkerKey));
-        if (current.receptionState === 'closed') {
-          this.submissionClosedReason.set(current.receptionReason);
-          this.showOutcome('closed');
-          return;
-        }
-        if (current.versionRef !== body.versionRef || current.schemaDigest !== body.schemaDigest ||
-            current.title !== previous.title || current.nameMode !== previous.nameMode ||
-            current.accountOptInAvailable !== previous.accountOptInAvailable) {
-          this.answers.set(new Map());
-          this.displayName.set('');
-          this.consent.set(false);
-          this.formChanged.set(true);
-          this.showOutcome('ready');
-          return;
-        }
-        if (this.marked()) {
-          this.state.set('ready');
-          return;
-        }
-        this.startAttempt(body);
+        const sameSchema = current.versionRef === body.versionRef && current.schemaDigest === body.schemaDigest;
+        const applyCurrent = (offered: PublicSurvey) => {
+          this.reviewBody.set(null);
+          this.survey.set(offered);
+          this.marked.set(this.readMarker(offered.localMarkerKey));
+          if (offered.receptionState === 'closed') {
+            this.submissionClosedReason.set(offered.receptionReason);
+            this.showOutcome('closed');
+            return;
+          }
+          if (!sameSchema || offered.title !== previous.title || offered.nameMode !== previous.nameMode ||
+              offered.accountOptInAvailable !== previous.accountOptInAvailable) {
+            this.answers.set(new Map());
+            this.displayName.set('');
+            this.consent.set(false);
+            this.formChanged.set(true);
+            this.showOutcome('ready');
+            return;
+          }
+          if (this.marked()) {
+            this.state.set('ready');
+            return;
+          }
+          this.startAttempt(body);
+        };
+        if (sameSchema) applyCurrent({ ...current, fields: previous.fields });
+        else this.applyChoiceOrder(current, generation, applyCurrent, failed);
       },
-      error: () => {
-        if (generation !== this.generation) return;
-        this.confirmationUnavailable.set(true);
-        this.showOutcome('review');
-      },
+      error: failed,
     });
   }
 

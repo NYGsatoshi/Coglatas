@@ -123,6 +123,7 @@ export const AQ_WORKSPACE_COPY = {
   },
   optionLabel: '選択肢',
   addOption: '選択肢を追加',
+  shuffleChoices: '選択肢をランダムな順番で表示する',
   removeOption: '選択肢を削除',
   missingQuestionLabels: 'すべての設問と選択肢に名前を入力してください。',
   questionSettings: '入力条件',

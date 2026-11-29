@@ -408,7 +408,7 @@ public sealed partial class AqSurveyManagementService
             return false;
         foreach (var item in inputs)
         {
-            if (!TryWireEnum(item.Type, out SurveyFieldType type))
+            if (!TryWireEnum(item.Type, out SurveyFieldType type) || item.Constraints?.SupportsChoiceOrder(type) == false)
                 return false;
             result.Add(new SurveyField(item.FieldKey, item.Label, type, item.Required, item.Options ?? [], item.Constraints));
         }

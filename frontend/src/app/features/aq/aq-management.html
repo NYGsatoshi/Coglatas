@@ -278,6 +278,11 @@
               <app-aq-question-settings [field]="field" [busy]="busy()"
                 (changed)="setQuestionSetting(field.fieldKey, $event)" />
               @if (isChoiceField(field)) {
+                <label>
+                  <input type="checkbox" data-testid="aq-choice-order" [checked]="!!field.constraints?.choiceOrderVersion"
+                    [disabled]="busy()" (change)="setChoiceOrder(field.fieldKey, $any($event.target).checked)">
+                  {{ copy.shuffleChoices }}
+                </label>
                 <ul cdkDropList [cdkDropListData]="field.options ?? []" [cdkDropListDisabled]="busy()"
                   data-testid="aq-option-drop-list" (cdkDropListDropped)="dropOption(field.fieldKey, $event)">
                   @for (option of field.options; track option.optionKey; let optionIndex = $index) {
