@@ -41,14 +41,24 @@ class YamlNode
   def scalar
     scalar? ? value : nil
   end
+
+  def to_data
+    return value.transform_values(&:to_data) if map?
+    return value.map(&:to_data) if seq?
+
+    value
+  end
 end
 
 class WorkflowYamlParser
   class ParseError < StandardError; end
 
   def self.parse(path)
-    text = path.read(encoding: 'UTF-8')
-    stream = Psych.parse_stream(text, filename: path.to_s)
+    parse_text(path.read(encoding: 'UTF-8'), path.to_s)
+  end
+
+  def self.parse_text(text, filename)
+    stream = Psych.parse_stream(text, filename: filename)
     docs = stream.children
     raise ParseError, 'YAML must contain exactly one document' unless docs.length == 1
 

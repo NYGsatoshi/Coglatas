@@ -102,10 +102,9 @@ jobs:
 
     def test_routed_prerequisite_requires_always_aggregate(self) -> None:
         registry = registry_for_contexts("performance-fast")
-        errors = guard.required_check_errors(
-            ".github/workflows/performance-api.yml", self.routed_workflow(), registry
-        )
-        self.assertEqual([], errors)
+        workflow = self.routed_workflow()
+        for text in (workflow, workflow.replace("    if:", "    'if':")):
+            self.assertEqual([], guard.required_check_errors(".github/workflows/performance-api.yml", text, registry))
         errors = guard.required_check_errors(
             ".github/workflows/performance-api.yml", self.routed_workflow("success()"), registry
         )
@@ -171,8 +170,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 """
-        errors = guard.required_check_errors(".github/workflows/publication-readiness.yml", text, REGISTRY)
-        self.assertTrue(any("job-level if" in error for error in errors))
+        for key in ("if", "'if'", '"if"', r'"i\x66"', '"IF"'):
+            with self.subTest(key=key):
+                workflow = text.replace("    if:", f"    {key}:")
+                errors = guard.required_check_errors(".github/workflows/publication-readiness.yml", workflow, REGISTRY)
+                self.assertTrue(any("job-level if" in error for error in errors), errors)
+
+        duplicate = text.replace("    if:", "    if: always()\n    'if':")
+        errors = guard.required_check_errors(".github/workflows/publication-readiness.yml", duplicate, REGISTRY)
+        self.assertTrue(any("duplicate mapping key" in error for error in errors), errors)
 
     def test_needs_is_rejected(self) -> None:
         text = """
@@ -259,7 +265,7 @@ jobs:
     runs-on: ubuntu-latest
   dotnet-build:
     name: .NET build producer
-    needs:
+    "needs":
       - changes
     runs-on: ubuntu-latest
   build-test:
@@ -282,7 +288,7 @@ jobs:
   dotnet-build:
     name: .NET build producer
     needs: changes
-    needs:
+    "needs":
       - changes
     runs-on: ubuntu-latest
   build-test:
@@ -292,7 +298,7 @@ jobs:
     timeout-minutes: 120
 """
         errors = guard.required_check_errors(".github/workflows/ci.yml", text, BUILD_REGISTRY)
-        self.assertTrue(any("duplicate job keys" in error or "invalid needs" in error for error in errors))
+        self.assertTrue(any("duplicate mapping key" in error for error in errors), errors)
 
     def test_declared_prerequisite_with_job_if_is_rejected(self) -> None:
         text = """
