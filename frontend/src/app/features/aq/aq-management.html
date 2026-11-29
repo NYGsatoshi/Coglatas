@@ -72,6 +72,15 @@
         @if (event.settings.programPublished) {
           <button type="button" (click)="downloadProgramQr('png')">{{ copy.downloadProgramQr }} PNG</button>
           <button type="button" (click)="downloadProgramQr('svg')">{{ copy.downloadProgramQr }} SVG</button>
+          <label>{{ copy.programQrPrintLayout }}
+            <select #programPrintLayout data-testid="aq-program-print-layout">
+              <option value="compact">{{ copy.programQrPrintCompact }}</option>
+              <option value="poster">{{ copy.programQrPrintPoster }}</option>
+            </select>
+          </label>
+          <button type="button" data-testid="aq-program-print" (click)="downloadProgramQr('pdf', programPrintLayout.value)">
+            {{ copy.programQrPrint }}
+          </button>
         }
         @if (programCode()) { <p><a [routerLink]="['/aq/events', programCode()]">発表一覧の公開リンク</a></p> }
       </fieldset>

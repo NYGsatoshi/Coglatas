@@ -307,8 +307,11 @@ public sealed class AqOperatorHostedPostgreSqlTests
             }))
                 Assert.Equal(HttpStatusCode.BadRequest, invalidOffset.StatusCode);
             var programQrPath = eventRoute + "/program-code/qr-export";
+            var programPdfPath = programQrPath + "?format=pdf";
             using (var unissuedQr = await host.Client.GetAsync(programQrPath))
                 Assert.Equal(HttpStatusCode.NotFound, unissuedQr.StatusCode);
+            using (var unissuedPdf = await host.Client.GetAsync(programPdfPath))
+                Assert.Equal(HttpStatusCode.NotFound, unissuedPdf.StatusCode);
             var program = await WriteAsync(host.Client, HttpMethod.Post, eventRoute + "/program-code/rotate", new
             {
                 expectedVersionNo = configuredProgram.GetProperty("versionNo").GetInt64()
@@ -331,11 +334,29 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 Assert.Equal("event-program-qr.svg", svgQr.Content.Headers.ContentDisposition?.FileNameStar);
                 Assert.Equal(Coglatas.Web.Models.AqQrDocuments.Svg(programUrl.AbsoluteUri), await svgQr.Content.ReadAsByteArrayAsync());
             }
-            using (var invalidQr = await host.Client.GetAsync(programQrPath + "?format=pdf"))
+            using (var guestPdf = await guest.GetAsync(programPdfPath))
+                Assert.Equal(HttpStatusCode.Unauthorized, guestPdf.StatusCode);
+            foreach (var invalidQuery in new[] { "?format=pdf&layout=unknown", "?format=svg&layout=poster", "?format=jpg" })
+            {
+                using var invalidQr = await host.Client.GetAsync(programQrPath + invalidQuery);
                 Assert.Equal(HttpStatusCode.BadRequest, invalidQr.StatusCode);
+            }
             var otherPublicPath = "/api/v1/public/surveys/" + otherCode;
             var otherForm = await GetAsync(guest, otherPublicPath);
             var listing = await GetAsync(guest, publicProgramPath);
+            var programTitle = listing.TryGetProperty("title", out var title) ? title.GetString() : null;
+            var pdfTitle = string.IsNullOrWhiteSpace(programTitle) ? "Event program" : $"Event program: {programTitle}";
+            var pdfUrl = new Uri(host.Client.BaseAddress!, "/app/aq/events/" + program.GetProperty("entryRef").GetString()).AbsoluteUri;
+            foreach (var layout in new[] { Coglatas.Web.Models.AqQrPrintLayout.Compact, Coglatas.Web.Models.AqQrPrintLayout.Poster })
+            {
+                var route = layout == Coglatas.Web.Models.AqQrPrintLayout.Poster ? programPdfPath + "&layout=poster" : programPdfPath;
+                using var pdf = await host.Client.GetAsync(route);
+                Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
+                Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
+                Assert.True(pdf.Headers.CacheControl?.NoStore is true);
+                Assert.Equal("event-program-qr.pdf", pdf.Content.Headers.ContentDisposition?.FileNameStar);
+                Assert.Equal(Coglatas.Web.Models.AqQrDocuments.Pdf([(pdfTitle, pdfUrl)], layout), await pdf.Content.ReadAsByteArrayAsync());
+            }
             var publicPresentation = Assert.Single(listing.GetProperty("presentations").EnumerateArray());
             Assert.Equal(code, publicPresentation.GetProperty("surveyEntryRef").GetString());
             Assert.Equal("合成発表", publicPresentation.GetProperty("title").GetString());
@@ -520,6 +541,8 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(HttpStatusCode.NotFound, revokedQr.StatusCode);
             using (var revokedSvgQr = await host.Client.GetAsync(programQrPath + "?format=svg"))
                 Assert.Equal(HttpStatusCode.NotFound, revokedSvgQr.StatusCode);
+            using (var revokedPdf = await host.Client.GetAsync(programPdfPath + "&layout=poster"))
+                Assert.Equal(HttpStatusCode.NotFound, revokedPdf.StatusCode);
             using (var revokedLink = await guest.GetAsync(publicProgramPath))
                 Assert.Equal(HttpStatusCode.NotFound, revokedLink.StatusCode);
 

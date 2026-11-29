@@ -37,9 +37,9 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
         Respond(await service.ChangeProgramCodeAsync(eventId, request, rotate: false, ct));
 
     [HttpGet("events/{eventId:guid}/program-code/qr-export")]
-    [ProducesResponseType<Stream>(StatusCodes.Status200OK, "image/png", "image/svg+xml")]
+    [ProducesResponseType<Stream>(StatusCodes.Status200OK, "image/png", "image/svg+xml", "application/pdf")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
-    public async Task<IActionResult> ExportProgramQr(Guid eventId, CancellationToken ct, string format = "png")
+    public async Task<IActionResult> ExportProgramQr(Guid eventId, CancellationToken ct, string format = "png", string? layout = null)
     {
         if (!configuration.GetValue<bool>("AQ:EnablePublicSurveys"))
             return Respond(Result<byte[]>.Failure(new ApplicationErrorDetail("NotFound", "The resource was not found.")));
@@ -47,12 +47,21 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
         var selected = await service.ReadProgramQrEntryAsync(eventId, ct);
         if (!selected.IsSuccess)
             return Respond(selected);
-        if (format is not ("png" or "svg"))
-            return Respond(Result<byte[]>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select a QR format.")));
+        if (format is not ("png" or "svg" or "pdf") ||
+            (layout is not null && (format != "pdf" || layout is not ("compact" or "poster"))))
+            return Respond(Result<byte[]>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select a QR format and a supported PDF layout.")));
         if (!TryGetOrigin(out var origin))
             return Respond(Result<byte[]>.Failure(new ApplicationErrorDetail("InvalidStateTransition", "A trusted public application origin is required.")));
 
-        var url = new Uri(origin, "/app/aq/events/" + selected.Value!).AbsoluteUri;
+        var entry = selected.Value!;
+        var url = new Uri(origin, "/app/aq/events/" + entry.EntryRef).AbsoluteUri;
+        if (format == "pdf")
+        {
+            var title = string.IsNullOrWhiteSpace(entry.Title) ? "Event program" : $"Event program: {entry.Title}";
+            var printLayout = layout == "poster" ? AqQrPrintLayout.Poster : AqQrPrintLayout.Compact;
+            return File(AqQrDocuments.Pdf([(title, url)], printLayout), "application/pdf", "event-program-qr.pdf");
+        }
+
         return format == "svg"
             ? File(AqQrDocuments.Svg(url), "image/svg+xml", "event-program-qr.svg")
             : File(AqQrDocuments.Png(url), "image/png", "event-program-qr.png");

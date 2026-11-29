@@ -1064,6 +1064,31 @@ describe('AqManagement workspace navigation', () => {
     }
   });
 
+  it('downloads a published Event program PDF in the selected A4 layout', async () => {
+    download.mockReturnValue(of(new Blob(['%PDF-1.4'], { type: 'application/pdf' })));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      const harness = await RouterTestingHarness.create('/manage/event');
+      const root = harness.routeNativeElement!;
+      expect(root.querySelector('[data-testid="aq-program-print"]')).toBeNull();
+
+      programPublished = true;
+      root.querySelector<HTMLButtonElement>('[data-testid="aq-refresh-management"]')!.click();
+      harness.detectChanges();
+      const layout = root.querySelector<HTMLSelectElement>('[data-testid="aq-program-print-layout"]')!;
+      const button = root.querySelector<HTMLButtonElement>('[data-testid="aq-program-print"]')!;
+      expect(layout.value).toBe('compact');
+      button.click();
+      expect(download).toHaveBeenLastCalledWith('events/event/program-code/qr-export', { format: 'pdf' });
+      layout.value = 'poster';
+      button.click();
+      expect(download).toHaveBeenLastCalledWith('events/event/program-code/qr-export', { format: 'pdf', layout: 'poster' });
+      expect(click).toHaveBeenCalledTimes(2);
+    } finally {
+      click.mockRestore();
+    }
+  });
+
   it('downloads a campaign PDF in the selected layout without filtering by the selected target', async () => {
     download.mockReturnValue(of(new Blob(['%PDF-1.4'], { type: 'application/pdf' })));
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
