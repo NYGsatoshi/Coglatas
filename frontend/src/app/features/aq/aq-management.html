@@ -161,7 +161,10 @@
         <ul class="aq-list">
           @for (field of fields(); track field.fieldKey; let i = $index) {
             <li>
-              <label>設問 {{ i + 1 }} <input type="text" [value]="field.label" (input)="renameField(field.fieldKey, $any($event.target).value)"></label>
+              <label>設問 {{ i + 1 }}
+                <input type="text" [value]="field.label" [readOnly]="busy()"
+                  (input)="renameField(field.fieldKey, $any($event.target).value)">
+              </label>
               <p class="aq-meta">{{ copy.fieldTypes[field.type] }} · {{ field.required ? copy.required : copy.optional }}</p>
               <app-aq-question-settings [field]="field" [busy]="busy()"
                 (changed)="setQuestionSetting(field.fieldKey, $event)" />
