@@ -1416,7 +1416,9 @@ describe('AqManagement workspace navigation', () => {
     harness.detectChanges();
     expect(section.lang).toBe('en');
     expect(root.querySelector('section.aq-page')?.getAttribute('lang')).toBe('ja');
-    expect(root.querySelector('#aq-management-roster')?.textContent).toBe('名簿の取り込み');
+    const rosterHeading = root.querySelector<HTMLElement>('#aq-management-roster')!;
+    expect(rosterHeading.textContent).toBe('Import roster');
+    expect(rosterHeading.lang).toBe('en');
     expect(search.labels?.[0].textContent).toContain('Presentation title or venue');
     expect(title.labels?.[0].textContent).toContain('Presentation title');
     expect(startInput.labels?.[0].textContent).toContain('Start (UTC)');
@@ -1446,6 +1448,8 @@ describe('AqManagement workspace navigation', () => {
     i18n.setLocale('ja');
     harness.detectChanges();
     expect(section.querySelector('[role=status]')?.textContent).toBe('発表の変更を保存しました。');
+    expect(rosterHeading.textContent).toBe('名簿の取り込み');
+    expect(rosterHeading.lang).toBe('ja');
     i18n.setLocale(initialLocale);
   });
 
