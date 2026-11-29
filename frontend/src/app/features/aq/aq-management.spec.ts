@@ -162,6 +162,36 @@ describe('AqManagement workspace navigation', () => {
     expect(fields[1].options?.map(option => option.optionKey)).toEqual(['a', 'b']);
   });
 
+  it('prevents invalid text constraints from publishing and keeps the question key on a valid edit', async () => {
+    command.mockReturnValue(of({ id: 'new-version' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+    const widget = root.querySelector('app-aq-question-settings')!;
+    widget.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+    const update = (setting: string, value: string) => {
+      const input = widget.querySelector<HTMLInputElement>(`[data-setting="${setting}"]`)!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      harness.detectChanges();
+    };
+    update('minLength', '5');
+    update('maxLength', '3');
+    const publish = root.querySelector<HTMLButtonElement>('[data-testid="aq-publish-common"]')!;
+    expect(publish.disabled).toBe(true);
+    expect(command).not.toHaveBeenCalled();
+
+    update('maxLength', '10');
+    expect(publish.disabled).toBe(false);
+    publish.click();
+    const [, , request] = command.mock.calls[0];
+    expect(request.fields[0]).toMatchObject({
+      fieldKey: 'first', label: 'First', required: false, constraints: { minLength: 5, maxLength: 10 },
+    });
+    expect(fields[0].constraints).toBeUndefined();
+  });
+
   it('follows each management list cursor at page 26 and retains prior selections', async () => {
     const paths = {
       presentations: 'events/event/presentations',

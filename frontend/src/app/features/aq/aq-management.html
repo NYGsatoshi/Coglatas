@@ -146,6 +146,8 @@
             <li>
               <label>設問 {{ i + 1 }} <input type="text" [value]="field.label" (input)="renameField(field.fieldKey, $any($event.target).value)"></label>
               <p class="aq-meta">{{ copy.fieldTypes[field.type] }} · {{ field.required ? copy.required : copy.optional }}</p>
+              <app-aq-question-settings [field]="field" [busy]="busy()"
+                (changed)="setQuestionSetting(field.fieldKey, $event)" />
               @if (isChoiceField(field)) {
                 <ul>
                   @for (option of field.options; track option.optionKey; let optionIndex = $index) {
@@ -208,12 +210,13 @@
         </form>
         <label>版を更新する理由 <input type="text" [value]="versionReason()" (input)="versionReason.set($any($event.target).value)"></label>
         @if (invalidQuestionLabels()) { <p role="status">{{ copy.missingQuestionLabels }}</p> }
+        @if (invalidQuestionSettings()) { <p role="status">{{ copy.invalidQuestionSettings }}</p> }
         <div class="aq-actions">
           @if (editingKind() === 'common') {
             <button type="button" data-testid="aq-publish-common"
-              [disabled]="busy() || !fields().length || invalidQuestionLabels()" (click)="publishQuestions('common')">共通設問を公開</button>
+              [disabled]="busy() || !fields().length || invalidQuestionLabels() || invalidQuestionSettings()" (click)="publishQuestions('common')">共通設問を公開</button>
           } @else {
-            <button type="button" [disabled]="busy() || !targetId() || invalidQuestionLabels()" (click)="publishQuestions('target')">この発表の追加設問を公開</button>
+            <button type="button" [disabled]="busy() || !targetId() || invalidQuestionLabels() || invalidQuestionSettings()" (click)="publishQuestions('target')">この発表の追加設問を公開</button>
           }
           @if (editingKind() === 'common' && formId()) {
             <button type="button" [disabled]="busy()" (click)="createCampaign()">このフォームでアンケートを作る</button>
