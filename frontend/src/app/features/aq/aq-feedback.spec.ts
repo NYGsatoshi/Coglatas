@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { EMPTY, of, Subject, throwError } from 'rxjs';
+import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { AqApi } from './aq-api';
 import { AqFeedbackDetail, AqFeedbackInbox } from './aq-feedback';
@@ -10,6 +11,7 @@ import { AqFeedbackDetail, AqFeedbackInbox } from './aq-feedback';
 describe('AQ historical answer labels', () => {
   let feedbackClearer: (() => void) | undefined;
   let summaryMode: 'empty' | 'available' | 'withdrawn' | 'revoked';
+  let exportState: 'ready' | 'queued';
   const answerRow = {
     id: 'synthetic-response',
     presentationId: 'presentation',
@@ -57,6 +59,7 @@ describe('AQ historical answer labels', () => {
     queriedFeedback.mockClear();
     feedbackClearer = undefined;
     summaryMode = 'empty';
+    exportState = 'ready';
     TestBed.configureTestingModule({
       providers: [
         provideRouter([
@@ -112,7 +115,7 @@ describe('AQ historical answer labels', () => {
                 case 'me/presentation-feedback':
                   return of({ items: [{ presentation: { id: 'presentation' }, capabilities: { exportAggregate: true } }] });
                 case 'presentation-feedback-exports/export':
-                  return of({ state: 'ready' });
+                  return of({ state: exportState });
                 case 'feedback/inbox':
                   return of({
                     unreadCount: 1,
@@ -177,6 +180,38 @@ describe('AQ historical answer labels', () => {
     } finally {
       linkClick.mockRestore();
       createUrl.mockRestore();
+    }
+  });
+
+  it('switches the protected export controls and current status between English and Japanese', async () => {
+    const i18n = TestBed.inject(I18nService);
+    const original = i18n.locale();
+    exportState = 'queued';
+    try {
+      i18n.setLocale('en');
+      const harness = await RouterTestingHarness.create('/feedback/presentation');
+      const root = harness.routeNativeElement!;
+      const button = (label: string) => [...root.querySelectorAll('button')]
+        .find(item => item.textContent?.trim() === label);
+      const prepare = button('Prepare summary export')!;
+      expect(prepare.closest('[lang]')?.getAttribute('lang')).toBe('en');
+      expect(button('Prepare detailed export')).toBeUndefined();
+      expect(button('Check and save JSON')).toBeUndefined();
+      prepare.click();
+      harness.detectChanges();
+      button('Check and save JSON')!.click();
+      harness.detectChanges();
+      expect(root.querySelector('[role="status"][lang="en"]')?.textContent).toBe('Preparing the export.');
+      expect(command).toHaveBeenCalledTimes(1);
+      expect(download).not.toHaveBeenCalled();
+
+      i18n.setLocale('ja');
+      harness.detectChanges();
+      expect(button('JSONを確認・保存')?.closest('[lang]')?.getAttribute('lang')).toBe('ja');
+      expect(root.querySelector('[role="status"][lang="ja"]')?.textContent).toBe('出力を準備中です。');
+      expect(command).toHaveBeenCalledTimes(1);
+    } finally {
+      i18n.setLocale(original);
     }
   });
 
