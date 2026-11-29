@@ -88,6 +88,28 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('compares edited draft fields and order with a published version without changing the draft', async () => {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+    root.querySelectorAll<HTMLButtonElement>('[data-testid="aq-question-move-up"]')[1].click();
+    harness.detectChanges();
+    const label = root.querySelector<HTMLButtonElement>('[data-testid="aq-question-duplicate"]')!
+      .closest('li')!.querySelector<HTMLInputElement>('label input')!;
+    label.value = 'Edited label';
+    label.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+
+    select(harness, 'aq-compare-version', 'version');
+    const comparison = root.querySelector('[data-testid="aq-question-differences"]')!;
+    expect(comparison.textContent).toContain('変更 Edited label');
+    expect(comparison.textContent).toContain('以前 Second');
+    expect(comparison.textContent).toContain('順序変更 First');
+    expect(label.value).toBe('Edited label');
+    expect(command).not.toHaveBeenCalled();
+  });
+
   it('saves a revisioned server draft and retains local fields when a save conflicts', async () => {
     read.mockImplementation(path => path === 'forms/form/question-draft'
       ? of({ revision: 4, questions: [{ field: fields[0], versionNo: 4 }] })

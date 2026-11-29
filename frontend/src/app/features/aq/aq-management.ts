@@ -34,6 +34,7 @@ interface FormSummary { id: string; title: string; versionNo: number }
 interface QuestionVersion { id: string; versionNo: number; state: string }
 interface DraftQuestion { field: SurveyField; versionNo: number }
 interface QuestionDraft { revision: number; questions: DraftQuestion[] }
+interface QuestionComparisonSource { versionNo: number; fields: SurveyField[] }
 interface Approval {
   invitation: { id: string; versionNo: number };
   presentationLabel: string;
@@ -154,6 +155,25 @@ export class AqManagement {
   protected readonly commonVersion = signal('');
   protected readonly versions = new ManagementList<QuestionVersion>(item => item.id, () => this.selectForm(''));
   protected readonly fields = signal<SurveyField[]>([]);
+  protected readonly questionComparisonSource = signal<QuestionComparisonSource | null>(null);
+  protected readonly questionDifferences = computed(() => {
+    const source = this.questionComparisonSource();
+    if (!source) return null;
+    const next = this.fields();
+    const previousByKey = new Map(source.fields.map(field => [field.fieldKey, field]));
+    const currentByKey = new Map(next.map(field => [field.fieldKey, field]));
+    const previousRetained = source.fields.filter(field => currentByKey.has(field.fieldKey));
+    const currentRetained = next.filter(field => previousByKey.has(field.fieldKey));
+    return {
+      added: next.filter(field => !previousByKey.has(field.fieldKey)),
+      removed: source.fields.filter(field => !currentByKey.has(field.fieldKey)),
+      edited: currentRetained.flatMap(field => {
+        const previous = previousByKey.get(field.fieldKey)!;
+        return sameQuestion(previous, field) ? [] : [{ field, previousLabel: previous.label }];
+      }),
+      moved: currentRetained.filter((field, index) => previousRetained[index].fieldKey !== field.fieldKey),
+    };
+  });
   protected readonly questionUndo = signal<SurveyField[][]>([]);
   protected readonly questionRedo = signal<SurveyField[][]>([]);
   protected readonly questionDraftStatus = signal<'saving' | 'loading' | 'saved' | 'loaded' | 'missing' | 'unsaved' | 'conflict' | 'failed' | null>(null);
@@ -515,6 +535,7 @@ export class AqManagement {
     this.formId.set(id);
     this.clearQuestionDraft();
     this.versions.reset();
+    this.questionComparisonSource.set(null);
     this.resetQuestionHistory([]);
     this.previousFields.set([]);
     this.compatibleCorrection.set(false);
@@ -544,6 +565,8 @@ export class AqManagement {
         this.editingKind.set('common');
         this.resetQuestionHistory(version.fields);
         this.previousFields.set(version.fields);
+        const summary = this.versions.items().find(item => item.id === id);
+        if (summary) this.questionComparisonSource.set({ versionNo: summary.versionNo, fields: version.fields });
         this.compatibleCorrection.set(false);
         if (this.questionDraftRevision > 0) this.markDraftEdited(false);
       }, false);
@@ -731,6 +754,7 @@ export class AqManagement {
   protected editQuestions(kind: 'common' | 'target'): void {
     this.editingKind.set(kind);
     this.clearQuestionDraft();
+    this.questionComparisonSource.set(null);
     this.resetQuestionHistory([]);
     this.previousFields.set([]);
     this.compatibleCorrection.set(false);
@@ -748,12 +772,31 @@ export class AqManagement {
             if (this.editingKind() === 'target' && this.targetId() === target) {
               this.resetQuestionHistory(version.fields);
               this.previousFields.set(version.fields);
+              this.questionComparisonSource.set({ versionNo: latest.versionNo, fields: version.fields });
               this.compatibleCorrection.set(false);
             }
           }, false);
       },
       error: () => this.failed.set(true),
     });
+  }
+
+  protected compareQuestionVersion(versionId: string): void {
+    if (!versionId) {
+      this.questionComparisonSource.set(null);
+      return;
+    }
+
+    const formId = this.formId();
+    const summary = this.versions.items().find(version => version.id === versionId);
+    if (this.busy() || !formId || !summary) return;
+    const generation = this.formGeneration;
+    this.act(this.api.read<{ fields: SurveyField[] }>(this.versionsPath(formId) + '/' + aqSegment(versionId)),
+      this.copy.comparisonLoaded, version => {
+        if (generation === this.formGeneration && this.editingKind() === 'common') {
+          this.questionComparisonSource.set({ versionNo: summary.versionNo, fields: version.fields });
+        }
+      }, false);
   }
 
   protected loadQuestionDraft(): void {
@@ -874,6 +917,7 @@ export class AqManagement {
         const published = this.fields();
         this.resetQuestionHistory(published);
         this.clearQuestionDraft();
+        this.questionComparisonSource.set(null);
         this.previousFields.set(published);
         this.compatibleCorrection.set(false);
       }

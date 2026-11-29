@@ -243,6 +243,47 @@
             <p role="status">{{ copy.correctionReasonRequired }}</p>
           }
         }
+        @if (questionComparisonSource() || (editingKind() === 'common' && versions.items().length)) {
+          <details data-testid="aq-question-differences">
+            <summary>{{ copy.compareQuestions }}</summary>
+            @if (editingKind() === 'common' && versions.items().length) {
+              <label>{{ copy.comparisonVersion }}
+                <select data-testid="aq-compare-version" [disabled]="busy()"
+                  (change)="compareQuestionVersion($any($event.target).value)">
+                  <option value="">{{ copy.selectComparisonVersion }}</option>
+                  @for (version of versions.items(); track version.id) {
+                    <option [value]="version.id">第 {{ version.versionNo }} 版</option>
+                  }
+                </select>
+              </label>
+            }
+            @if (questionComparisonSource(); as source) {
+              <p>{{ copy.comparingQuestions }} 第 {{ source.versionNo }} 版</p>
+            }
+            @if (questionDifferences(); as changes) {
+              @if (changes.added.length || changes.removed.length || changes.edited.length || changes.moved.length) {
+                <ul class="aq-list">
+                  @for (field of changes.added; track field.fieldKey) {
+                    <li>{{ copy.addedQuestion }} {{ field.label }}</li>
+                  }
+                  @for (field of changes.removed; track field.fieldKey) {
+                    <li>{{ copy.removedQuestion }} {{ field.label }}</li>
+                  }
+                  @for (item of changes.edited; track item.field.fieldKey) {
+                    <li>{{ copy.editedQuestion }} {{ item.field.label }}
+                      @if (item.previousLabel !== item.field.label) { ({{ copy.previousQuestionLabel }} {{ item.previousLabel }}) }
+                    </li>
+                  }
+                  @for (field of changes.moved; track field.fieldKey) {
+                    <li>{{ copy.movedQuestion }} {{ field.label }}</li>
+                  }
+                </ul>
+              } @else {
+                <p>{{ copy.noQuestionDifferences }}</p>
+              }
+            }
+          </details>
+        }
         @if (invalidQuestionLabels()) { <p role="status">{{ copy.missingQuestionLabels }}</p> }
         @if (invalidQuestionSettings()) { <p role="status">{{ copy.invalidQuestionSettings }}</p> }
         <div class="aq-actions">
