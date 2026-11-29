@@ -10,6 +10,17 @@ public sealed class AqPublishedSchemaTests
     private static readonly DateTimeOffset PublishedAt = new(2026, 11, 24, 10, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public void PublicationRejectsNullOptionDeserializedFromAQuestion()
+    {
+        var field = Assert.Single(PublishedSurveySchema.ReadFields("""
+            [{"fieldKey":"choice","label":"Choice","type":"singleChoice","required":false,"options":[null]}]
+            """, "[]"));
+
+        Assert.False(field.HasValidLabelTranslations());
+        Assert.Throws<ArgumentException>(() => FormVersion.Publish(NewDefinition(), 1, [field], PublishedAt));
+    }
+
+    [Fact]
     public void PublishingCopiesQuestionAndOptionIdentities()
     {
         var options = new List<SurveyOption> { new("green", "Green"), new("blue", "Blue") };
@@ -88,6 +99,114 @@ public sealed class AqPublishedSchemaTests
         Assert.Throws<ArgumentException>(() =>
             PublishedSurveySchema.Compose(target, common, duplicate, "composition-3", PublishedAt));
     }
+
+    [Fact]
+    public void AppearanceCompanionPinsEachPublicationWithoutChangingTheQuestionDigest()
+    {
+        var (_, form, target) = NewPublicationScope();
+        var common = FormVersion.Publish(form, 1, [new("comment", "Comment", SurveyFieldType.Text, false, [])], PublishedAt);
+        var additional = TargetQuestionSetVersion.Publish(target, 1, [], PublishedAt);
+        var legacy = PublishedSurveySchema.Compose(target, common, additional, "legacy", PublishedAt);
+        var tenant = new FormDesignLayer(Font: FormDesignFont.SystemSerif);
+        var workspace = new FormDesignLayer(Spacing: FormDesignSpacing.Spacious);
+        var activityEvent = new FormDesignLayer(Mode: FormDesignMode.Dark);
+        var formLayer = new FormDesignLayer(Radius: FormDesignRadius.Large);
+        var first = PublishedSurveyAppearance.Compose(target, common, additional, "first", PublishedAt,
+            tenant, workspace, activityEvent, formLayer);
+        var next = PublishedSurveyAppearance.Compose(target, common, additional, "next", PublishedAt.AddMinutes(1),
+            tenant, workspace, activityEvent with { Mode = FormDesignMode.Light }, formLayer);
+
+        var stored = first.Appearance.WriteSnapshot();
+        var restored = PublishedSurveyAppearance.ReadSnapshot(target, first.Schema, stored);
+        Assert.Equal(legacy.SchemaDigest, first.Schema.SchemaDigest);
+        Assert.Equal(legacy.SchemaDigest, next.Schema.SchemaDigest);
+        Assert.NotEqual(first.Schema.Id, next.Schema.Id);
+        Assert.Equal("#0B141D", restored.Theme.Background.ToString());
+        Assert.Equal(FormDesignRadius.Large, restored.Theme.Radius);
+        Assert.Equal(FormDesignFont.SystemSerif, restored.Theme.Font);
+        Assert.Equal(FormDesignSpacing.Spacious, restored.Theme.Spacing);
+        Assert.Equal("#FFFFFF", next.Appearance.Theme.Background.ToString());
+        Assert.Equal(stored, restored.WriteSnapshot());
+        Assert.Throws<InvalidOperationException>(() => PublishedSurveyAppearance.ReadSnapshot(target, next.Schema, stored));
+        Assert.Throws<InvalidOperationException>(() => PublishedSurveyAppearance.ReadSnapshot(target, first.Schema,
+            stored.Replace("\"formatVersion\":1", "\"formatVersion\":2", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void AppearanceAssemblyRejectsUnsafePalettesAndUnresolvedImages()
+    {
+        var (_, form, target) = NewPublicationScope();
+        var common = FormVersion.Publish(form, 1, [new("comment", "Comment", SurveyFieldType.Text, false, [])], PublishedAt);
+        var additional = TargetQuestionSetVersion.Publish(target, 1, [], PublishedAt);
+        var contrast = new FormDesignLayer(Text: FormDesignColor.Parse("#FFFFFF"));
+        var unresolved = new FormDesignLayer(Logo: new FormDesignAsset(Guid.NewGuid(), new string('a', 64), true, null));
+
+        Assert.Throws<InvalidOperationException>(() => PublishedSurveyAppearance.Compose(target, common, additional,
+            "contrast", PublishedAt, null, null, null, contrast));
+        Assert.Throws<InvalidOperationException>(() => PublishedSurveyAppearance.Compose(target, common, additional,
+            "image", PublishedAt, null, null, null, unresolved));
+    }
+
+    [Fact]
+    public void PreparingABranchRevisionPinsTheCurrentCompositionWithoutActivatingIt()
+    {
+        var (_, definition, target) = NewPublicationScope();
+        var common = FormVersion.Publish(definition, 1, [new("rating", "Rating", SurveyFieldType.Number, true, [])], PublishedAt);
+        var extra = TargetQuestionSetVersion.Publish(target, 1, [new("details", "Details", SurveyFieldType.Text, true, [])], PublishedAt);
+        var previous = PublishedSurveySchema.Compose(target, common, extra, "legacy", PublishedAt);
+        target.Publish(target.VersionNo, previous);
+        var versionBefore = target.VersionNo;
+        var legacyDigest = previous.SchemaDigest;
+        var next = SurveyBranchPublication.Prepare(target, previous, common, extra, 2, "new-branch", BranchRules, PublishedAt.AddMinutes(1));
+
+        Assert.Equal(common.Id, next.CommonVersionId);
+        Assert.Equal(previous.Id, next.PreviousSchemaId);
+        Assert.Equal(versionBefore, next.ExpectedTargetVersionNo);
+        Assert.Equal(2, next.AdditionalVersion.Number);
+        Assert.NotEqual(extra.Id, next.AdditionalVersion.Id);
+        Assert.Equal(extra.SnapshotJson, next.AdditionalVersion.SnapshotJson);
+        Assert.Equal(extra.Fields[0].FieldKey, next.AdditionalVersion.Fields[0].FieldKey);
+        Assert.NotEqual(extra.Fields[0].Id, next.AdditionalVersion.Fields[0].Id);
+        Assert.Equal(next.AdditionalVersion.Id, next.AdditionalVersion.Fields[0].TargetQuestionSetVersionId);
+        Assert.Equal(previous.Id, target.PublishedSchemaId);
+        Assert.Equal(versionBefore, target.VersionNo);
+        Assert.Equal(legacyDigest, previous.SchemaDigest);
+        Assert.NotEqual(legacyDigest, next.SchemaDigest);
+        Assert.Equal(next.Branches.Json, PublishedSurveySchema.ReadBranchSnapshot(common.SnapshotJson,
+            next.AdditionalVersion.SnapshotJson, next.Branches.Json, next.SchemaDigest)?.Json);
+    }
+
+    [Fact]
+    public void PreparingABranchRevisionRejectsStaleOrMismatchedComponentIdentity()
+    {
+        var (_, definition, target) = NewPublicationScope();
+        var common = FormVersion.Publish(definition, 1, [new("rating", "Rating", SurveyFieldType.Number, true, [])], PublishedAt);
+        var extra = TargetQuestionSetVersion.Publish(target, 1, [new("details", "Details", SurveyFieldType.Text, true, [])], PublishedAt);
+        var previous = PublishedSurveySchema.Compose(target, common, extra, "legacy", PublishedAt);
+        var another = TargetQuestionSetVersion.Publish(target, 2, [new("details", "Details", SurveyFieldType.Text, true, [])], PublishedAt);
+
+        Assert.Throws<ArgumentException>(() =>
+            SurveyBranchPublication.Prepare(target, previous, common, extra, 2, "next", BranchRules, PublishedAt));
+        target.Publish(target.VersionNo, previous);
+        Assert.Throws<ArgumentException>(() =>
+            SurveyBranchPublication.Prepare(target, previous, common, another, 3, "next", BranchRules, PublishedAt));
+        Assert.Throws<ArgumentException>(() =>
+            SurveyBranchPublication.Prepare(target, previous, common, extra, 1, "next", BranchRules, PublishedAt));
+        Assert.Throws<ArgumentException>(() =>
+            SurveyBranchPublication.Prepare(target, previous, common, extra, 2, "legacy", BranchRules, PublishedAt));
+        Assert.Throws<ArgumentException>(() =>
+            SurveyBranchPublication.Prepare(target, previous, common, extra, 2, "next", BranchRules, PublishedAt.AddMinutes(-1)));
+    }
+
+    private const string BranchRules = """
+        {"version":1,"questions":[
+          {"fieldKey":"rating","transitions":[
+            {"condition":{"kind":"comparison","fieldKey":"rating","comparison":"atLeast","operand":3},
+             "destination":{"kind":"complete"}}
+          ]},
+          {"fieldKey":"details","transitions":[]}
+        ]}
+        """;
 
     [Theory]
     [InlineData("3", true)]

@@ -154,12 +154,21 @@ public sealed class TargetQuestionSetVersion : AuditableEntity, ITenantEntity
         SurveyTarget target, int number, IReadOnlyList<SurveyField> fields, DateTimeOffset publishedAt)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(number);
+        return FromSnapshot(target, number, SurveySchemaSnapshot.Write(fields), publishedAt);
+    }
+
+    internal TargetQuestionSetVersion CopyForBranchPublication(SurveyTarget target, int number, DateTimeOffset publishedAt) =>
+        FromSnapshot(target, number, SnapshotJson, publishedAt);
+
+    private static TargetQuestionSetVersion FromSnapshot(
+        SurveyTarget target, int number, string snapshot, DateTimeOffset publishedAt)
+    {
         var version = new TargetQuestionSetVersion
         {
             TenantId = target.TenantId,
             SurveyTargetId = target.Id,
             Number = number,
-            SnapshotJson = SurveySchemaSnapshot.Write(fields),
+            SnapshotJson = snapshot,
             PublishedAtUtc = publishedAt.ToUniversalTime()
         };
         version._fields.AddRange(SurveySchemaSnapshot.ReadPart<SurveyField[]>(version.SnapshotJson).Select((field, order) =>
