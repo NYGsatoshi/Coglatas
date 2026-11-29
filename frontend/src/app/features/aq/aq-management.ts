@@ -1,7 +1,9 @@
+import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { LucideGripVertical } from '@lucide/angular';
 import { catchError, distinctUntilChanged, forkJoin, map, Observable, of, switchMap } from 'rxjs';
 import { AqApi, ManageableEventCandidate, Page, SurveyField, aqSegment } from './aq-api';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
@@ -9,6 +11,10 @@ import { createCryptographicUuid } from '../../core/security/client-id';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqQrShare } from './aq-qr-share';
 import { formatReceptionTime, receptionInstant } from './aq-reception-time';
+import { AqQuestionSettingChange, AqQuestionSettings, validQuestionSettings } from './aq-question-settings';
+
+const QUESTION_HISTORY_LIMIT = 50;
+const QUESTION_AUTOSAVE_DELAY_MS = 650;
 
 interface EventSettings {
   nameMode: 'anonymous' | 'optionalName' | 'requiredName';
@@ -45,6 +51,9 @@ interface Target {
 }
 interface FormSummary { id: string; title: string; versionNo: number }
 interface QuestionVersion { id: string; versionNo: number; state: string }
+interface DraftQuestion { field: SurveyField; versionNo: number }
+interface QuestionDraft { revision: number; questions: DraftQuestion[] }
+interface QuestionComparisonSource { versionNo: number; fields: SurveyField[] }
 interface Approval {
   invitation: { id: string; versionNo: number };
   presentationLabel: string;
@@ -61,6 +70,34 @@ interface Preview {
 function isAccessLost(error: unknown): boolean {
   const { httpStatus } = normalizeApiError(error);
   return httpStatus === 401 || httpStatus === 403 || httpStatus === 404;
+}
+
+function sameAnswerContract(previous: SurveyField, next: SurveyField): boolean {
+  if (previous.fieldKey !== next.fieldKey || previous.type !== next.type || previous.required !== next.required) return false;
+  const earlier = previous.constraints;
+  const later = next.constraints;
+  if (Boolean(earlier) !== Boolean(later)) return false;
+  if (earlier && later) {
+    const keys = new Set([...Object.keys(earlier), ...Object.keys(later)] as (keyof typeof earlier)[]);
+    if ([...keys].some(key => (earlier[key] ?? undefined) !== (later[key] ?? undefined))) return false;
+  }
+
+  const previousOptions = previous.options ?? [];
+  const nextOptions = next.options ?? [];
+  return previousOptions.length === nextOptions.length
+    && previousOptions.every((option, index) => option.optionKey === nextOptions[index].optionKey);
+}
+
+function sameQuestion(previous: SurveyField, next: SurveyField): boolean {
+  return previous.label === next.label && sameAnswerContract(previous, next)
+    && (previous.options ?? []).every((option, index) => option.label === next.options?.[index]?.label);
+}
+
+function reordered<T>(items: T[], from: number, destination: number): T[] {
+  if (from < 0 || destination < 0 || destination >= items.length || from === destination) return items;
+  const updated = [...items];
+  moveItemInArray(updated, from, destination);
+  return updated;
 }
 
 class ManagementList<T> {
@@ -112,7 +149,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [RouterLink, AqQrShare],
+  imports: [AqQrShare, AqQuestionSettings, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, RouterLink],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })
@@ -145,8 +182,46 @@ export class AqManagement {
   protected readonly commonVersion = signal('');
   protected readonly versions = new ManagementList<QuestionVersion>(item => item.id, () => this.selectForm(''));
   protected readonly fields = signal<SurveyField[]>([]);
+  protected readonly questionComparisonSource = signal<QuestionComparisonSource | null>(null);
+  protected readonly questionDifferences = computed(() => {
+    const source = this.questionComparisonSource();
+    if (!source) return null;
+    const next = this.fields();
+    const previousByKey = new Map(source.fields.map(field => [field.fieldKey, field]));
+    const currentByKey = new Map(next.map(field => [field.fieldKey, field]));
+    const previousRetained = source.fields.filter(field => currentByKey.has(field.fieldKey));
+    const currentRetained = next.filter(field => previousByKey.has(field.fieldKey));
+    return {
+      added: next.filter(field => !previousByKey.has(field.fieldKey)),
+      removed: source.fields.filter(field => !currentByKey.has(field.fieldKey)),
+      edited: currentRetained.flatMap(field => {
+        const previous = previousByKey.get(field.fieldKey)!;
+        return sameQuestion(previous, field) ? [] : [{ field, previousLabel: previous.label }];
+      }),
+      moved: currentRetained.filter((field, index) => previousRetained[index].fieldKey !== field.fieldKey),
+    };
+  });
+  protected readonly questionUndo = signal<SurveyField[][]>([]);
+  protected readonly questionRedo = signal<SurveyField[][]>([]);
+  protected readonly questionDraftStatus = signal<'saving' | 'loading' | 'saved' | 'loaded' | 'missing' | 'unsaved' | 'conflict' | 'failed' | null>(null);
+  private questionDraftPath = '';
+  private questionDraftRevision = 0;
+  private draftQuestions: DraftQuestion[] = [];
+  private questionAutosaveTimer: ReturnType<typeof setTimeout> | undefined;
+  protected readonly invalidQuestionLabels = computed(() => this.fields().some(field =>
+    !field.label.trim() || field.options?.some(option => !option.label.trim())));
+  protected readonly invalidQuestionSettings = computed(() => this.fields().some(field => !validQuestionSettings(field)));
   protected readonly editingKind = signal<'common' | 'target'>('common');
-  protected readonly previousFieldKeys = signal<string[]>([]);
+  protected readonly previousFields = signal<SurveyField[]>([]);
+  protected readonly correctionAvailable = computed(() => {
+    const previous = this.previousFields();
+    const current = this.fields();
+    return previous.length > 0 && previous.length === current.length
+      && previous.every((field, index) => sameAnswerContract(field, current[index]));
+  });
+  protected readonly compatibleCorrection = signal(false);
+  protected readonly invalidCorrection = computed(() =>
+    this.compatibleCorrection() && (!this.versionReason().trim() || !this.correctionAvailable()));
   protected readonly questionLabel = signal('');
   protected readonly questionKind = signal<SurveyField['type']>('text');
   protected readonly options = signal('');
@@ -165,6 +240,7 @@ export class AqManagement {
   private previewKey = '';
 
   constructor() {
+    this.destroyRef.onDestroy(() => this.cancelQuestionAutosave());
     inject(ActivatedRoute).paramMap.pipe(
       map(params => params.get('eventId') ?? ''),
       distinctUntilChanged(),
@@ -506,9 +582,12 @@ export class AqManagement {
     const generation = ++this.formGeneration;
     if (id !== this.formId()) this.commonVersion.set('');
     this.formId.set(id);
+    this.clearQuestionDraft();
     this.versions.reset();
-    this.fields.set([]);
-    this.previousFieldKeys.set([]);
+    this.questionComparisonSource.set(null);
+    this.resetQuestionHistory([]);
+    this.previousFields.set([]);
+    this.compatibleCorrection.set(false);
     this.editingKind.set('common');
     if (!id) return;
     this.api.read<Page<QuestionVersion>>(this.versionsPath(id))
@@ -529,11 +608,16 @@ export class AqManagement {
   protected loadVersion(id: string): void {
     const form = this.formId();
     if (!form || !id) return;
+    this.cancelQuestionAutosave();
     this.act(this.api.read<{ fields: SurveyField[] }>('forms/' + aqSegment(form) + '/versions/' + aqSegment(id)),
       '公開版を読み込みました。', version => {
         this.editingKind.set('common');
-        this.fields.set(version.fields);
-        this.previousFieldKeys.set(version.fields.map(field => field.fieldKey));
+        this.resetQuestionHistory(version.fields);
+        this.previousFields.set(version.fields);
+        const summary = this.versions.items().find(item => item.id === id);
+        if (summary) this.questionComparisonSource.set({ versionNo: summary.versionNo, fields: version.fields });
+        this.compatibleCorrection.set(false);
+        if (this.questionDraftRevision > 0) this.markDraftEdited(false);
       }, false);
   }
 
@@ -547,7 +631,7 @@ export class AqManagement {
       this.failed.set(true);
       return;
     }
-    this.fields.update(fields => [...fields, {
+    this.updateQuestions(fields => [...fields, {
       fieldKey: createCryptographicUuid(), label, type, required: this.questionRequired(),
       ...(choice ? { options: options.map(value => ({ optionKey: createCryptographicUuid(), label: value })) } : {}),
       ...(type === 'scale' ? { constraints: { minimum: 1, maximum: 5, step: 1 } } : {}),
@@ -557,23 +641,162 @@ export class AqManagement {
   }
 
   protected renameField(key: string, label: string): void {
-    this.fields.update(items => items.map(item => item.fieldKey === key ? { ...item, label } : item));
+    this.updateQuestions(items => items.map(item =>
+      item.fieldKey === key && item.label !== label ? { ...item, label } : item));
+  }
+
+  protected setQuestionSetting(fieldKey: string, change: AqQuestionSettingChange): void {
+    if (this.busy()) return;
+    this.updateQuestions(fields => fields.map(field => {
+      if (field.fieldKey !== fieldKey) return field;
+      if (change.key === 'required') return { ...field, required: change.value };
+
+      const constraints = { ...field.constraints, [change.key]: change.value };
+      return { ...field, constraints: Object.values(constraints).some(value => value !== undefined) ? constraints : undefined };
+    }));
+  }
+
+  protected duplicateField(key: string): void {
+    if (this.busy()) return;
+    this.updateQuestions(fields => {
+      const index = fields.findIndex(field => field.fieldKey === key);
+      if (index < 0) return fields;
+      const field = fields[index];
+      const duplicate: SurveyField = {
+        ...field,
+        fieldKey: createCryptographicUuid(),
+        ...(field.options ? {
+          options: field.options.map(option => ({ ...option, optionKey: createCryptographicUuid() })),
+        } : {}),
+        ...(field.constraints ? { constraints: { ...field.constraints } } : {}),
+      };
+      return [...fields.slice(0, index + 1), duplicate, ...fields.slice(index + 1)];
+    });
+  }
+
+  protected renameOption(fieldKey: string, optionKey: string, label: string): void {
+    this.updateOptions(fieldKey, options =>
+      options.map(option => option.optionKey === optionKey && option.label !== label ? { ...option, label } : option));
+  }
+
+  protected isChoiceField(field: SurveyField): boolean {
+    return field.type === 'singleChoice' || field.type === 'multipleChoice';
+  }
+
+  protected addOption(fieldKey: string): void {
+    this.updateOptions(fieldKey, options => [...options, { optionKey: createCryptographicUuid(), label: '' }]);
+  }
+
+  protected canRemoveOption(field: SurveyField): boolean {
+    const remaining = (field.options?.length ?? 0) - 1;
+    return remaining >= Math.max(1, field.constraints?.minChoices ?? 0, field.constraints?.maxChoices ?? 0);
+  }
+
+  protected removeOption(fieldKey: string, optionKey: string): void {
+    this.updateOptions(fieldKey, (options, field) => this.canRemoveOption(field)
+      ? options.filter(option => option.optionKey !== optionKey) : options);
+  }
+
+  protected moveOption(fieldKey: string, optionKey: string, offset: -1 | 1): void {
+    this.updateOptions(fieldKey, options => {
+      const index = options.findIndex(option => option.optionKey === optionKey);
+      return reordered(options, index, index + offset);
+    });
+  }
+
+  protected dropOption(fieldKey: string,
+                       event: CdkDragDrop<NonNullable<SurveyField['options']>, NonNullable<SurveyField['options']>, string>): void {
+    if (event.previousContainer !== event.container) return;
+    this.updateOptions(fieldKey, options =>
+      reordered(options, options.findIndex(option => option.optionKey === event.item.data), event.currentIndex));
+  }
+
+  private updateOptions(fieldKey: string, update: (options: NonNullable<SurveyField['options']>, field: SurveyField) =>
+    NonNullable<SurveyField['options']>): void {
+    if (this.busy()) return;
+    this.updateQuestions(fields => fields.map(field => {
+      if (field.fieldKey !== fieldKey || !this.isChoiceField(field)) return field;
+      const current = field.options ?? [];
+      const next = update(current, field);
+      return next.length === current.length && next.every((option, index) => option === current[index])
+        ? field : { ...field, options: next };
+    }));
   }
 
   protected removeField(key: string): void {
-    this.fields.update(items => items.filter(item => item.fieldKey !== key));
+    this.updateQuestions(items => items.filter(item => item.fieldKey !== key));
   }
 
   protected moveField(key: string, offset: -1 | 1): void {
-    if (this.busy()) return;
-    this.fields.update(items => {
+    this.updateQuestions(items => {
       const index = items.findIndex(item => item.fieldKey === key);
-      const destination = index + offset;
-      if (index < 0 || destination < 0 || destination >= items.length) return items;
-      const reordered = [...items];
-      [reordered[index], reordered[destination]] = [reordered[destination], reordered[index]];
-      return reordered;
+      return reordered(items, index, index + offset);
     });
+  }
+
+  protected dropField(event: CdkDragDrop<SurveyField[], SurveyField[], string>): void {
+    if (event.previousContainer !== event.container) return;
+    this.updateQuestions(items =>
+      reordered(items, items.findIndex(item => item.fieldKey === event.item.data), event.currentIndex));
+  }
+
+  protected undoQuestionEdit(): void {
+    const undo = this.questionUndo();
+    const previous = undo.at(-1);
+    if (this.busy() || !previous) return;
+    this.questionRedo.update(redo => [...redo, this.fields()]);
+    this.questionUndo.set(undo.slice(0, -1));
+    this.fields.set(previous);
+    this.markDraftEdited();
+  }
+
+  protected redoQuestionEdit(): void {
+    const redo = this.questionRedo();
+    const next = redo.at(-1);
+    if (this.busy() || !next) return;
+    this.questionUndo.update(undo => [...undo, this.fields()]);
+    this.questionRedo.set(redo.slice(0, -1));
+    this.fields.set(next);
+    this.markDraftEdited();
+  }
+
+  private updateQuestions(update: (fields: SurveyField[]) => SurveyField[]): void {
+    if (this.busy()) return;
+    const current = this.fields();
+    const next = update(current);
+    if (next.length === current.length && next.every((field, index) => field === current[index])) return;
+    this.questionUndo.update(undo => [...undo.slice(-(QUESTION_HISTORY_LIMIT - 1)), current]);
+    this.questionRedo.set([]);
+    this.fields.set(next);
+    this.markDraftEdited();
+  }
+
+  private markDraftEdited(autosave = true): void {
+    const status = this.questionDraftStatus();
+    if (status === 'conflict' || status === 'failed') return;
+    this.questionDraftStatus.set('unsaved');
+    if (autosave && this.questionDraftRevision > 0) this.scheduleQuestionAutosave();
+  }
+
+  private scheduleQuestionAutosave(): void {
+    this.cancelQuestionAutosave();
+    this.questionAutosaveTimer = setTimeout(() => {
+      this.questionAutosaveTimer = undefined;
+      if (this.questionDraftStatus() !== 'unsaved') return;
+      if (this.busy()) this.scheduleQuestionAutosave();
+      else this.saveQuestionDraft();
+    }, QUESTION_AUTOSAVE_DELAY_MS);
+  }
+
+  private cancelQuestionAutosave(): void {
+    clearTimeout(this.questionAutosaveTimer);
+    this.questionAutosaveTimer = undefined;
+  }
+
+  private resetQuestionHistory(fields: SurveyField[]): void {
+    this.questionUndo.set([]);
+    this.questionRedo.set([]);
+    this.fields.set(fields);
   }
 
   protected focusSection(heading: HTMLElement): void {
@@ -582,8 +805,11 @@ export class AqManagement {
 
   protected editQuestions(kind: 'common' | 'target'): void {
     this.editingKind.set(kind);
-    this.fields.set([]);
-    this.previousFieldKeys.set([]);
+    this.clearQuestionDraft();
+    this.questionComparisonSource.set(null);
+    this.resetQuestionHistory([]);
+    this.previousFields.set([]);
+    this.compatibleCorrection.set(false);
     this.versionReason.set('');
     if (kind !== 'target' || !this.targetId()) return;
     const target = this.targetId();
@@ -596,8 +822,10 @@ export class AqManagement {
         this.act(this.api.read<{ fields: SurveyField[] }>(path + '/' + aqSegment(latest.id)),
           '発表の設問を読み込みました。', version => {
             if (this.editingKind() === 'target' && this.targetId() === target) {
-              this.fields.set(version.fields);
-              this.previousFieldKeys.set(version.fields.map(field => field.fieldKey));
+              this.resetQuestionHistory(version.fields);
+              this.previousFields.set(version.fields);
+              this.questionComparisonSource.set({ versionNo: latest.versionNo, fields: version.fields });
+              this.compatibleCorrection.set(false);
             }
           }, false);
       },
@@ -605,24 +833,146 @@ export class AqManagement {
     });
   }
 
+  protected compareQuestionVersion(versionId: string): void {
+    if (!versionId) {
+      this.questionComparisonSource.set(null);
+      return;
+    }
+
+    const formId = this.formId();
+    const summary = this.versions.items().find(version => version.id === versionId);
+    if (this.busy() || !formId || !summary) return;
+    const generation = this.formGeneration;
+    this.act(this.api.read<{ fields: SurveyField[] }>(this.versionsPath(formId) + '/' + aqSegment(versionId)),
+      this.copy.comparisonLoaded, version => {
+        if (generation === this.formGeneration && this.editingKind() === 'common') {
+          this.questionComparisonSource.set({ versionNo: summary.versionNo, fields: version.fields });
+        }
+      }, false);
+  }
+
+  protected loadQuestionDraft(): void {
+    const path = this.currentQuestionDraftPath();
+    if (!path || this.busy()) return;
+    this.writeQuestionDraftStatus(path, 'loading', this.api.read<QuestionDraft>(path), draft => {
+      if (!draft.revision) {
+        this.questionDraftStatus.set('missing');
+        return;
+      }
+
+      this.resetQuestionHistory(draft.questions.map(question => question.field));
+      this.questionDraftStatus.set('loaded');
+    });
+  }
+
+  protected saveQuestionDraft(): void {
+    const path = this.currentQuestionDraftPath();
+    if (!path || this.busy()) return;
+    const fields = this.fields();
+    const expectedVersionNo = this.questionDraftPath === path ? this.questionDraftRevision : 0;
+    const singleChange = expectedVersionNo > 0 ? this.singleDraftQuestionChange(fields) : undefined;
+    const operation = singleChange
+      ? this.api.command<QuestionDraft>('PATCH', path + '/questions', singleChange)
+      : this.api.command<QuestionDraft>('PUT', path, { expectedVersionNo, fields });
+
+    this.writeQuestionDraftStatus(path, 'saving', operation, draft => {
+      const persisted = draft.questions.map(question => question.field);
+      if (persisted.length !== fields.length || persisted.some((field, index) => !sameQuestion(field, fields[index]))) {
+        this.resetQuestionHistory(persisted);
+      }
+
+      this.questionDraftStatus.set('saved');
+    });
+  }
+
+  private singleDraftQuestionChange(fields: SurveyField[]): { expectedVersionNo: number; field: SurveyField } | undefined {
+    if (fields.length !== this.draftQuestions.length ||
+        fields.some((field, index) => field.fieldKey !== this.draftQuestions[index].field.fieldKey)) return undefined;
+    const changes = fields.filter((field, index) => !sameQuestion(this.draftQuestions[index].field, field));
+    if (changes.length !== 1) return undefined;
+
+    const field = changes[0];
+    return { expectedVersionNo: this.draftQuestions.find(question => question.field.fieldKey === field.fieldKey)!.versionNo, field };
+  }
+
+  private writeQuestionDraftStatus(path: string, pending: 'saving' | 'loading',
+                                   operation: Observable<QuestionDraft>, apply: (draft: QuestionDraft) => void): void {
+    const generation = this.generation;
+    const formGeneration = this.formGeneration;
+    const targetGeneration = this.targetGeneration;
+    const current = () => generation === this.generation && formGeneration === this.formGeneration
+      && targetGeneration === this.targetGeneration && path === this.currentQuestionDraftPath();
+
+    this.cancelQuestionAutosave();
+    this.busy.set(true);
+    this.questionDraftStatus.set(pending);
+    operation.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: draft => {
+        if (generation !== this.generation) return;
+        this.busy.set(false);
+        if (!current()) return;
+        this.questionDraftPath = path;
+        this.questionDraftRevision = draft.revision;
+        this.draftQuestions = draft.questions;
+        apply(draft);
+      },
+      error: failure => {
+        if (generation !== this.generation) return;
+        this.busy.set(false);
+        if (!current()) return;
+        const conflict = normalizeApiError(failure).httpStatus === 409;
+        this.questionDraftStatus.set(conflict ? 'conflict' : 'failed');
+      },
+    });
+  }
+
+  private currentQuestionDraftPath(): string {
+    const common = this.editingKind() === 'common';
+    const id = common ? this.formId() : this.targetId();
+    return id ? `${common ? 'forms' : 'survey-targets'}/${aqSegment(id)}/question-draft` : '';
+  }
+
+  private clearQuestionDraft(): void {
+    this.cancelQuestionAutosave();
+    this.questionDraftPath = '';
+    this.questionDraftRevision = 0;
+    this.draftQuestions = [];
+    this.questionDraftStatus.set(null);
+  }
+
+  protected draftReviewPending(): boolean {
+    const status = this.questionDraftStatus();
+    return status === 'conflict' || (this.questionDraftRevision > 0 && status !== 'saved' && status !== 'loaded');
+  }
+
   protected publishQuestions(kind: 'common' | 'target'): void {
-    if (kind !== this.editingKind()) return;
+    if (kind !== this.editingKind() || this.draftReviewPending()) return;
     const form = this.forms.items().find(item => item.id === this.formId());
     const target = this.targets.items().find(item => item.id === this.targetId());
     const version = kind === 'common' ? form?.versionNo : target?.versionNo;
-    if (!version || this.fields().some(field => !field.label.trim())) return;
+    if (!version || this.invalidQuestionLabels() || this.invalidQuestionSettings()) return;
     const path = kind === 'common' ? 'forms/' + aqSegment(form!.id) + '/versions'
       : 'survey-targets/' + aqSegment(target!.id) + '/question-set-versions';
-    const currentKeys = new Set(this.fields().map(field => field.fieldKey));
-    const compatibility = this.previousFieldKeys().filter(key => currentKeys.has(key))
-      .map(fieldKey => ({ previousFieldKey: fieldKey, fieldKey }));
+    if (this.invalidCorrection()) return;
     const reason = this.versionReason().trim();
+    const compatibility = this.previousFields().map(({ fieldKey }) => ({ previousFieldKey: fieldKey, fieldKey }));
     this.act(this.api.command('POST', path, {
-      expectedVersionNo: version, action: 'publish', fields: this.fields(),
+      expectedVersionNo: version, action: 'publish',
+      ...(this.questionDraftRevision > 0
+        ? { expectedDraftRevision: this.questionDraftRevision }
+        : { fields: this.fields() }),
       ...(reason ? { changeReason: reason } : {}),
-      ...(reason && compatibility.length ? { compatibility } : {}),
+      ...(this.compatibleCorrection() ? { compatibility } : {}),
     }), '設問の版を公開しました。', () => {
       if (kind === 'common') this.selectForm(this.formId());
+      else {
+        const published = this.fields();
+        this.resetQuestionHistory(published);
+        this.clearQuestionDraft();
+        this.questionComparisonSource.set(null);
+        this.previousFields.set(published);
+        this.compatibleCorrection.set(false);
+      }
       this.versionReason.set('');
     });
   }

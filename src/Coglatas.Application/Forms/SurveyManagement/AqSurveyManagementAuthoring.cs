@@ -75,7 +75,11 @@ public sealed partial class AqSurveyManagementService
             var versionError = CheckVersion<AqVersionSummary>(form.VersionNo, request.ExpectedVersionNo);
             if (versionError is not null)
                 return versionError;
-            if (!TryFields(request, out var fields) || fields.Count == 0)
+            var reviewed = await ResolvePublicationFieldsAsync(formId, false, request, token);
+            if (!reviewed.IsSuccess)
+                return Failure<AqVersionSummary>(reviewed.ErrorDetail!);
+            var (fields, draft) = reviewed.Value;
+            if (fields.Count == 0)
                 return Invalid<AqVersionSummary>("Supply at least one common field and a publish action.");
 
             FormVersion? previous = null;
@@ -95,6 +99,7 @@ public sealed partial class AqSurveyManagementService
                 ? FormVersion.Publish(form, nextNumber, fields, now)
                 : FormVersion.PublishCorrection(form, previous, nextNumber, fields, now, request.ChangeReason!);
             form.AdvancePublicationVersion(request.ExpectedVersionNo);
+            draft?.AdvancePublicationRevision();
             store.Add(version);
             await AuditAsync(currentUser.UserId!.Value, "aq.form.version.publish", version.Id, token);
             return Success(new AqVersionSummary(version.Id, "published", version.Number));
@@ -302,8 +307,10 @@ public sealed partial class AqSurveyManagementService
             var versionError = CheckVersion<AqVersionSummary>(target.VersionNo, request.ExpectedVersionNo);
             if (versionError is not null)
                 return versionError;
-            if (!TryFields(request, out var fields))
-                return Invalid<AqVersionSummary>("Supply the additional fields and a publish action.");
+            var reviewed = await ResolvePublicationFieldsAsync(targetId, true, request, token);
+            if (!reviewed.IsSuccess)
+                return Failure<AqVersionSummary>(reviewed.ErrorDetail!);
+            var (fields, draft) = reviewed.Value;
 
             var publication = await CurrentPublicationAsync(target, token);
             var common = publication is null ? null :
@@ -328,6 +335,7 @@ public sealed partial class AqSurveyManagementService
             store.Add(composition);
             await store.FlushAsync(token);
             target.Publish(request.ExpectedVersionNo, composition);
+            draft?.AdvancePublicationRevision();
             await AuditAsync(scope.Actor, "aq.target.questions.publish", addition.Id, token);
             return Success(new AqVersionSummary(addition.Id, "published", addition.Number));
         }, cancellationToken);

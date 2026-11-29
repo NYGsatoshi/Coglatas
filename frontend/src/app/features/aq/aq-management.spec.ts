@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Observable, of, Subject, throwError } from 'rxjs';
@@ -8,7 +9,7 @@ import { AqManagement } from './aq-management';
 
 describe('AqManagement workspace navigation', () => {
   const fields: SurveyField[] = [
-    { fieldKey: 'first', label: 'First', type: 'text', required: true },
+    { fieldKey: 'first', label: 'First', type: 'text', required: true, options: [] },
     { fieldKey: 'second', label: 'Second', type: 'singleChoice', required: false,
       options: [{ optionKey: 'a', label: 'Option A' }, { optionKey: 'b', label: 'Option B' }] },
   ];
@@ -100,10 +101,358 @@ describe('AqManagement workspace navigation', () => {
     harness.detectChanges();
     expect(getUp()[0].getAttribute('aria-label')).toContain('Second');
     expect(getUp()[1].getAttribute('aria-label')).toContain('First');
-    expect(root.textContent).toContain('Option A');
-    expect(root.textContent).toContain('Option B');
+    expect(Array.from(root.querySelectorAll<HTMLInputElement>('[data-testid="aq-option-label"]'), input => input.value))
+      .toEqual(['Option A', 'Option B']);
     expect(fields.map(field => field.fieldKey)).toEqual(['first', 'second']);
     expect(command).not.toHaveBeenCalled();
+  });
+
+  it('drops stable question and option keys within their own lists and can undo both changes', async () => {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+    const container = {};
+    const drop = (list: string, key: string, currentIndex: number, previousContainer = container) => {
+      const debug = harness.fixture.debugElement.query(By.css(`[data-testid="${list}"]`));
+      debug.triggerEventHandler('cdkDropListDropped', { container, previousContainer, currentIndex, item: { data: key } });
+      harness.detectChanges();
+    };
+    const optionLabels = () => Array.from(root.querySelectorAll<HTMLInputElement>('[data-testid="aq-option-label"]'),
+      input => input.value);
+    const firstQuestion = () => root.querySelector<HTMLButtonElement>('[data-testid="aq-question-move-up"]')!
+      .getAttribute('aria-label');
+    drop('aq-option-drop-list', 'b', 0, {});
+    expect(optionLabels()).toEqual(['Option A', 'Option B']);
+    drop('aq-option-drop-list', 'b', 0);
+    expect(optionLabels()).toEqual(['Option B', 'Option A']);
+    drop('aq-question-drop-list', 'second', 0);
+    expect(firstQuestion()).toContain('Second');
+
+    const undo = root.querySelector<HTMLButtonElement>('[data-testid="aq-undo-question-edit"]')!;
+    undo.click();
+    harness.detectChanges();
+    expect(firstQuestion()).toContain('First');
+    undo.click();
+    harness.detectChanges();
+    expect(optionLabels()).toEqual(['Option A', 'Option B']);
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it('compares edited draft fields and order with a published version without changing the draft', async () => {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+    root.querySelectorAll<HTMLButtonElement>('[data-testid="aq-question-move-up"]')[1].click();
+    harness.detectChanges();
+    const label = root.querySelector<HTMLButtonElement>('[data-testid="aq-question-duplicate"]')!
+      .closest('li')!.querySelector<HTMLInputElement>('label input')!;
+    label.value = 'Edited label';
+    label.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+
+    select(harness, 'aq-compare-version', 'version');
+    const comparison = root.querySelector('[data-testid="aq-question-differences"]')!;
+    expect(comparison.textContent).toContain('変更 Edited label');
+    expect(comparison.textContent).toContain('以前 Second');
+    expect(comparison.textContent).toContain('順序変更 First');
+    expect(label.value).toBe('Edited label');
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it('saves a revisioned server draft and retains local fields when a save conflicts', async () => {
+    read.mockImplementation(path => path === 'forms/form/question-draft'
+      ? of({ revision: 4, questions: [{ field: fields[0], versionNo: 4 }] })
+      : readDefault(path));
+    command.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+    const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${name}"]`)!;
+    button('aq-save-question-draft').click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledWith('PUT', 'forms/form/question-draft', { expectedVersionNo: 0, fields });
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('別の編集');
+    expect(root.querySelectorAll('[data-testid="aq-question-duplicate"]')).toHaveLength(2);
+
+    button('aq-load-question-draft').click();
+    harness.detectChanges();
+    expect(root.querySelectorAll('[data-testid="aq-question-duplicate"]')).toHaveLength(1);
+    command.mockReturnValueOnce(of({ revision: 4, questions: [{ field: fields[0], versionNo: 4 }] }));
+    button('aq-save-question-draft').click();
+    harness.detectChanges();
+    expect(command).toHaveBeenLastCalledWith('PUT', 'forms/form/question-draft', {
+      expectedVersionNo: 4, fields: [fields[0]],
+    });
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    command.mockReturnValueOnce(of({ id: 'new-version' }));
+    button('aq-publish-common').click();
+    harness.detectChanges();
+    expect(command).toHaveBeenLastCalledWith('POST', 'forms/form/versions', {
+      expectedVersionNo: 1, action: 'publish', expectedDraftRevision: 4,
+    });
+  });
+
+  it('autosaves a single question against its own version and keeps a concurrent edit from the server', async () => {
+    read.mockImplementation(path => path === 'forms/form/question-draft'
+      ? of({ revision: 4, questions: [{ field: fields[0], versionNo: 2 }, { field: fields[1], versionNo: 3 }] })
+      : readDefault(path));
+    const saved = new Subject<unknown>();
+    command.mockReturnValueOnce(saved);
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${name}"]`)!;
+    const questionLabel = () => button('aq-question-duplicate').closest('li')!.querySelector<HTMLInputElement>('label input')!;
+    button('aq-load-question-draft').click();
+    harness.detectChanges();
+
+    questionLabel().value = 'Edited first';
+    questionLabel().dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    expect(button('aq-publish-common').disabled).toBe(true);
+    const first = { ...fields[0], label: 'Edited first' };
+    const concurrent = { ...fields[1], label: 'Edited by another operator' };
+    await vi.waitFor(() => expect(command).toHaveBeenCalledWith(
+      'PATCH', 'forms/form/question-draft/questions', { expectedVersionNo: 2, field: first },
+    ), { timeout: 2500 });
+
+    saved.next({ revision: 6, questions: [{ field: first, versionNo: 6 }, { field: concurrent, versionNo: 5 }] });
+    saved.complete();
+    harness.detectChanges();
+    const labels = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-testid="aq-question-duplicate"]'), duplicate =>
+      duplicate.closest('li')!.querySelector<HTMLInputElement>('label input')!.value);
+    expect(labels).toEqual(['Edited first', 'Edited by another operator']);
+    expect(button('aq-undo-question-edit').disabled).toBe(true);
+    expect(button('aq-publish-common').disabled).toBe(false);
+  });
+
+  it('undoes and redoes ordered draft edits with the same question keys without publishing', async () => {
+    command.mockReturnValue(of({ id: 'new-version' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+    const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${name}"]`)!;
+    const undo = button('aq-undo-question-edit');
+    const redo = button('aq-redo-question-edit');
+
+    expect(undo.disabled).toBe(true);
+    expect(redo.disabled).toBe(true);
+    root.querySelectorAll<HTMLButtonElement>('[data-testid="aq-question-move-up"]')[1].click();
+    harness.detectChanges();
+    root.querySelectorAll<HTMLButtonElement>('[data-testid="aq-question-duplicate"]')[0].click();
+    harness.detectChanges();
+    expect(root.querySelectorAll('[data-testid="aq-question-duplicate"]')).toHaveLength(3);
+
+    undo.click();
+    harness.detectChanges();
+    expect(root.querySelectorAll('[data-testid="aq-question-duplicate"]')).toHaveLength(2);
+    undo.click();
+    harness.detectChanges();
+    expect(button('aq-question-move-up').getAttribute('aria-label')).toContain('First');
+    expect(undo.disabled).toBe(true);
+    redo.click();
+    harness.detectChanges();
+    expect(button('aq-question-move-up').getAttribute('aria-label')).toContain('Second');
+    expect(command).not.toHaveBeenCalled();
+
+    root.querySelectorAll<HTMLButtonElement>('[data-testid="aq-question-move-up"]')[1].click();
+    harness.detectChanges();
+    expect(redo.disabled).toBe(true);
+    button('aq-publish-common').click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledWith('POST', 'forms/form/versions', expect.objectContaining({ fields }));
+    expect(undo.disabled).toBe(true);
+    expect(redo.disabled).toBe(true);
+  });
+
+  it('clears undo and redo when another published version is loaded', async () => {
+    read.mockImplementation(path => {
+      if (path === 'forms/form/versions') {
+        return of({ items: [
+          { id: 'version', versionNo: 1, state: 'published' },
+          { id: 'newer', versionNo: 2, state: 'published' },
+        ] });
+      }
+      if (path === 'forms/form/versions/newer') return of({ fields: fields.slice(0, 1) });
+      return readDefault(path);
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-question-duplicate"]')!.click();
+    harness.detectChanges();
+    const undo = root.querySelector<HTMLButtonElement>('[data-testid="aq-undo-question-edit"]')!;
+    expect(undo.disabled).toBe(false);
+    undo.click();
+    harness.detectChanges();
+
+    select(harness, 'aq-form-version', 'newer');
+    expect(undo.disabled).toBe(true);
+    expect(root.querySelector<HTMLButtonElement>('[data-testid="aq-redo-question-edit"]')!.disabled).toBe(true);
+    expect(root.querySelectorAll('[data-testid="aq-question-duplicate"]')).toHaveLength(1);
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it('duplicates a question with fresh keys and publishes edits independently of the original', async () => {
+    command.mockReturnValue(of({ id: 'new-version' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+
+    root.querySelectorAll<HTMLButtonElement>('[data-testid="aq-question-duplicate"]')[1].click();
+    harness.detectChanges();
+    const options = root.querySelectorAll<HTMLInputElement>('[data-testid="aq-option-label"]');
+    expect(Array.from(options, input => input.value)).toEqual(['Option A', 'Option B', 'Option A', 'Option B']);
+    const publish = root.querySelector<HTMLButtonElement>('[data-testid="aq-publish-common"]')!;
+
+    options[2].value = ' ';
+    options[2].dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    expect(publish.disabled).toBe(true);
+    expect(command).not.toHaveBeenCalled();
+
+    options[2].value = 'Edited copy';
+    options[2].dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    expect(publish.disabled).toBe(false);
+    expect(options[0].value).toBe('Option A');
+    const reason = root.querySelector<HTMLInputElement>('[data-testid="aq-version-reason"]')!;
+    reason.value = 'New question';
+    reason.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    publish.click();
+
+    const [method, path, request] = command.mock.calls[0];
+    expect(method).toBe('POST');
+    expect(path).toBe('forms/form/versions');
+    expect(request.expectedVersionNo).toBe(1);
+    expect(request.changeReason).toBe('New question');
+    expect(request.compatibility).toBeUndefined();
+    expect(request.fields).toHaveLength(3);
+    const [original, copy] = request.fields.slice(1) as SurveyField[];
+    expect(original).toEqual(fields[1]);
+    expect(copy).toMatchObject({ label: 'Second', type: 'singleChoice', required: false });
+    expect(copy.fieldKey).not.toBe(original.fieldKey);
+    expect(copy.options?.map(option => option.label)).toEqual(['Edited copy', 'Option B']);
+    const keys = [...original.options!, ...copy.options!].map(option => option.optionKey);
+    expect(new Set(keys).size).toBe(4);
+  });
+
+  it('adds, reorders and removes choices while keeping retained option keys', async () => {
+    command.mockReturnValue(of({ id: 'new-version' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+    const addButtons = root.querySelectorAll<HTMLButtonElement>('[data-testid="aq-option-add"]');
+    expect(addButtons).toHaveLength(1);
+    const getButtons = (action: string) =>
+      root.querySelectorAll<HTMLButtonElement>(`[data-testid="aq-option-${action}"]`);
+    expect(getButtons('remove')[0].disabled).toBe(false);
+    addButtons[0].click();
+    harness.detectChanges();
+
+    const newOption = root.querySelectorAll<HTMLInputElement>('[data-testid="aq-option-label"]')[2];
+    newOption.value = 'New choice';
+    newOption.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    getButtons('move-up')[2].click();
+    harness.detectChanges();
+    getButtons('remove')[2].click();
+    harness.detectChanges();
+
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-publish-common"]')!.click();
+    const [, , request] = command.mock.calls[0];
+    expect(request.fields[1].options).toEqual([
+      { optionKey: 'a', label: 'Option A' },
+      { optionKey: expect.any(String), label: 'New choice' },
+    ]);
+    expect(['a', 'b']).not.toContain(request.fields[1].options[1].optionKey);
+    expect(fields[1].options?.map(option => option.optionKey)).toEqual(['a', 'b']);
+  });
+
+  it('requires explicit correction mode before publishing a compatibility mapping', async () => {
+    command.mockReturnValue(of({ id: 'new-version' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+
+    root.querySelector<HTMLInputElement>('[data-testid="aq-compatible-correction"]')!.click();
+    harness.detectChanges();
+    const publish = root.querySelector<HTMLButtonElement>('[data-testid="aq-publish-common"]')!;
+    expect(publish.disabled).toBe(true);
+    const reason = root.querySelector<HTMLInputElement>('[data-testid="aq-version-reason"]')!;
+    reason.value = 'Typographic correction';
+    reason.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    expect(publish.disabled).toBe(false);
+    publish.click();
+    expect(command.mock.calls[0][2].compatibility).toEqual([
+      { previousFieldKey: 'first', fieldKey: 'first' },
+      { previousFieldKey: 'second', fieldKey: 'second' },
+    ]);
+  });
+
+  it('explains why an explicit correction with a changed answer contract cannot publish', async () => {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+
+    const correction = root.querySelector<HTMLInputElement>('[data-testid="aq-compatible-correction"]')!;
+    correction.click();
+    const reason = root.querySelector<HTMLInputElement>('[data-testid="aq-version-reason"]')!;
+    reason.value = 'Changed question';
+    reason.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    const publish = root.querySelector<HTMLButtonElement>('[data-testid="aq-publish-common"]')!;
+    expect(publish.disabled).toBe(false);
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-question-duplicate"]')!.click();
+    harness.detectChanges();
+
+    expect(publish.disabled).toBe(true);
+    expect(root.textContent).toContain('回答条件が変わっています');
+    expect(command).not.toHaveBeenCalled();
+    correction.click();
+    harness.detectChanges();
+    expect(publish.disabled).toBe(false);
+  });
+
+  it('prevents invalid text constraints from publishing and keeps the question key on a valid edit', async () => {
+    command.mockReturnValue(of({ id: 'new-version' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+    const widget = root.querySelector('app-aq-question-settings')!;
+    widget.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+    const update = (setting: string, value: string) => {
+      const input = widget.querySelector<HTMLInputElement>(`[data-setting="${setting}"]`)!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      harness.detectChanges();
+    };
+    update('minLength', '5');
+    update('maxLength', '3');
+    const publish = root.querySelector<HTMLButtonElement>('[data-testid="aq-publish-common"]')!;
+    expect(publish.disabled).toBe(true);
+    expect(command).not.toHaveBeenCalled();
+
+    update('maxLength', '10');
+    expect(publish.disabled).toBe(false);
+    publish.click();
+    const [, , request] = command.mock.calls[0];
+    expect(request.fields[0]).toMatchObject({
+      fieldKey: 'first', label: 'First', required: false, constraints: { minLength: 5, maxLength: 10 },
+    });
+    expect(fields[0].constraints).toBeUndefined();
   });
 
   it('follows each management list cursor at page 26 and retains prior selections', async () => {
