@@ -325,4 +325,17 @@ describe('AqManagement workspace navigation', () => {
     ]);
     expect(root.querySelector('[data-testid="aq-remove-program-target"]')).not.toBeNull();
   });
+
+  it('clears the protected event and public-field draft when the settings write loses authority', async () => {
+    command.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    root.querySelector<HTMLInputElement>('[data-testid="aq-program-field-title"]')!.click();
+    harness.detectChanges();
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-save-program-fields"]')!.click();
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid="aq-save-program-fields"]')).toBeNull();
+    expect(root.querySelector('[data-testid="aq-common-form"]')).toBeNull();
+    expect(root.querySelector('[role="alert"]')).not.toBeNull();
+  });
 });
