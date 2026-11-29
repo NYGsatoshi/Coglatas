@@ -4679,6 +4679,17 @@ public sealed class HttpTenantIsolationTests
         using var detail = JsonDocument.Parse(detailJson);
         var root = detail.RootElement;
         AssertDetailAggregateShape(root, data);
+        using (var fileResponse = await app.SendAsync(data.TenantAOwner, data.TenantA.Slug, $"/api/tasks/{data.TaskA.Id:D}/files"))
+        {
+            Assert.Equal(HttpStatusCode.OK, fileResponse.StatusCode);
+            using var filePage = JsonDocument.Parse(await fileResponse.Content.ReadAsStringAsync());
+            var embeddedFiles = root.GetProperty("files");
+            var file = Assert.Single(embeddedFiles.GetProperty("items").EnumerateArray());
+            Assert.Equal(data.FileA.Id, file.GetProperty("fileObjectId").GetGuid());
+            Assert.Equal("[redacted:file]", file.GetProperty("fileName").GetString());
+            Assert.True(JsonElement.DeepEquals(filePage.RootElement, embeddedFiles));
+        }
+
         var taskVersion = root.GetProperty("task").GetProperty("version").GetInt64();
         Assert.True(taskVersion > 0);
         controls.Observe(detailResponse, route, "AUTHORIZED_SAME_SCOPE", HttpStatusCode.OK,

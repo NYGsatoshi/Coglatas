@@ -562,6 +562,16 @@ error boundary uses fixed public messages, empty details, masked targets, and
 the adopted WPC response and export boundaries after record-level
 authorization; redaction cannot widen access or substitute for that check.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:48076376dd82a09257e1fc99fb2462c195b5ee273fc71957a8f7c78bd729d495 -->
+
+Task detail keeps the general detail policy for the aggregate and applies the
+same FileMetadata policy to its embedded file page as the dedicated Task files
+endpoint. Task read access alone does not grant access to filenames.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 ### Message notification preference boundary
 
 Global Message notification delivery is private state scoped to the current
