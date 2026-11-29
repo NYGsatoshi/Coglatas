@@ -4,7 +4,9 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
 import { AnswerValue, AqApi, PublicSurvey, ReceptionReason, Submission, SurveyField } from './aq-api';
-import { AQ_PUBLIC_COPY } from './aq-public-copy';
+import { I18nService } from '../../core/i18n/i18n.service';
+import { AqPublicLanguage } from './aq-public-language';
+import { AQ_PUBLIC_COPY, RECEPTION_REASONS, localizePublicNotice } from './aq-public-copy';
 import { createCryptographicUuid } from '../../core/security/client-id';
 
 type SubmissionState = 'ready' | 'review' | 'checking' | 'closed' | 'sending' | 'pending' | 'expired' | 'accepted' | 'rejected';
@@ -12,11 +14,13 @@ interface Attempt { key: string; body: Submission; startedAt: number; outcomeUnk
 const REPLAY_DURATION_MS = 24 * 60 * 60 * 1000;
 
 @Component({
+  imports: [AqPublicLanguage],
   templateUrl: './aq-public-survey.html',
   styleUrl: './aq-page.css',
 })
 export class AqPublicSurvey {
-  protected readonly copy = AQ_PUBLIC_COPY;
+  protected readonly i18n = inject(I18nService);
+  protected get copy() { return AQ_PUBLIC_COPY[this.i18n.locale()]; }
   protected readonly survey = signal<PublicSurvey | null>(null);
   protected readonly loading = signal(false);
   protected readonly loadFailed = signal(false);
@@ -88,6 +92,10 @@ export class AqPublicSurvey {
         this.loadFailed.set(true);
       },
     });
+  }
+
+  protected displayNotice(notice: string): string {
+    return localizePublicNotice(notice, this.i18n.locale());
   }
 
   protected setAnswer(key: string, value: AnswerValue): void {
@@ -194,7 +202,7 @@ export class AqPublicSurvey {
   }
 
   protected receptionMessage(reason?: ReceptionReason): string {
-    return reason && Object.hasOwn(this.copy.receptionReasons, reason) ? this.copy.receptionReasons[reason] : this.copy.closed;
+    return reason && Object.hasOwn(RECEPTION_REASONS, reason) ? this.copy[reason] : this.copy.closed;
   }
 
   private startAttempt(body: Submission): void {
@@ -246,7 +254,7 @@ export class AqPublicSurvey {
         this.attempt = undefined;
         const reason: unknown = error.error?.error?.target;
         if (error.error?.error?.code === 'InvalidStateTransition' && typeof reason === 'string' &&
-            Object.hasOwn(this.copy.receptionReasons, reason)) {
+            Object.hasOwn(RECEPTION_REASONS, reason)) {
           this.submissionClosedReason.set(reason as ReceptionReason);
           this.showOutcome('closed');
         } else {
@@ -271,7 +279,7 @@ export class AqPublicSurvey {
   private reviewValue(field: SurveyField, value: AnswerValue): string {
     if (field.type === 'singleChoice' || field.type === 'multipleChoice') {
       const selected = Array.isArray(value) ? value : [value];
-      return selected.map(key => field.options?.find(option => option.optionKey === key)?.label ?? this.copy.unavailableOption).join('、');
+      return selected.map(key => field.options?.find(option => option.optionKey === key)?.label ?? this.copy.unavailableOption).join(this.i18n.locale() === 'ja' ? '、' : ', ');
     }
     return typeof value === 'boolean' ? (value ? this.copy.yes : this.copy.no) : String(value);
   }

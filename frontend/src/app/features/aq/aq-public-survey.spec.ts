@@ -3,7 +3,9 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { of } from 'rxjs';
+import { I18nService } from '../../core/i18n/i18n.service';
 import { PublicSurvey } from './aq-api';
+import { AQ_PUBLIC_COPY } from './aq-public-copy';
 import { AqPublicSurvey } from './aq-public-survey';
 
 const survey: PublicSurvey = {
@@ -101,7 +103,69 @@ describe('AqPublicSurvey', () => {
     http.expectNone(request => request.method === 'POST');
   });
 
-  it('retains the same intent after a connection failure', () => {
+  it('switches the public interface to English without losing an in-progress answer', () => {
+    const i18n = TestBed.inject(I18nService);
+    const originalLocale = i18n.locale();
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: survey });
+    fixture.detectChanges();
+    try {
+      const root = fixture.nativeElement as HTMLElement;
+      const select = root.querySelector<HTMLSelectElement>('app-aq-public-language select')!;
+      const answer = root.querySelector('textarea')!;
+      answer.value = 'Draft answer';
+      answer.dispatchEvent(new Event('input'));
+      select.value = 'en';
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+
+      expect(root.querySelector('main')?.lang).toBe('en');
+      expect(root.querySelector('h1')?.textContent).toBe(survey.title);
+      expect(root.querySelector('.aq-notice')?.textContent).toBe(survey.notice);
+      expect(root.querySelector('[type=submit]')?.textContent).toBe('Submit');
+      expect(root.querySelector('textarea')?.value).toBe('Draft answer');
+      expect(root.querySelector('progress')?.value).toBe(1);
+      expect(localStorage.getItem('coglatas.aq.submitted.fixture-marker')).toBeNull();
+
+      select.value = 'ja';
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+      expect(root.querySelector('main')?.lang).toBe('ja');
+      expect(root.querySelector('[type=submit]')?.textContent).toBe('送信');
+      http.expectNone('/api/v1/public/surveys/survey-code');
+    } finally {
+      i18n.setLocale(originalLocale);
+      fixture.detectChanges();
+    }
+  });
+
+  it.each([
+    ['anonymous', 'anonymousNotice'],
+    ['optionalName', 'namedNotice'],
+    ['requiredName', 'namedNotice'],
+  ] as const)('localizes the platform privacy notice in the %s flow', (nameMode, noticeKey) => {
+    const i18n = TestBed.inject(I18nService);
+    const originalLocale = i18n.locale();
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/public/surveys/survey-code')
+      .flush({ data: { ...survey, nameMode, notice: AQ_PUBLIC_COPY.ja[noticeKey] } });
+    try {
+      i18n.setLocale('en');
+      fixture.detectChanges();
+      const notice = fixture.nativeElement.querySelector('.aq-notice') as HTMLElement;
+      expect(notice.textContent).toBe(AQ_PUBLIC_COPY.en[noticeKey]);
+      expect(notice.textContent).toContain('Keep personal information out of written responses.');
+      i18n.setLocale('ja');
+      fixture.detectChanges();
+      expect(notice.textContent).toBe(AQ_PUBLIC_COPY.ja[noticeKey]);
+    } finally {
+      i18n.setLocale(originalLocale);
+      fixture.detectChanges();
+    }
+  });
+
+  it('retains the same intent after connection failure and language change', () => {
     const fixture = TestBed.createComponent(AqPublicSurvey);
     const http = TestBed.inject(HttpTestingController);
     http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: survey });
@@ -116,14 +180,25 @@ describe('AqPublicSurvey', () => {
     first.error(new ProgressEvent('error'));
     fixture.detectChanges();
     expect(localStorage.getItem('coglatas.aq.submitted.fixture-marker')).toBeNull();
-    const retry = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
-      .find(button => button.textContent?.includes('同じ回答を再試行'));
-    expect(retry).toBeDefined();
-    retry!.click();
-    const second = http.expectOne('/api/v1/public/surveys/survey-code/submissions');
-    expect(second.request.headers.get('Idempotency-Key')).toBe(first.request.headers.get('Idempotency-Key'));
-    expect(second.request.body).toEqual(first.request.body);
-    second.flush({ data: { accepted: true } }, { status: 201, statusText: 'Created' });
+    const i18n = TestBed.inject(I18nService);
+    const originalLocale = i18n.locale();
+    try {
+      const select = fixture.nativeElement.querySelector('app-aq-public-language select') as HTMLSelectElement;
+      select.value = 'en';
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+      const retry = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+        .find(button => button.textContent?.includes('Retry with the same answers'));
+      expect(retry).toBeDefined();
+      retry!.click();
+      const second = http.expectOne('/api/v1/public/surveys/survey-code/submissions');
+      expect(second.request.headers.get('Idempotency-Key')).toBe(first.request.headers.get('Idempotency-Key'));
+      expect(second.request.body).toEqual(first.request.body);
+      second.flush({ data: { accepted: true } }, { status: 201, statusText: 'Created' });
+    } finally {
+      i18n.setLocale(originalLocale);
+      fixture.detectChanges();
+    }
   });
 
   it('explains exhausted capacity after another respondent takes the last slot', () => {
@@ -192,12 +267,22 @@ describe('AqPublicSurvey', () => {
     fixture.detectChanges();
     expect(root.textContent).toContain('Synthetic review answer');
     expect(root.querySelector('[role="alert"]')?.textContent).toContain('受付状況を確認できませんでした');
-    expect(localStorage.length).toBe(0);
+    expect(Object.keys(localStorage).filter(key => key !== 'coglatas.locale')).toEqual([]);
+
+    TestBed.inject(I18nService).setLocale('en');
+    fixture.detectChanges();
+    expect(root.querySelector('main')?.lang).toBe('en');
+    expect(root.textContent).toContain('Synthetic review answer');
+    expect(root.textContent).toContain('Submit these answers');
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('Could not check whether the survey is open.');
 
     confirm();
     http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: {
       ...reviewable, receptionState: 'closed', receptionReason: 'manualStop',
     } });
+    fixture.detectChanges();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('Responses to this survey are paused.');
+    TestBed.inject(I18nService).setLocale('ja');
     fixture.detectChanges();
     expect(root.querySelector('[role="alert"]')?.textContent).toContain('受付は停止中');
     expect(root.querySelector('form')).toBeNull();
