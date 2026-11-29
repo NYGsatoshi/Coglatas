@@ -179,7 +179,6 @@ public sealed class EfAqPublicSurveyStore(
 
                 if (decision.Plan is { } plan)
                 {
-                    await ConsumeResponseCapacityAsync(target, token);
                     PersistSubmission(target, keyDigest, previous, plan);
                     await invalidation.InvalidateAsync(target.Target.TenantId, target.Target.PresentationId, token);
                 }
@@ -366,18 +365,6 @@ public sealed class EfAqPublicSurveyStore(
             """, token);
     }
 
-    private async Task ConsumeResponseCapacityAsync(AqPublicSurveyTarget survey, CancellationToken token)
-    {
-        var campaignRows = await context.Set<SurveyCampaign>().Where(row => row.Id == survey.Campaign.Id)
-            .ExecuteUpdateAsync(updates => updates.SetProperty(row => row.AcceptedResponseCount,
-                row => row.AcceptedResponseCount + 1), token);
-        var targetRows = await context.Set<SurveyTarget>().Where(row => row.Id == survey.Target.Id)
-            .ExecuteUpdateAsync(updates => updates.SetProperty(row => row.AcceptedResponseCount,
-                row => row.AcceptedResponseCount + 1), token);
-        if (campaignRows != 1 || targetRows != 1)
-            throw new InvalidOperationException("A survey acceptance requires its campaign and target capacity rows.");
-    }
-
     private async Task LockSubmissionAuthorityAsync(PublicCodeBinding code, CancellationToken token)
     {
         await context.Database.ExecuteSqlInterpolatedAsync($"""
@@ -452,6 +439,7 @@ public sealed class EfAqPublicSurveyStore(
             Action = "AqPublicSurveySubmitted",
             EntityType = nameof(FormSubmission),
             EntityId = submission.Id,
+            MetadataJson = """{"responseCapacityAccounting":"v1"}""",
             CreatedAt = plan.SubmittedAt
         });
         if (identity is not null)

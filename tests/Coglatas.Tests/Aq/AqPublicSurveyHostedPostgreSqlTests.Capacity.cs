@@ -96,8 +96,15 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 await AssertErrorAsync(invalid, HttpStatusCode.BadRequest, "ValidationFailed");
 
             await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
-                ALTER TABLE audit_logs ADD CONSTRAINT test_aq_capacity_audit_failure
-                CHECK ("Action" <> 'AqPublicSurveySubmitted') NOT VALID
+                CREATE FUNCTION test_aq_capacity_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    RAISE EXCEPTION 'Synthetic required audit failure' USING ERRCODE = '23514';
+                END;
+                $$;
+                CREATE CONSTRAINT TRIGGER test_aq_capacity_audit_failure
+                AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+                WHEN (NEW."Action" = 'AqPublicSurveySubmitted')
+                EXECUTE FUNCTION test_aq_capacity_audit_failure();
                 """);
             const string key = "synthetic-retry-after-audit-rollback";
             try
@@ -114,7 +121,10 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             finally
             {
                 await PostgreSqlMigrationTestDatabase.ExecuteAsync(database,
-                    "ALTER TABLE audit_logs DROP CONSTRAINT test_aq_capacity_audit_failure");
+                    """
+                    DROP TRIGGER test_aq_capacity_audit_failure ON audit_logs;
+                    DROP FUNCTION test_aq_capacity_audit_failure();
+                    """);
             }
 
             using var retried = await SubmitAsync(guest, survey.TargetCode, key, Payload(survey));
