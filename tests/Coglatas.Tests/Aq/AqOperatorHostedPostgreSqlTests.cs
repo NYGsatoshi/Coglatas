@@ -384,6 +384,12 @@ public sealed class AqOperatorHostedPostgreSqlTests
             var pausedForm = await GetAsync(guest, "/api/v1/public/surveys/" + code);
             Assert.Equal("manualStop", pausedForm.GetProperty("receptionReason").GetString());
             Assert.True(pausedForm.GetProperty("requiresConfirmation").GetBoolean());
+            var pausedReadiness = await GetAsync(host.Client, eventRoute + "/program-readiness");
+            Assert.True(pausedReadiness.GetProperty("ready").GetBoolean());
+            var stoppedIssue = Assert.Single(pausedReadiness.GetProperty("issues").EnumerateArray(), issue =>
+                issue.GetProperty("code").GetString() == "ProgramTargetReceptionDisabled");
+            Assert.False(stoppedIssue.GetProperty("blocking").GetBoolean());
+            Assert.Equal(presentationId, stoppedIssue.GetProperty("presentationId").GetGuid());
             var resumed = await WriteAsync(host.Client, HttpMethod.Patch, targetRoute, new
             {
                 expectedVersionNo = stopped.GetProperty("versionNo").GetInt64(),
@@ -392,6 +398,10 @@ public sealed class AqOperatorHostedPostgreSqlTests
             Assert.True(resumed.GetProperty("settings").GetProperty("requiresConfirmation").GetBoolean());
             var resumedForm = await GetAsync(guest, "/api/v1/public/surveys/" + code);
             Assert.Equal("open", resumedForm.GetProperty("receptionState").GetString());
+            var resumedReadiness = await GetAsync(host.Client, eventRoute + "/program-readiness");
+            Assert.True(resumedReadiness.GetProperty("ready").GetBoolean());
+            Assert.DoesNotContain(resumedReadiness.GetProperty("issues").EnumerateArray(), issue =>
+                issue.GetProperty("code").GetString() == "ProgramTargetReceptionDisabled");
             var rotation = await WriteAsync(host.Client, HttpMethod.Post, targetRoute + "/public-code/rotate", new
             {
                 expectedVersionNo = resumed.GetProperty("versionNo").GetInt64()

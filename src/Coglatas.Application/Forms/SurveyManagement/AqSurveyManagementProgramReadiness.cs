@@ -107,7 +107,7 @@ public sealed partial class AqSurveyManagementService
     private static void AddProgramTargetAdvisories(Presentation presentation, SurveyTarget target, SurveyCampaign? campaign,
         IEnumerable<PresentationParticipant> participants, List<AqProgramReadinessIssue> issues)
     {
-        if (campaign is { IsEnabled: false } || !target.IsEnabled)
+        if (campaign is { IsEnabled: false } || !target.IsEnabled || target.ReceptionStopped)
             issues.Add(new("ProgramTargetReceptionDisabled", false, presentation.Id, presentation.Title));
         if (!participants.Any(row => row.Role == PresentationParticipantRole.Presenter && row.UserId.HasValue))
             issues.Add(new("ProgramPresenterAssignmentMissing", false, presentation.Id, presentation.Title));
