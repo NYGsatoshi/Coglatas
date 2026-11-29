@@ -517,7 +517,7 @@ export class AqManagement {
     }), this.copy.programFieldsSaved, saved => {
       this.data.set(saved);
       this.programFields.set(null);
-    }, false);
+    }, false, error => this.handleProgramError(error));
   }
 
   protected createPresentation(event: Event): void {
@@ -1128,7 +1128,12 @@ export class AqManagement {
     if (include) programTargets.push({ presentationId: target.presentationId, targetId: target.id });
     this.act(this.api.command('PATCH', this.eventPath() + '/feedback-settings', {
       expectedVersionNo: event.versionNo, programTargets,
-    }), include ? this.copy.programTargetAdded : this.copy.programTargetRemoved);
+    }), include ? this.copy.programTargetAdded : this.copy.programTargetRemoved,
+    undefined, true, error => this.handleProgramError(error));
+  }
+
+  private handleProgramError(error: unknown): void {
+    if (isAccessLost(error)) this.clearEventAccess();
   }
 
   protected presentationTitle(id: string): string {
@@ -1139,7 +1144,8 @@ export class AqManagement {
     return 'events/' + aqSegment(this.id);
   }
 
-  private act<T>(action: Observable<T>, message: string, done?: (result: T) => void, reload = true): void {
+  private act<T>(action: Observable<T>, message: string, done?: (result: T) => void, reload = true,
+                 onError?: (error: unknown) => void): void {
     if (this.busy()) return;
     const generation = this.generation;
     this.busy.set(true);
@@ -1153,10 +1159,11 @@ export class AqManagement {
         done?.(result);
         if (reload) this.load();
       },
-      error: () => {
+      error: error => {
         if (generation !== this.generation) return;
         this.busy.set(false);
         this.failed.set(true);
+        onError?.(error);
       },
     });
   }
