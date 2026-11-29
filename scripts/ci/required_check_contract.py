@@ -10,7 +10,7 @@ import re
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,6 +20,7 @@ KINDS = {"workflow-job", "commit-status"}
 SCOPES = {"all-pr", "sensitive-only", "release"}
 PENDING = {"queued", "in_progress", "pending"}
 REJECTED = {"failure", "timed_out", "action_required", "cancelled", "skipped", "neutral", "stale", "error"}
+MAX_PREREQUISITE_ERRORS = 100
 RUN_URL = re.compile(r"/actions/runs/(?P<id>\d+)(?:/|$)")
 
 
@@ -226,7 +227,10 @@ def _indent(line: str) -> int:
 
 
 def event_state(text: str, event: str) -> tuple[bool, bool]:
-    lines = _lines(text)
+    return _event_state(_lines(text), event)
+
+
+def _event_state(lines: list[str], event: str) -> tuple[bool, bool]:
     token = re.compile(rf"(^|[\s,\[])[\"']?{re.escape(event)}[\"']?(?=$|[\s,\]])")
     for oi, line in enumerate(lines):
         m = re.match(r"^(?:on|'on'|\"on\")\s*:\s*(.*)$", line)
@@ -271,7 +275,10 @@ def has_event(text: str, event: str) -> bool:
 
 
 def has_workflow_run_source(text: str, source: str) -> bool:
-    lines = _lines(text)
+    return _has_workflow_run_source(_lines(text), source)
+
+
+def _has_workflow_run_source(lines: list[str], source: str) -> bool:
     for i, line in enumerate(lines):
         if not re.match(r"^\s*workflow_run\s*:\s*$", line):
             continue
@@ -289,11 +296,10 @@ def has_workflow_run_source(text: str, source: str) -> bool:
     return False
 
 
-def _jobs(text: str) -> dict[str, tuple[int, int, int]]:
-    lines = _lines(text)
+def _jobs(lines: list[str]) -> tuple[dict[str, tuple[int, int, int]], set[str]]:
     ji = next((i for i, line in enumerate(lines) if re.match(r"^jobs\s*:\s*$", line)), None)
     if ji is None:
-        return {}
+        return {}, set()
     base = _indent(lines[ji])
     nested = []
     for i in range(ji + 1, len(lines)):
@@ -303,7 +309,7 @@ def _jobs(text: str) -> dict[str, tuple[int, int, int]]:
             break
         nested.append(i)
     if not nested:
-        return {}
+        return {}, set()
     ind = min(_indent(lines[i]) for i in nested)
     starts = []
     for i in nested:
@@ -311,52 +317,20 @@ def _jobs(text: str) -> dict[str, tuple[int, int, int]]:
             m = re.match(r"^([A-Za-z0-9_.-]+)\s*:\s*$", lines[i].strip())
             if m:
                 starts.append((i, m.group(1)))
-    return {job: (start, starts[n + 1][0] if n + 1 < len(starts) else len(lines), ind) for n, (start, job) in enumerate(starts)}
+    jobs = {}
+    duplicates = set()
+    for n, (start, job) in enumerate(starts):
+        if job in jobs:
+            duplicates.add(job)
+        end = starts[n + 1][0] if n + 1 < len(starts) else len(lines)
+        jobs[job] = (start, end, ind)
+    return jobs, duplicates
 
 
-def _duplicate_job_ids(text: str) -> set[str]:
-    lines = _lines(text)
-    jobs_index = next((i for i, line in enumerate(lines) if re.match(r"^jobs\s*:\s*$", line)), None)
-    if jobs_index is None:
-        return set()
-    base = _indent(lines[jobs_index])
-    nested = []
-    for i in range(jobs_index + 1, len(lines)):
-        if not lines[i].strip():
-            continue
-        if _indent(lines[i]) <= base:
-            break
-        nested.append(i)
-    if not nested:
-        return set()
-    job_indent = min(_indent(lines[i]) for i in nested)
-    counts: dict[str, int] = {}
-    for i in nested:
-        if _indent(lines[i]) != job_indent:
-            continue
-        match = re.match(r"^([A-Za-z0-9_.-]+)\s*:\s*$", lines[i].strip())
-        if match:
-            counts[match.group(1)] = counts.get(match.group(1), 0) + 1
-    return {job for job, count in counts.items() if count > 1}
+JobFields = dict[str, list[tuple[int, str]]]
 
 
-def _field(text: str, block: tuple[int, int, int], key: str) -> str | None:
-    lines = _lines(text)
-    start, end, ji = block
-    children = [i for i in range(start + 1, end) if lines[i].strip() and _indent(lines[i]) > ji]
-    if not children:
-        return None
-    fi = min(_indent(lines[i]) for i in children)
-    for i in children:
-        if _indent(lines[i]) == fi:
-            m = re.match(rf"^{re.escape(key)}\s*:\s*(.*)$", lines[i].strip())
-            if m:
-                return m.group(1).strip()
-    return None
-
-
-def _direct_job_fields(text: str, block: tuple[int, int, int]) -> dict[str, list[tuple[int, str]]]:
-    lines = _lines(text)
+def _direct_job_fields(lines: list[str], block: tuple[int, int, int]) -> JobFields:
     start, end, ji = block
     children = [i for i in range(start + 1, end) if lines[i].strip() and _indent(lines[i]) > ji]
     if not children:
@@ -372,13 +346,16 @@ def _direct_job_fields(text: str, block: tuple[int, int, int]) -> dict[str, list
     return fields
 
 
-def _duplicate_job_fields(text: str, block: tuple[int, int, int]) -> set[str]:
-    return {key for key, entries in _direct_job_fields(text, block).items() if len(entries) > 1}
+def _field(fields: JobFields, key: str) -> str | None:
+    entries = fields.get(key)
+    return entries[0][1] if entries else None
 
 
-def _needs_list(text: str, block: tuple[int, int, int]) -> list[str]:
-    lines = _lines(text)
-    fields = _direct_job_fields(text, block)
+def _duplicate_job_fields(fields: JobFields) -> set[str]:
+    return {key for key, entries in fields.items() if len(entries) > 1}
+
+
+def _needs_list(lines: list[str], end: int, fields: JobFields) -> list[str]:
     entries = fields.get("needs", [])
     if not entries:
         return []
@@ -396,7 +373,7 @@ def _needs_list(text: str, block: tuple[int, int, int]) -> list[str]:
     else:
         parent_indent = _indent(lines[line_index])
         items: list[str] = []
-        for i in range(line_index + 1, block[1]):
+        for i in range(line_index + 1, end):
             line = lines[i]
             if not line.strip():
                 continue
@@ -417,58 +394,66 @@ def _needs_list(text: str, block: tuple[int, int, int]) -> list[str]:
 
 def _prerequisite_chain_errors(
     relative: str,
-    text: str,
+    lines: list[str],
     jobs: dict[str, tuple[int, int, int]],
-    prerequisite: str,
-    stack: tuple[str, ...] = (),
-    conditional: dict[str, str] | None = None,
+    job_fields: dict[str, JobFields],
+    prerequisites: list[str],
+    conditional: dict[str, str],
 ) -> list[str]:
     errors: list[str] = []
-    if prerequisite in stack:
-        cycle = " -> ".join((*stack, prerequisite))
-        return [f"{relative}: required check prerequisite dependency cycle detected: {cycle}"]
 
-    block = jobs.get(prerequisite)
-    if block is None:
-        return [f"{relative}: required check prerequisite job '{prerequisite}' is missing"]
+    def report(message: str) -> None:
+        if len(errors) < MAX_PREREQUISITE_ERRORS:
+            errors.append(f"{relative}: {message}")
+        elif len(errors) == MAX_PREREQUISITE_ERRORS:
+            errors.append(f"{relative}: additional required check prerequisite errors omitted")
 
-    duplicates = _duplicate_job_fields(text, block)
-    if duplicates:
-        errors.append(
-            f"{relative}: required check prerequisite job '{prerequisite}' has duplicate job keys: "
-            + ", ".join(sorted(duplicates))
-        )
+    # Share traversal state across this gate's roots. Each gate has its own
+    # conditional prerequisite contract, so it must validate independently.
+    visiting: set[str] = set()
+    completed: set[str] = set()
+    stack: list[tuple[str | None, Iterator[str]]] = [(None, iter(prerequisites))]
+    while stack:
+        parent, pending = stack[-1]
+        prerequisite = next(pending, None)
+        if prerequisite is None:
+            stack.pop()
+            if parent is not None:
+                visiting.remove(parent)
+                completed.add(parent)
+            continue
+        if prerequisite in completed:
+            continue
+        if prerequisite in visiting:
+            report(f"required check prerequisite dependency cycle detected: {parent} -> {prerequisite}")
+            continue
 
-    condition = _field(text, block, "if")
-    expected_condition = (conditional or {}).get(prerequisite)
-    if condition != expected_condition:
-        errors.append(
-            f"{relative}: required check prerequisite job '{prerequisite}' must not use job-level if"
-        )
-    if _field(text, block, "continue-on-error") is not None:
-        errors.append(
-            f"{relative}: required check prerequisite job '{prerequisite}' must not use continue-on-error"
-        )
+        block = jobs.get(prerequisite)
+        if block is None:
+            report(f"required check prerequisite job '{prerequisite}' is missing")
+            completed.add(prerequisite)
+            continue
 
-    try:
-        upstream_jobs = _needs_list(text, block)
-    except ValueError as exc:
-        errors.append(
-            f"{relative}: required check prerequisite job '{prerequisite}' has invalid needs: {exc}"
-        )
-        upstream_jobs = []
-
-    for upstream in upstream_jobs:
-        errors.extend(
-            _prerequisite_chain_errors(
-                relative,
-                text,
-                jobs,
-                upstream,
-                (*stack, prerequisite),
-                conditional,
+        fields = job_fields[prerequisite]
+        duplicates = _duplicate_job_fields(fields)
+        if duplicates:
+            report(
+                f"required check prerequisite job '{prerequisite}' has duplicate job keys: "
+                + ", ".join(sorted(duplicates))
             )
-        )
+        if _field(fields, "if") != conditional.get(prerequisite):
+            report(f"required check prerequisite job '{prerequisite}' must not use job-level if")
+        if "continue-on-error" in fields:
+            report(f"required check prerequisite job '{prerequisite}' must not use continue-on-error")
+
+        try:
+            upstream_jobs = _needs_list(lines, block[1], fields)
+        except ValueError as exc:
+            report(f"required check prerequisite job '{prerequisite}' has invalid needs: {exc}")
+            upstream_jobs = []
+
+        visiting.add(prerequisite)
+        stack.append((prerequisite, iter(upstream_jobs)))
     return errors
 
 
@@ -478,37 +463,38 @@ def required_check_errors(relative: str, text: str, registry: dict[str, Any] | N
     if not entries:
         return []
     errors = []
-    duplicate_jobs = _duplicate_job_ids(text)
+    lines = _lines(text)
+    jobs, duplicate_jobs = _jobs(lines)
     if duplicate_jobs:
         errors.append(
             f"{relative}: workflow has duplicate job identifiers: " + ", ".join(sorted(duplicate_jobs))
         )
-    jobs = _jobs(text)
-    if any(c["kind"] == "workflow-job" and c["scope"] == "all-pr" for c in entries) and not has_unfiltered_event(text, "pull_request"):
+    job_fields = {job: _direct_job_fields(lines, block) for job, block in jobs.items()}
+    if any(c["kind"] == "workflow-job" and c["scope"] == "all-pr" for c in entries) and _event_state(lines, "pull_request") != (True, True):
         errors.append(f"{relative}: required workflow must use an unfiltered pull_request trigger")
     for item in entries:
-        block = jobs.get(item["job"])
-        if block is None:
+        fields = job_fields.get(item["job"])
+        if fields is None:
             errors.append(f"{relative}: required check job '{item['job']}' is missing")
             continue
         if item["kind"] == "workflow-job":
-            duplicates = _duplicate_job_fields(text, block)
+            duplicates = _duplicate_job_fields(fields)
             if duplicates:
                 errors.append(
                     f"{relative}: required check job '{item['job']}' has duplicate job keys: "
                     + ", ".join(sorted(duplicates))
                 )
-            name = _field(text, block, "name")
+            name = _field(fields, "name")
             if name not in {item["context"], f'"{item["context"]}"', f"'{item['context']}'"}:
                 errors.append(f"{relative}: required check job '{item['job']}' must keep name {item['context']!r}")
-            condition = _field(text, block, "if")
+            condition = _field(fields, "if")
             unconditional = {"always()", "${{ always() }}"}
             if condition is not None and condition not in unconditional:
                 errors.append(f"{relative}: required check job '{item['job']}' must not use job-level if")
             conditional = item.get("conditional_prerequisites", {})
             if conditional and condition not in unconditional:
                 errors.append(f"{relative}: routed aggregate must use always() to reject failed/cancelled/missing prerequisites")
-            actual_needs = _field(text, block, "needs")
+            actual_needs = _field(fields, "needs")
             expected_needs = item.get("prerequisites", [])
             if expected_needs:
                 accepted = {
@@ -521,15 +507,14 @@ def required_check_errors(relative: str, text: str, registry: dict[str, Any] | N
                         f"{relative}: required check job '{item['job']}' must depend exactly on "
                         f"{expected_needs!r}"
                     )
-                for prerequisite in expected_needs:
-                    errors.extend(
-                        _prerequisite_chain_errors(relative, text, jobs, prerequisite, conditional=conditional)
-                    )
+                errors.extend(
+                    _prerequisite_chain_errors(relative, lines, jobs, job_fields, expected_needs, conditional)
+                )
             elif actual_needs is not None:
                 errors.append(f"{relative}: required check job '{item['job']}' must not depend on another job")
-        if _field(text, block, "continue-on-error") is not None:
+        if _field(fields, "continue-on-error") is not None:
             errors.append(f"{relative}: required check job '{item['job']}' must not use continue-on-error")
-        raw = _field(text, block, "timeout-minutes")
+        raw = _field(fields, "timeout-minutes")
         timeout = int(raw) if raw and raw.isdigit() else None
         if timeout != item["timeout_minutes"]:
             errors.append(f"{relative}: required check job '{item['job']}' timeout-minutes must remain {item['timeout_minutes']}")
@@ -537,9 +522,9 @@ def required_check_errors(relative: str, text: str, registry: dict[str, Any] | N
         if item["kind"] != "commit-status":
             continue
         events = item["trigger"]["events"]
-        if "workflow_run" in events and not has_workflow_run_source(text, item["trigger"]["source_workflow"]):
+        if "workflow_run" in events and not _has_workflow_run_source(lines, item["trigger"]["source_workflow"]):
             errors.append(f"{relative}: trusted commit-status producer must run on completed workflow_run from {item['trigger']['source_workflow']!r}")
-        if "workflow_dispatch" in events and not has_event(text, "workflow_dispatch"):
+        if "workflow_dispatch" in events and not _event_state(lines, "workflow_dispatch")[0]:
             errors.append(f"{relative}: trusted commit-status producer must retain workflow_dispatch recovery trigger")
     return errors
 

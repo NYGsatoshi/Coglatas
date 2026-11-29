@@ -2,7 +2,7 @@
 
 Issue #629 defines a three-layer, fail-closed contract for merge-blocking status contexts:
 
-1. **Static topology** — repository workflows/jobs must continue to emit the registered context without event-level path filtering, job-level broad skips, undeclared dependency-induced skips, or `continue-on-error` masking. A required workflow job may depend only on prerequisites explicitly registered in `governance/required-checks.json`; the validator follows each prerequisite chain recursively. Conditional work is allowed only with the exact registered routing predicate and an `always()` aggregate that checks the result.
+1. **Static topology** — repository workflows/jobs must continue to emit the registered context without event-level path filtering, job-level broad skips, undeclared dependency-induced skips, or `continue-on-error` masking. A required workflow job may depend only on prerequisites explicitly registered in `governance/required-checks.json`; the validator checks each reachable prerequisite once per registered gate and limits the number of prerequisite diagnostics so shared dependencies cannot amplify validation work. Conditional work is allowed only with the exact registered routing predicate and an `always()` aggregate that checks the result.
 2. **Live ruleset topology** — the active default-branch ruleset must require exactly the registered contexts, with strict required-status-check semantics and the registered integration identity where GitHub supports pinning it.
 3. **Exact-head evidence** — only results attached to the PR's authoritative `.head.sha`, re-fetched from the Pull Request API by trusted default-branch code, can satisfy a gate.
 
