@@ -220,6 +220,16 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 (targetId, nameof(SurveyTarget), "png"), (targetId, nameof(SurveyTarget), "svg"),
                 (campaignId, nameof(SurveyCampaign), "pdf"),
                 (targetId, nameof(SurveyTarget), "preview"), (targetId, nameof(SurveyTarget), "preview"));
+            var historyRoute = campaignRoute + "/qr-history";
+            var targetHistory = await GetAsync(host.Client, historyRoute + $"?targetId={targetId:D}&pageSize=2");
+            Assert.Equal(2, targetHistory.GetProperty("items").GetArrayLength());
+            var historyCursor = Uri.EscapeDataString(targetHistory.GetProperty("nextCursor").GetString()!);
+            using (var wrongCursor = await host.Client.GetAsync(historyRoute + "?cursor=" + historyCursor))
+                Assert.Equal(HttpStatusCode.BadRequest, wrongCursor.StatusCode);
+            using (var unknownTarget = await host.Client.GetAsync(historyRoute + $"?targetId={Guid.NewGuid():D}"))
+                Assert.Equal(HttpStatusCode.NotFound, unknownTarget.StatusCode);
+            var batch = await GetAsync(host.Client, historyRoute);
+            Assert.Equal("pdf", Assert.Single(batch.GetProperty("items").EnumerateArray()).GetProperty("format").GetString());
         });
 
     [PostgreSqlFact]
@@ -314,7 +324,63 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 (activity.Id, nameof(ActivityEvent), "preview"), (activity.Id, nameof(ActivityEvent), "png"),
                 (activity.Id, nameof(ActivityEvent), "svg"), (activity.Id, nameof(ActivityEvent), "pdf"),
                 (activity.Id, nameof(ActivityEvent), "preview"), (activity.Id, nameof(ActivityEvent), "preview"));
+            await AssertProgramHistoryIsolationAsync(database, host, guest, project, activity.Id, codeRoute + "/qr-history");
         });
+
+    private static async Task AssertProgramHistoryIsolationAsync(string database, AdmissionHost host,
+        HttpClient guest, Project project, Guid eventId, string historyRoute)
+    {
+        const string generation = "aq.distribution.qr.generate";
+        const string syntheticPrivateValue = "synthetic private audit metadata";
+        await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+        var otherTenant = new Tenant { Name = "Other synthetic tenant", Slug = "other-aq-history", DisplayName = "Other synthetic tenant" };
+        db.Tenants.Add(otherTenant);
+        await db.SaveChangesAsync();
+        AuditLog HistoryRow(Guid tenantId, Guid? workspaceId, Guid? projectId, string action, string type, Guid id) => new()
+        {
+            TenantId = tenantId, WorkspaceId = workspaceId, ProjectId = projectId, GroupId = project.GroupId,
+            Action = action, EntityType = type, EntityId = id, CreatedAt = DateTimeOffset.UtcNow,
+            Summary = syntheticPrivateValue,
+            MetadataJson = JsonSerializer.Serialize(new { format = syntheticPrivateValue, destination = syntheticPrivateValue })
+        };
+        const string eventType = nameof(ActivityEvent);
+        db.AuditLogs.AddRange(
+            HistoryRow(project.TenantId, project.WorkspaceId, project.Id, generation, eventType, eventId),
+            HistoryRow(otherTenant.Id, project.WorkspaceId, project.Id, generation, eventType, eventId),
+            HistoryRow(project.TenantId, null, project.Id, generation, eventType, eventId),
+            HistoryRow(project.TenantId, project.WorkspaceId, null, generation, eventType, eventId),
+            HistoryRow(project.TenantId, project.WorkspaceId, project.Id, "unrelated.audit.action", eventType, eventId),
+            HistoryRow(project.TenantId, project.WorkspaceId, project.Id, generation, nameof(SurveyTarget), eventId),
+            HistoryRow(project.TenantId, project.WorkspaceId, project.Id, generation, eventType, Guid.NewGuid()));
+        await db.SaveChangesAsync();
+
+        using (var unauthorized = await guest.GetAsync(historyRoute))
+            Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+        string? cursor = null;
+        var formats = new List<string?>();
+        for (var pageNo = 0; pageNo < 4; pageNo++)
+        {
+            var page = await GetAsync(host.Client, historyRoute + "?pageSize=2" +
+                (cursor is null ? string.Empty : "&cursor=" + Uri.EscapeDataString(cursor)));
+            Assert.DoesNotContain(syntheticPrivateValue, page.GetRawText(), StringComparison.Ordinal);
+            foreach (var row in page.GetProperty("items").EnumerateArray())
+            {
+                Assert.Equal(["format", "generatedAtUtc", "outcome"], row.EnumerateObject().Select(field => field.Name).Order());
+                Assert.Equal("generated", row.GetProperty("outcome").GetString());
+                formats.Add(row.GetProperty("format").GetString());
+            }
+            cursor = page.TryGetProperty("nextCursor", out var next) ? next.GetString() : null;
+        }
+        Assert.Equal(new string?[] { null, "pdf", "png", "preview", "preview", "preview", "svg" }, formats.Order());
+        Assert.Null(cursor);
+
+        var grant = await db.Set<CapabilityGrant>().SingleAsync(row => row.SubjectUserId == host.Actor.Id &&
+            row.ScopeId == project.WorkspaceId && row.CapabilityKey == "survey.manage");
+        grant.RevokedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        using var denied = await host.Client.GetAsync(historyRoute);
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+    }
 
     private static async Task AssertQrGenerationHistoryAsync(string database, Project project, Guid actor,
         params (Guid EntityId, string EntityType, string Format)[] expected)

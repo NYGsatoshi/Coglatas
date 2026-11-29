@@ -4,6 +4,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { of, Subject } from 'rxjs';
 import { AqApi, SurveyField } from './aq-api';
 import { AqManagement } from './aq-management';
+import { AqQrHistory } from './aq-qr-history';
 
 describe('AqManagement workspace navigation', () => {
   const fields: SurveyField[] = [
@@ -15,7 +16,7 @@ describe('AqManagement workspace navigation', () => {
   let shareCode = 'a';
   let programPublished = false;
   const surveyUrl = () => 'https://example.test/app/aq/surveys/' + shareCode.repeat(64);
-  const read = vi.fn((path: string) => {
+  const read = vi.fn((path: string, params?: Record<string, string>) => {
     switch (path) {
       case 'events/event/feedback-settings':
         return of({ versionNo: 1, settings: {
@@ -25,6 +26,10 @@ describe('AqManagement workspace navigation', () => {
       case 'events/event/program-code/qr-share':
         return of({ title: 'Event', programUrl: 'https://example.test/app/aq/events/' + 'd'.repeat(64),
           pngBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW5kAAAAASUVORK5CYII=' });
+      case 'events/event/program-code/qr-history':
+        return params?.['cursor']
+          ? of({ items: [{ generatedAtUtc: '2026-11-29T00:00:00Z', format: 'svg', outcome: 'generated' }] })
+          : of({ items: [{ generatedAtUtc: '2026-11-28T00:00:00Z', format: 'png', outcome: 'generated' }], nextCursor: 'second-page' });
       case 'events/event/presentations':
         return of({ items: [{ presentation: { id: 'presentation', title: '発表 A' }, versionNo: 1 }] });
       case 'events/event/survey-campaigns':
@@ -83,6 +88,60 @@ describe('AqManagement workspace navigation', () => {
       .toBe('https://example.test/app/aq/events/' + 'd'.repeat(64));
     expect(reception?.querySelector('app-aq-qr-share [aria-labelledby="aq-program-qr-share-heading"]')).not.toBeNull();
     expect(command).not.toHaveBeenCalled();
+  });
+
+  it('opens history on demand and pages an unpublished program through its authorized route', async () => {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement as HTMLElement;
+    const history = root.querySelector('app-aq-qr-history')!;
+    const button = (text: string) => Array.from(history.querySelectorAll('button')).find(item => item.textContent?.trim() === text)!;
+    const path = 'events/event/program-code/qr-history';
+    expect(read.mock.calls.some(([route]) => route === path)).toBe(false);
+    button('発表一覧のQR作成履歴').click();
+    harness.detectChanges();
+    expect(read).toHaveBeenCalledWith(path, {});
+    expect(history.textContent).toContain('PNG');
+    button('次のページ').click();
+    harness.detectChanges();
+    expect(read).toHaveBeenCalledWith(path, { cursor: 'second-page' });
+    expect(history.textContent).toContain('SVG');
+    expect(history.textContent).not.toContain('PNG');
+  });
+
+  it('starts at the first page on a target change and ignores the previous target response', () => {
+    const path = 'survey-campaigns/campaign/qr-history';
+    const stale = new Subject();
+    const active = new Subject();
+    const generated = (format: string) => ({ generatedAtUtc: '2026-11-29T00:00:00Z', format, outcome: 'generated' });
+    const readHistory = vi.fn()
+      .mockReturnValueOnce(of({ items: [generated('png')], nextCursor: 'target-page' }))
+      .mockReturnValueOnce(stale)
+      .mockReturnValueOnce(active);
+    TestBed.overrideProvider(AqApi, { useValue: { read: readHistory } });
+    const fixture = TestBed.createComponent(AqQrHistory);
+    fixture.componentRef.setInput('path', path);
+    fixture.componentRef.setInput('label', 'History');
+    fixture.componentRef.setInput('targetId', 'target');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (text: string) => Array.from(root.querySelectorAll('button')).find(item => item.textContent?.trim() === text);
+    button('History')!.click();
+    fixture.detectChanges();
+    button('次のページ')!.click();
+    fixture.detectChanges();
+    expect(readHistory).toHaveBeenLastCalledWith(path, { targetId: 'target', cursor: 'target-page' });
+
+    fixture.componentRef.setInput('targetId', 'other-target');
+    fixture.detectChanges();
+    expect(readHistory).toHaveBeenLastCalledWith(path, { targetId: 'other-target' });
+    stale.next({ items: [generated('svg')] });
+    fixture.detectChanges();
+    expect(root.querySelector('[role="status"]')).not.toBeNull();
+    expect(root.textContent).not.toContain('SVG');
+    active.next({ items: [generated('pdf')] });
+    fixture.detectChanges();
+    expect(root.textContent).toContain('PDF');
+    expect(button('最初のページ')).toBeUndefined();
   });
 
   it('reorders the local question draft while retaining labels, options and stable field identities until publication', async () => {

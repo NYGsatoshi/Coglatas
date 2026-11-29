@@ -7,6 +7,7 @@ import { AqApi, ManageableEventCandidate, Page, SurveyField, aqSegment } from '.
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqQrShare } from './aq-qr-share';
+import { AqQrHistory } from './aq-qr-history';
 
 interface EventSettings {
   nameMode: 'anonymous' | 'optionalName' | 'requiredName';
@@ -42,7 +43,7 @@ interface Preview {
 }
 
 @Component({
-  imports: [RouterLink, AqQrShare],
+  imports: [RouterLink, AqQrShare, AqQrHistory],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })
@@ -512,8 +513,12 @@ export class AqManagement {
     return this.presentations().find(row => row.presentation.id === id)?.presentation.title ?? '発表';
   }
 
-  private eventPath(): string {
+  protected eventPath(): string {
     return 'events/' + aqSegment(this.eventId);
+  }
+
+  protected campaignQrHistoryPath(): string {
+    return 'survey-campaigns/' + aqSegment(this.campaignId()) + '/qr-history';
   }
 
   private act<T>(action: Observable<T>, message: string, done?: (result: T) => void, reload = true): void {
