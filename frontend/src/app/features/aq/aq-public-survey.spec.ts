@@ -185,6 +185,54 @@ describe('AqPublicSurvey', () => {
     }
   });
 
+  it('renders versioned translations with per-label fallback and submits stable keys after switching', () => {
+    const i18n = TestBed.inject(I18nService);
+    const originalLocale = i18n.locale();
+    i18n.setLocale('ja');
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: {
+      ...survey,
+      fields: [{
+        fieldKey: 'translated', label: 'Default question', type: 'singleChoice', required: true,
+        constraints: { labelTranslations: { ja: '選択してください', en: 'Select an option' } },
+        options: [
+          { optionKey: 'sky', label: '空', labelTranslations: { en: 'Sky' } },
+          { optionKey: 'river', label: '川' },
+        ],
+      }],
+    } });
+    fixture.detectChanges();
+
+    try {
+      const root = fixture.nativeElement as HTMLElement;
+      expect(root.querySelector('legend')?.textContent).toContain('選択してください');
+      const selected = root.querySelector<HTMLInputElement>('input[type=radio]')!;
+      selected.click();
+      expect(selected.labels?.[0].textContent).toContain('空');
+      const language = root.querySelector<HTMLSelectElement>('app-aq-public-language select')!;
+      language.value = 'en';
+      language.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+
+      expect(root.querySelector('legend')?.textContent).toContain('Select an option');
+      expect(selected.checked).toBe(true);
+      expect(selected.labels?.[0].textContent).toContain('Sky');
+      expect(root.querySelectorAll<HTMLInputElement>('input[type=radio]')[1].labels?.[0].textContent).toContain('川');
+      http.expectNone('/api/v1/public/surveys/survey-code');
+      root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      http.expectOne('/api/security/csrf-token').flush({ token: 'test-token' });
+      const submission = http.expectOne('/api/v1/public/surveys/survey-code/submissions');
+      expect(submission.request.body).toEqual({
+        versionRef: survey.versionRef, schemaDigest: survey.schemaDigest,
+        answers: [{ fieldKey: 'translated', value: 'sky' }],
+      });
+      submission.flush({ data: { requestId: 'receipt' } }, { status: 201, statusText: 'Created' });
+    } finally {
+      i18n.setLocale(originalLocale);
+    }
+  });
+
   it.each([
     ['anonymous', 'anonymousNotice'],
     ['optionalName', 'namedNotice'],
