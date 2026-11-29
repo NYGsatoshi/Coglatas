@@ -1556,7 +1556,7 @@ describe('AqManagement workspace navigation', () => {
     const links = [...roster.querySelectorAll<HTMLAnchorElement>('a[download]')];
     expect(links.map(link => [link.getAttribute('href'), link.download])).toEqual([
       ['aq-templates/presentation-roster.csv', 'presentation-roster.csv'],
-      ['aq-templates/presentation-roster.xlsx', 'presentation-roster.xlsx'],
+      ['aq-templates/presentation-roster-ooxml.zip', 'presentation-roster.xlsx'],
     ]);
     expect(roster.querySelector<HTMLInputElement>('input[type=file]')?.accept).toContain('.csv,.xlsx');
     const i18n = TestBed.inject(I18nService);

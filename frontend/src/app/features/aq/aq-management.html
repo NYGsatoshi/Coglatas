@@ -216,7 +216,7 @@
       <p [attr.lang]="i18n.localeTag()">{{ presentationCopy.rosterFileInstructions }}</p>
       <div class="aq-actions" [attr.lang]="i18n.localeTag()">
         <a href="aq-templates/presentation-roster.csv" download="presentation-roster.csv">{{ presentationCopy.rosterTemplateCsv }}</a>
-        <a href="aq-templates/presentation-roster.xlsx" download="presentation-roster.xlsx">{{ presentationCopy.rosterTemplateXlsx }}</a>
+        <a href="aq-templates/presentation-roster-ooxml.zip" download="presentation-roster.xlsx">{{ presentationCopy.rosterTemplateXlsx }}</a>
       </div>
       <label [attr.lang]="i18n.localeTag()">{{ presentationCopy.rosterFile }}
         <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" [disabled]="busy()" (change)="upload($event)">
