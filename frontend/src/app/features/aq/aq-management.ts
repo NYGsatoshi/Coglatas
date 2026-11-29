@@ -26,7 +26,7 @@ interface Presentation {
   presentation: { id: string; title: string };
   versionNo: number;
 }
-interface ResponseCapacity { limit: number | null; historyReconciled: boolean }
+interface ResponseCapacity { limit: number | null; historyReconciled: boolean; cumulativeAcceptedCount?: string }
 interface Campaign { id: string; formDefinitionId: string; enabled: boolean; published: boolean; versionNo: number; responseCapacity?: ResponseCapacity }
 interface Target {
   id: string;

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Coglatas.Application.Common;
 using Coglatas.Domain.Entities;
@@ -460,7 +461,7 @@ public sealed partial class AqSurveyManagementService
 
     private static AqCampaignSummary ToCampaign(SurveyCampaign item) =>
         new(item.Id, item.EventId, item.FormDefinitionId, item.VersionNo, item.IsEnabled, item.IsPublished, item.RetentionPolicyId,
-            new(item.ResponseLimit, item.ResponseCapacityHistoryReconciled));
+            ToResponseCapacity(item.ResponseLimit, item.ResponseCapacityHistoryReconciled, item.AcceptedResponseCount));
 
     private static AqTargetSummary ToTarget(SurveyTarget item, PublishedSurveySchema? schema, EventFeedbackSettings? settings)
     {
@@ -475,8 +476,13 @@ public sealed partial class AqSurveyManagementService
         return new(item.Id, item.CampaignId, item.PresentationId, schema?.FormVersionId ?? Guid.Empty, item.VersionNo,
             new(item.IsEnabled, item.ResultsStopped, item.StartsAtUtc, item.EndsAtUtc,
                 item.ReceptionStopped, item.RequiresConfirmation), window?.StartsAtUtc, window?.EndsAtUtc,
-            ResponseCapacity: new(item.ResponseLimit, item.ResponseCapacityHistoryReconciled));
+            ResponseCapacity: ToResponseCapacity(item.ResponseLimit, item.ResponseCapacityHistoryReconciled,
+                item.AcceptedResponseCount));
     }
+
+    // The decimal string preserves the full bigint value through JavaScript clients.
+    private static AqResponseCapacitySettings ToResponseCapacity(long? limit, bool reconciled, long acceptedCount) =>
+        new(limit, reconciled, reconciled ? acceptedCount.ToString(CultureInfo.InvariantCulture) : null);
 
     private static string NewOpaqueToken() => Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
 }

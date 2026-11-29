@@ -24,7 +24,11 @@ public sealed class AqManagementOpenApiTests
             manager.ApplicationParts.Clear();
             manager.ApplicationParts.Add(new OperatorControllers());
         });
-        builder.Services.AddOpenApi(options => options.AddOperationTransformer<SecurityOpenApiOperationTransformer>());
+        builder.Services.AddOpenApi(options =>
+        {
+            options.AddOperationTransformer<SecurityOpenApiOperationTransformer>();
+            options.AddSchemaTransformer<SecurityOpenApiSchemaTransformer>();
+        });
         await using var host = builder.Build();
         host.MapControllers();
         host.MapOpenApi();
@@ -58,6 +62,21 @@ public sealed class AqManagementOpenApiTests
         var commit = paths.GetProperty(presentations + "/import-commit").GetProperty("post").GetProperty("responses");
         Assert.True(EnvelopeData(root, commit, "200").TryGetProperty("assignmentsApplied", out _));
         Assert.True(JsonSchema(root, commit.GetProperty("409")).TryGetProperty("error", out _));
+
+        foreach (var operatorPath in new[] { "/api/v1/core/survey-campaigns/{campaignId}", "/api/v1/core/survey-targets/{targetId}" })
+        {
+            var read = paths.GetProperty(operatorPath).GetProperty("get").GetProperty("responses");
+            var capacity = Resolve(root, EnvelopeData(root, read, "200").GetProperty("responseCapacity"));
+            const string name = "cumulativeAcceptedCount";
+            var schema = capacity.GetProperty("properties").GetProperty(name);
+            var type = schema.GetProperty("type");
+            if (type.ValueKind == JsonValueKind.Array)
+                Assert.Contains(type.EnumerateArray(), item => item.GetString() == "string");
+            else
+                Assert.Equal("string", type.GetString());
+            if (capacity.TryGetProperty("required", out var required))
+                Assert.DoesNotContain(required.EnumerateArray(), item => item.GetString() == name);
+        }
 
         var rotate = paths.GetProperty("/api/v1/core/events/{eventId}/program-code/rotate")
             .GetProperty("post").GetProperty("responses");
