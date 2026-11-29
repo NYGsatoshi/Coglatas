@@ -88,6 +88,75 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('undoes and redoes ordered draft edits with the same question keys without publishing', async () => {
+    command.mockReturnValue(of({ id: 'new-version' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+    const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${name}"]`)!;
+    const undo = button('aq-undo-question-edit');
+    const redo = button('aq-redo-question-edit');
+
+    expect(undo.disabled).toBe(true);
+    expect(redo.disabled).toBe(true);
+    root.querySelectorAll<HTMLButtonElement>('[data-testid="aq-question-move-up"]')[1].click();
+    harness.detectChanges();
+    root.querySelectorAll<HTMLButtonElement>('[data-testid="aq-question-duplicate"]')[0].click();
+    harness.detectChanges();
+    expect(root.querySelectorAll('[data-testid="aq-question-duplicate"]')).toHaveLength(3);
+
+    undo.click();
+    harness.detectChanges();
+    expect(root.querySelectorAll('[data-testid="aq-question-duplicate"]')).toHaveLength(2);
+    undo.click();
+    harness.detectChanges();
+    expect(button('aq-question-move-up').getAttribute('aria-label')).toContain('First');
+    expect(undo.disabled).toBe(true);
+    redo.click();
+    harness.detectChanges();
+    expect(button('aq-question-move-up').getAttribute('aria-label')).toContain('Second');
+    expect(command).not.toHaveBeenCalled();
+
+    root.querySelectorAll<HTMLButtonElement>('[data-testid="aq-question-move-up"]')[1].click();
+    harness.detectChanges();
+    expect(redo.disabled).toBe(true);
+    button('aq-publish-common').click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledWith('POST', 'forms/form/versions', expect.objectContaining({ fields }));
+    expect(undo.disabled).toBe(true);
+    expect(redo.disabled).toBe(true);
+  });
+
+  it('clears undo and redo when another published version is loaded', async () => {
+    read.mockImplementation(path => {
+      if (path === 'forms/form/versions') {
+        return of({ items: [
+          { id: 'version', versionNo: 1, state: 'published' },
+          { id: 'newer', versionNo: 2, state: 'published' },
+        ] });
+      }
+      if (path === 'forms/form/versions/newer') return of({ fields: fields.slice(0, 1) });
+      return readDefault(path);
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-question-duplicate"]')!.click();
+    harness.detectChanges();
+    const undo = root.querySelector<HTMLButtonElement>('[data-testid="aq-undo-question-edit"]')!;
+    expect(undo.disabled).toBe(false);
+    undo.click();
+    harness.detectChanges();
+
+    select(harness, 'aq-form-version', 'newer');
+    expect(undo.disabled).toBe(true);
+    expect(root.querySelector<HTMLButtonElement>('[data-testid="aq-redo-question-edit"]')!.disabled).toBe(true);
+    expect(root.querySelectorAll('[data-testid="aq-question-duplicate"]')).toHaveLength(1);
+    expect(command).not.toHaveBeenCalled();
+  });
+
   it('duplicates a question with fresh keys and publishes edits independently of the original', async () => {
     command.mockReturnValue(of({ id: 'new-version' }));
     const harness = await RouterTestingHarness.create('/manage/event');

@@ -9,6 +9,8 @@ import { createCryptographicUuid } from '../../core/security/client-id';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqQuestionSettingChange, AqQuestionSettings, validQuestionSettings } from './aq-question-settings';
 
+const QUESTION_HISTORY_LIMIT = 50;
+
 interface EventSettings {
   nameMode: 'anonymous' | 'optionalName' | 'requiredName';
   accountBindingAllowed: boolean;
@@ -144,6 +146,8 @@ export class AqManagement {
   protected readonly commonVersion = signal('');
   protected readonly versions = new ManagementList<QuestionVersion>(item => item.id, () => this.selectForm(''));
   protected readonly fields = signal<SurveyField[]>([]);
+  protected readonly questionUndo = signal<SurveyField[][]>([]);
+  protected readonly questionRedo = signal<SurveyField[][]>([]);
   protected readonly invalidQuestionLabels = computed(() => this.fields().some(field =>
     !field.label.trim() || field.options?.some(option => !option.label.trim())));
   protected readonly invalidQuestionSettings = computed(() => this.fields().some(field => !validQuestionSettings(field)));
@@ -496,7 +500,7 @@ export class AqManagement {
     if (id !== this.formId()) this.commonVersion.set('');
     this.formId.set(id);
     this.versions.reset();
-    this.fields.set([]);
+    this.resetQuestionHistory([]);
     this.previousFields.set([]);
     this.compatibleCorrection.set(false);
     this.editingKind.set('common');
@@ -522,7 +526,7 @@ export class AqManagement {
     this.act(this.api.read<{ fields: SurveyField[] }>('forms/' + aqSegment(form) + '/versions/' + aqSegment(id)),
       '公開版を読み込みました。', version => {
         this.editingKind.set('common');
-        this.fields.set(version.fields);
+        this.resetQuestionHistory(version.fields);
         this.previousFields.set(version.fields);
         this.compatibleCorrection.set(false);
       }, false);
@@ -538,7 +542,7 @@ export class AqManagement {
       this.failed.set(true);
       return;
     }
-    this.fields.update(fields => [...fields, {
+    this.updateQuestions(fields => [...fields, {
       fieldKey: createCryptographicUuid(), label, type, required: this.questionRequired(),
       ...(choice ? { options: options.map(value => ({ optionKey: createCryptographicUuid(), label: value })) } : {}),
       ...(type === 'scale' ? { constraints: { minimum: 1, maximum: 5, step: 1 } } : {}),
@@ -548,12 +552,13 @@ export class AqManagement {
   }
 
   protected renameField(key: string, label: string): void {
-    this.fields.update(items => items.map(item => item.fieldKey === key ? { ...item, label } : item));
+    this.updateQuestions(items => items.map(item =>
+      item.fieldKey === key && item.label !== label ? { ...item, label } : item));
   }
 
   protected setQuestionSetting(fieldKey: string, change: AqQuestionSettingChange): void {
     if (this.busy()) return;
-    this.fields.update(fields => fields.map(field => {
+    this.updateQuestions(fields => fields.map(field => {
       if (field.fieldKey !== fieldKey) return field;
       if (change.key === 'required') return { ...field, required: change.value };
 
@@ -564,7 +569,7 @@ export class AqManagement {
 
   protected duplicateField(key: string): void {
     if (this.busy()) return;
-    this.fields.update(fields => {
+    this.updateQuestions(fields => {
       const index = fields.findIndex(field => field.fieldKey === key);
       if (index < 0) return fields;
       const field = fields[index];
@@ -582,7 +587,7 @@ export class AqManagement {
 
   protected renameOption(fieldKey: string, optionKey: string, label: string): void {
     this.updateOptions(fieldKey, options =>
-      options.map(option => option.optionKey === optionKey ? { ...option, label } : option));
+      options.map(option => option.optionKey === optionKey && option.label !== label ? { ...option, label } : option));
   }
 
   protected isChoiceField(field: SurveyField): boolean {
@@ -618,18 +623,22 @@ export class AqManagement {
   private updateOptions(fieldKey: string, update: (options: NonNullable<SurveyField['options']>, field: SurveyField) =>
     NonNullable<SurveyField['options']>): void {
     if (this.busy()) return;
-    this.fields.update(fields => fields.map(field => field.fieldKey === fieldKey && this.isChoiceField(field) ? {
-      ...field, options: update(field.options ?? [], field),
-    } : field));
+    this.updateQuestions(fields => fields.map(field => {
+      if (field.fieldKey !== fieldKey || !this.isChoiceField(field)) return field;
+      const current = field.options ?? [];
+      const next = update(current, field);
+      return next.length === current.length && next.every((option, index) => option === current[index])
+        ? field : { ...field, options: next };
+    }));
   }
 
   protected removeField(key: string): void {
-    this.fields.update(items => items.filter(item => item.fieldKey !== key));
+    this.updateQuestions(items => items.filter(item => item.fieldKey !== key));
   }
 
   protected moveField(key: string, offset: -1 | 1): void {
     if (this.busy()) return;
-    this.fields.update(items => {
+    this.updateQuestions(items => {
       const index = items.findIndex(item => item.fieldKey === key);
       const destination = index + offset;
       if (index < 0 || destination < 0 || destination >= items.length) return items;
@@ -639,13 +648,47 @@ export class AqManagement {
     });
   }
 
+  protected undoQuestionEdit(): void {
+    const undo = this.questionUndo();
+    const previous = undo.at(-1);
+    if (this.busy() || !previous) return;
+    this.questionRedo.update(redo => [...redo, this.fields()]);
+    this.questionUndo.set(undo.slice(0, -1));
+    this.fields.set(previous);
+  }
+
+  protected redoQuestionEdit(): void {
+    const redo = this.questionRedo();
+    const next = redo.at(-1);
+    if (this.busy() || !next) return;
+    this.questionUndo.update(undo => [...undo, this.fields()]);
+    this.questionRedo.set(redo.slice(0, -1));
+    this.fields.set(next);
+  }
+
+  private updateQuestions(update: (fields: SurveyField[]) => SurveyField[]): void {
+    if (this.busy()) return;
+    const current = this.fields();
+    const next = update(current);
+    if (next.length === current.length && next.every((field, index) => field === current[index])) return;
+    this.questionUndo.update(undo => [...undo.slice(-(QUESTION_HISTORY_LIMIT - 1)), current]);
+    this.questionRedo.set([]);
+    this.fields.set(next);
+  }
+
+  private resetQuestionHistory(fields: SurveyField[]): void {
+    this.questionUndo.set([]);
+    this.questionRedo.set([]);
+    this.fields.set(fields);
+  }
+
   protected focusSection(heading: HTMLElement): void {
     heading.focus();
   }
 
   protected editQuestions(kind: 'common' | 'target'): void {
     this.editingKind.set(kind);
-    this.fields.set([]);
+    this.resetQuestionHistory([]);
     this.previousFields.set([]);
     this.compatibleCorrection.set(false);
     this.versionReason.set('');
@@ -660,7 +703,7 @@ export class AqManagement {
         this.act(this.api.read<{ fields: SurveyField[] }>(path + '/' + aqSegment(latest.id)),
           '発表の設問を読み込みました。', version => {
             if (this.editingKind() === 'target' && this.targetId() === target) {
-              this.fields.set(version.fields);
+              this.resetQuestionHistory(version.fields);
               this.previousFields.set(version.fields);
               this.compatibleCorrection.set(false);
             }
@@ -687,6 +730,12 @@ export class AqManagement {
       ...(this.compatibleCorrection() ? { compatibility } : {}),
     }), '設問の版を公開しました。', () => {
       if (kind === 'common') this.selectForm(this.formId());
+      else {
+        const published = this.fields();
+        this.resetQuestionHistory(published);
+        this.previousFields.set(published);
+        this.compatibleCorrection.set(false);
+      }
       this.versionReason.set('');
     });
   }
