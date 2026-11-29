@@ -830,6 +830,12 @@ export class AqManagement {
     }));
   }
 
+  protected downloadProgramQr(): void {
+    if (!this.data()?.settings.programPublished) return;
+    this.act(this.api.download(this.eventPath() + '/program-code/qr-export'),
+      this.copy.programQrSaved, blob => this.saveQrBlob(blob, 'event-program-qr.png'), false);
+  }
+
   protected download(format: 'pdf' | 'png' | 'svg', layout?: string): void {
     const campaign = this.campaignId();
     const targetId = this.targetId();
@@ -837,14 +843,16 @@ export class AqManagement {
     const params: Record<string, string> = format === 'pdf' ? { format } : { format, targetId };
     if (format === 'pdf' && layout === 'poster') params['layout'] = layout;
     this.act(this.api.download('survey-campaigns/' + aqSegment(campaign) + '/qr-export', params),
-      'QR資料を保存しました。', blob => {
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = 'presentation-qr.' + format;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }, false);
+      'QR資料を保存しました。', blob => this.saveQrBlob(blob, 'presentation-qr.' + format), false);
+  }
+
+  private saveQrBlob(blob: Blob, fileName: string): void {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   protected approve(approval: Approval): void {
