@@ -80,7 +80,8 @@ public sealed record AqUpdateCampaignRequest(long ExpectedVersionNo, bool? Enabl
     AqRetentionPolicyRequest? Retention, AqResponseCapacityChange? ResponseCapacity = null);
 public sealed record AqRetentionPolicyRequest(Guid PolicyRef, string Reason);
 public sealed record AqResponseCapacityChange([property: JsonRequired] long? Limit);
-public sealed record AqResponseCapacitySettings(long? Limit, bool HistoryReconciled);
+public sealed record AqResponseCapacitySettings(long? Limit, bool HistoryReconciled,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CumulativeAcceptedCount = null);
 public sealed record AqCampaignSummary(
     Guid Id, Guid EventId, Guid FormDefinitionId, long VersionNo, bool Enabled, bool Published, Guid? RetentionPolicyRef,
     AqResponseCapacitySettings? ResponseCapacity = null);

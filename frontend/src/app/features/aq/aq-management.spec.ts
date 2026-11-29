@@ -31,12 +31,12 @@ describe('AqManagement workspace navigation', () => {
         return of({ items: [{ presentation: { id: 'presentation', title: '発表 A' }, versionNo: 1 }] });
       case 'events/event/survey-campaigns':
         return of({ items: [{ id: 'campaign', eventId: 'event', formDefinitionId: 'form', enabled: true, published: true, versionNo: 2,
-          responseCapacity: { limit: 5, historyReconciled: true } }] });
+          responseCapacity: { limit: 5, historyReconciled: true, cumulativeAcceptedCount: '9007199254740993' } }] });
       case 'survey-campaigns/campaign/targets':
         return of({ items: [{ id: 'target', campaignId: 'campaign', presentationId: 'presentation', versionNo: 3,
           settings: { enabled: true, resultsStopped: false, receptionStopped: false, requiresConfirmation: false },
           effectiveStartsAt: '2026-11-29T00:00:00Z', effectiveEndsAt: '2026-11-29T08:00:00Z',
-          responseCapacity: { limit: null, historyReconciled: false } }] });
+          responseCapacity: { limit: null, historyReconciled: false, cumulativeAcceptedCount: '107' } }] });
       case 'survey-campaigns/campaign/qr-share':
         return share();
       case 'forms':
@@ -876,6 +876,8 @@ describe('AqManagement workspace navigation', () => {
     expect(limitControls).toHaveLength(1);
     expect(limitControls[0].value).toBe('5');
     expect(root.textContent).toContain('過去の受付件数の確認が完了するまで');
+    expect(root.textContent).toContain('受付済みの累計（無効化・消去済みを含む） 9007199254740993件');
+    expect(root.textContent).not.toContain('107件');
 
     limitControls[0].value = '';
     limitControls[0].form!.dispatchEvent(new Event('submit', { cancelable: true }));
