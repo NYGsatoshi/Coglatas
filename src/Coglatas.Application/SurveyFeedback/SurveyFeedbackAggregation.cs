@@ -56,13 +56,25 @@ public static class SurveyFeedbackAggregation
             }
 
             var average = count > 0 && first.FieldType is ("Number" or "Scale") ? mean : (decimal?)null;
-            var optionCounts = distribution?.OrderBy(item => item.Key, StringComparer.Ordinal)
-                .Select(item => new FeedbackOptionCount(item.Key, item.Value))
-                .ToArray();
-            questions.Add(new FeedbackQuestionSummary(group.Key, count, optionCounts, average));
+            // Preserve compatibility and counts while deriving display metadata from visible responses.
+            var visible = group.Where(value => !value.IsHidden).ToArray();
+            var optionCounts = distribution is null ? null : SummarizeOptions(visible, distribution);
+            questions.Add(new FeedbackQuestionSummary(group.Key, count, optionCounts, average,
+                FeedbackHistoricalLabels.DistinctLabels(visible.Select(value => value.Label))));
         }
 
         return new FeedbackSummary(input.Count, questions);
+    }
+
+    private static FeedbackOptionCount[] SummarizeOptions(IEnumerable<FeedbackValueSnapshot> values,
+        Dictionary<string, long> distribution)
+    {
+        var options = values.Select(value => value.OptionsJson).Distinct(StringComparer.Ordinal)
+            .SelectMany(FeedbackHistoricalLabels.ReadOptions)
+            .ToLookup(option => option.OptionKey, option => option.Label, StringComparer.Ordinal);
+        return distribution.OrderBy(item => item.Key, StringComparer.Ordinal)
+            .Select(item => new FeedbackOptionCount(item.Key, item.Value,
+                FeedbackHistoricalLabels.DistinctLabels(options[item.Key]))).ToArray();
     }
 
     internal static decimal AppendToAverage(decimal mean, decimal number, long totalCount) =>

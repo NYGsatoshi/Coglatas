@@ -16,6 +16,8 @@ export const AQ_WORKSPACE_COPY = {
   moveDown: '下へ移動',
   required: '必須',
   optional: '任意',
+  unavailableQuestionLabel: '質問名を確認できません',
+  unavailableChoiceLabel: '選択肢名を確認できません',
   validAnswers: '有効回答',
   mean: '平均',
   countSuffix: '件',
