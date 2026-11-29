@@ -18,8 +18,16 @@
       @case ('accepted') { <p #outcome tabindex="-1" role="status">{{ copy.accepted }}</p> }
       @case ('pending') {
         <p #outcome tabindex="-1" role="alert">{{ copy.pending }}</p>
-        <button type="button" (click)="retry()">{{ copy.retrySubmit }}</button>
+        <button type="button" [disabled]="checkingReplacement()" (click)="retry()">{{ copy.retrySubmit }}</button>
+        <form (submit)="retryWithReplacement($event, replacement.value)">
+          <label>{{ copy.replacementLink }}
+            <input #replacement name="replacementLink" type="text" inputmode="url" autocomplete="off" required>
+          </label>
+          <button type="submit" [disabled]="checkingReplacement()">{{ copy.retryReplacement }}</button>
+        </form>
+        @if (replacementUnavailable()) { <p role="alert">{{ copy.replacementUnavailable }}</p> }
       }
+      @case ('replacementMismatch') { <p #outcome tabindex="-1" role="alert">{{ copy.replacementMismatch }}</p> }
       @case ('expired') { <p #outcome tabindex="-1" role="alert">{{ copy.expired }}</p> }
       @case ('closed') { <p #outcome tabindex="-1" role="alert">{{ receptionMessage(submissionClosedReason()) }}</p> }
     }
