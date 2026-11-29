@@ -111,10 +111,20 @@ public sealed class AqOperatorHostedPostgreSqlTests
             var configuredProgram = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
             {
                 expectedVersionNo = settings.GetProperty("versionNo").GetInt64(),
+                startAt = activity.StartsAt.ToOffset(TimeSpan.FromHours(9)),
+                endAt = activity.EndsAt.ToOffset(TimeSpan.FromHours(9)),
+                timeZone = "Asia/Tokyo",
                 programPublished = true,
                 publicFields = new[] { "title" },
                 programTargets = new[] { new { presentationId, targetId } }
             });
+            Assert.Equal(activity.StartsAt.ToUniversalTime(), configuredProgram.GetProperty("settings").GetProperty("startAt").GetDateTimeOffset());
+            using (var invalidOffset = await SendAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = configuredProgram.GetProperty("versionNo").GetInt64(),
+                startAt = activity.StartsAt.ToOffset(TimeSpan.FromHours(8))
+            }))
+                Assert.Equal(HttpStatusCode.BadRequest, invalidOffset.StatusCode);
             var program = await WriteAsync(host.Client, HttpMethod.Post, eventRoute + "/program-code/rotate", new
             {
                 expectedVersionNo = configuredProgram.GetProperty("versionNo").GetInt64()

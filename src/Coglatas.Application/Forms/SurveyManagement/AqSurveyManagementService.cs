@@ -195,9 +195,11 @@ public sealed partial class AqSurveyManagementService(
             var zone = request.TimeZone ?? current?.TimeZoneId;
             if (start is null || end is null || string.IsNullOrWhiteSpace(zone))
                 return Invalid<AqManagedEventSettings>("The reception start, end, and time zone are required.");
+            var startUtc = start.Value.ToUniversalTime();
+            var endUtc = end.Value.ToUniversalTime();
             if (current is not null && (request.StartAt.HasValue || request.EndAt.HasValue)
                 && await store.AnyAsync<SurveyTarget>(x => x.EventId == eventId
-                    && (x.StartsAtUtc >= end || x.EndsAtUtc <= start), token))
+                    && (x.StartsAtUtc >= endUtc || x.EndsAtUtc <= startUtc), token))
                 return Invalid<AqManagedEventSettings>("The new Event reception would leave an existing target with no reception window.");
             var nameMode = current?.NameMode ?? SurveyNameMode.Anonymous;
             if (request.NameMode is { } mode && !TryWireEnum(mode, out nameMode))
