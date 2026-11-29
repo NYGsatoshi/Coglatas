@@ -56,7 +56,7 @@ public sealed partial class AqSurveyManagementService(
             ? item => item.EventId == eventId
             : item => item.EventId == eventId && (item.Title.ToLower().Contains(query)
                 || (item.Venue != null && item.Venue.ToLower().Contains(query)));
-        return await PageAsync<Presentation, AqManagedPresentation>(filter, eventId, cursor, pageSize,
+        return await PageAsync(filter, eventId, cursor, pageSize,
             ToPresentation, cancellationToken, query);
     }
 
