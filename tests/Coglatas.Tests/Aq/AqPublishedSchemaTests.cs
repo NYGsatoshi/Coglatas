@@ -198,6 +198,47 @@ public sealed class AqPublishedSchemaTests
             SurveyBranchPublication.Prepare(target, previous, common, extra, 2, "next", BranchRules, PublishedAt.AddMinutes(-1)));
     }
 
+    [Fact]
+    public void TrustedSubmissionValidationRequiresPinnedBranchComponentsAndRejectsUnvisitedValues()
+    {
+        var (activity, definition, target) = NewPublicationScope();
+        var settings = EventFeedbackSettings.Create(activity, PublishedAt, PublishedAt.AddHours(1), "UTC");
+        target.Configure(target.VersionNo, settings, null, null, true, false);
+        var common = FormVersion.Publish(definition, 1, [new("rating", "Rating", SurveyFieldType.Number, true, [])], PublishedAt);
+        var extra = TargetQuestionSetVersion.Publish(target, 1, [new("details", "Details", SurveyFieldType.Text, true, [])], PublishedAt);
+        var previous = PublishedSurveySchema.Compose(target, common, extra, "legacy", PublishedAt);
+        target.Publish(target.VersionNo, previous);
+        var revision = SurveyBranchPublication.Prepare(target, previous, common, extra, 2, "branch", BranchRules, PublishedAt);
+        var inactive = PublishedSurveySchema.AssembleInactiveBranch(target, common, revision);
+        var components = new PublishedSurveyComponentSnapshots(common.SnapshotJson, revision.AdditionalVersion.SnapshotJson);
+        var answers = new Dictionary<string, JsonElement> { ["rating"] = JsonSerializer.SerializeToElement(3) };
+
+        Assert.Equal(SurveyBranchAnswerError.Required, previous.ValidateSubmissionAnswers(answers).Error);
+        Assert.Equal(SurveyBranchAnswerError.Required, previous.ValidateSubmissionAnswers(answers, components).Error);
+        Assert.Throws<InvalidOperationException>(() => previous.ValidateSubmissionAnswers(answers,
+            components with { Additional = components.Additional + " " }));
+        Assert.Throws<InvalidOperationException>(() => inactive.ValidateSubmissionAnswers(answers));
+        Assert.Throws<InvalidOperationException>(() => inactive.ValidateSubmissionAnswers(answers,
+            components with { Common = components.Common + " " }));
+        var reached = inactive.ValidateSubmissionAnswers(answers, components);
+        Assert.Null(reached.Error);
+        Assert.Equal(["rating"], reached.ReachedFields);
+
+        answers["details"] = JsonSerializer.SerializeToElement("discarded");
+        Assert.Equal(SurveyBranchAnswerError.OutsidePath, inactive.ValidateSubmissionAnswers(answers, components).Error);
+        Assert.Null(previous.ValidateSubmissionAnswers(answers).Error);
+        Assert.Throws<ArgumentException>(() =>
+            FormSubmission.SubmitSurvey(definition, target, inactive, answers, PublishedAt, components));
+        var legacy = FormSubmission.SubmitSurvey(definition, target, previous, answers, PublishedAt);
+        Assert.Equal(2, legacy.Values.Count);
+
+        answers.Remove("details");
+        answers["rating"] = JsonSerializer.SerializeToElement(2);
+        var missing = inactive.ValidateSubmissionAnswers(answers, components);
+        Assert.Equal(SurveyBranchAnswerError.Required, missing.Error);
+        Assert.Equal("details", missing.FieldKey);
+    }
+
     private const string BranchRules = """
         {"version":1,"questions":[
           {"fieldKey":"rating","transitions":[
