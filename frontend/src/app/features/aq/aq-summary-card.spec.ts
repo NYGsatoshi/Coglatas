@@ -26,6 +26,13 @@ describe('AqQuestionSummaryCard', () => {
     expect(root.textContent).toContain('4件');
     expect(root.textContent).toContain('3件');
     expect(meters.every(meter => meter.getAttribute('aria-hidden') === 'true')).toBe(true);
+    const table = root.querySelector('.aq-choice-distribution')!;
+    expect(table.querySelector('caption')?.textContent).toBe('Choices / Earlier choices · 選択肢の分布');
+    expect(Array.from(table.querySelectorAll('thead th[scope="col"]'), header => header.textContent))
+      .toEqual(['選択肢', '選択した回答数']);
+    expect(Array.from(table.querySelectorAll('tbody tr'), row =>
+      [row.querySelector('th[scope="row"]')?.textContent, row.querySelector('td')?.textContent?.trim()]))
+      .toEqual([['Blue / Sky blue', '4件'], ['Green', '3件']]);
   });
 
   it('keeps text counts but omits a misleading bar for an invalid or empty denominator', () => {
@@ -69,6 +76,7 @@ describe('AqQuestionSummaryCard', () => {
     expect(root.querySelectorAll('meter')).toHaveLength(0);
     expect(root.querySelector('.aq-box-plot')).toBeNull();
     expect(root.querySelector('.aq-box-values')).toBeNull();
+    expect(root.querySelector('.aq-choice-distribution')).toBeNull();
     expect(root.querySelector('details')).toBeNull();
   });
 

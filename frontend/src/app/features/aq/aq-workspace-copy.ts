@@ -174,6 +174,9 @@ export const AQ_WORKSPACE_COPY = {
   numericBoxPlot: '箱ひげ図の値',
   numericFrequency: '度数分布',
   numericFrequencyCount: '値ごとの回答数',
+  choiceDistribution: '選択肢の分布',
+  choiceDistributionOption: '選択肢',
+  choiceDistributionCount: '選択した回答数',
   numericValue: '値',
   countSuffix: '件',
   fieldTypes: {

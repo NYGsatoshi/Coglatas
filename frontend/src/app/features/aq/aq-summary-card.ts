@@ -100,14 +100,27 @@ export interface QuestionSummary {
         </details>
       }
     }
-    @for (option of question().distribution ?? []; track option.optionKey) {
-      <div class="aq-distribution">
-        <p><span>{{ option.labels?.join(' / ') || copy.unavailableChoiceLabel }}</span><strong>{{ option.responses }}{{ copy.countSuffix }}</strong></p>
-        @if (canShowBar(option.responses, question().denominator)) {
-          <meter aria-hidden="true" min="0" [attr.max]="question().denominator"
-            [attr.value]="option.responses"></meter>
-        }
-      </div>
+    @if (question().distribution; as distribution) {
+      @if (distribution.length) {
+        <table class="aq-choice-distribution">
+          <caption>{{ questionLabel }} · {{ copy.choiceDistribution }}</caption>
+          <thead><tr><th scope="col">{{ copy.choiceDistributionOption }}</th><th scope="col">{{ copy.choiceDistributionCount }}</th></tr></thead>
+          <tbody>
+            @for (option of distribution; track option.optionKey) {
+              <tr>
+                <th scope="row">{{ option.labels?.join(' / ') || copy.unavailableChoiceLabel }}</th>
+                <td>
+                  {{ option.responses }}{{ copy.countSuffix }}
+                  @if (canShowBar(option.responses, question().denominator)) {
+                    <meter aria-hidden="true" min="0" [attr.max]="question().denominator"
+                      [attr.value]="option.responses"></meter>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
     }
   `,
   styles: `
@@ -131,8 +144,8 @@ export interface QuestionSummary {
     caption { text-align: start; font-weight: 600; }
     .aq-frequency-axis { display: flex; justify-content: space-between; gap: .5rem; font-weight: normal; }
     .aq-frequency-count meter { min-inline-size: 4rem; }
-    .aq-distribution { margin-block-start: .75rem; }
-    .aq-distribution p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
+    .aq-choice-distribution { inline-size: 100%; }
+    .aq-choice-distribution td { inline-size: 40%; }
     meter { display: block; inline-size: 100%; block-size: 1rem;
       accent-color: var(--coglatas-color-action-primary); }
   `,
