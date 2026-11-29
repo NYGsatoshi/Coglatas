@@ -1,6 +1,7 @@
 ﻿using System.Net;
 using System.Text.Json;
 using Coglatas.Application;
+using Coglatas.Application.Announcements;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Notifications;
@@ -485,6 +486,7 @@ public sealed class AuthSecurityHttpTests
             services.AddScoped<IPlanningRepository, PlanningRepository>();
             services.AddScoped<IUiShellRepository, UiShellRepository>();
             services.AddScoped<IAnnouncementRepository, AnnouncementRepository>();
+            services.AddScoped<IAnnouncementDistributionStore, AnnouncementDistributionStore>();
             services.AddScoped<Coglatas.Application.Realtime.IOutboxEventRepository, OutboxEventRepository>();
             services.AddScoped<Coglatas.Application.Realtime.ITransactionalOutbox, Coglatas.Application.Realtime.TransactionalOutbox>();
             services.AddScoped<IUnitOfWork, EfUnitOfWork>();
