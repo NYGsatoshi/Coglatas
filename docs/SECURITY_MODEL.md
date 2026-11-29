@@ -169,6 +169,13 @@ Role layers:
 - `TenantUserRole.Owner/Admin` controls tenant administration.
 - Workspace, group, channel, conversation, and project roles control resource operations.
 
+Channel and Post Search share the SQL-translatable `ChannelReadScope`. An
+active Channel must belong to an active, undeleted Group in the same Workspace,
+and the caller must retain current Workspace read access before Workspace,
+Group, or Channel roles can grant visibility. Post Search derives its Channel
+IDs from that same scope, so stale GroupMember or ChannelMember rows cannot
+expose Channel metadata or Post snippets after parent access is revoked.
+
 Known limitation: controllers commonly return `400` for application authorization/not-found failures, so HTTP status semantics are inconsistent. The WPC canonical routes have a narrow full-envelope exception for Workspace capability/create and its pre-controller boundary, masked Project detail, canonical Project create/activation, and Project lifecycle conflicts; this is not a repository-wide migration.
 
 ### Conversation participant admission
