@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Domain.Enums;
 using Coglatas.Web.Models;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -60,6 +61,14 @@ public sealed class DbSessionCookieAuthenticationEvents(
         if (!result.IsValid)
         {
             await RejectAsync(context, result.FailureReason ?? "SessionInvalid");
+            return;
+        }
+
+        if (!Enum.TryParse<SystemRole>(context.Principal?.FindFirstValue(ClaimTypes.Role), out var role) ||
+            !Enum.TryParse<SystemRole>(context.Principal?.FindFirstValue("system_role"), out var systemRole) ||
+            role != result.SystemRole || systemRole != result.SystemRole)
+        {
+            await RejectAsync(context, "SessionRoleChanged");
         }
     }
 

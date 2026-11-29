@@ -35,8 +35,20 @@ public sealed class AuthService(
             return Result<LoginResponse>.Failure(GenericLoginError);
         }
 
+        return await unitOfWork.ExecuteInTransactionAsync(
+            token => LoginAccountAsync(request, token), cancellationToken);
+    }
+
+    private async Task<Result<LoginResponse>> LoginAccountAsync(LoginRequest request, CancellationToken cancellationToken)
+    {
         var normalizedEmail = NormalizeEmail(request.Email);
         var user = await users.GetByNormalizedEmailAsync(normalizedEmail, cancellationToken);
+        if (user is not null &&
+            (!await unitOfWork.LockAndReloadAccountAsync(user, cancellationToken) ||
+             !string.Equals(user.NormalizedEmail, normalizedEmail, StringComparison.Ordinal)))
+        {
+            user = null;
+        }
 
         if (user is not null && CanUserLogin(user))
         {
@@ -211,7 +223,10 @@ public sealed class AuthService(
         }
 
         var existingUser = await users.GetByNormalizedEmailAsync(invite.NormalizedEmail, cancellationToken);
-        if (existingUser is not null && !CanUserLogin(existingUser))
+        if (existingUser is not null &&
+            (!await unitOfWork.LockAndReloadAccountAsync(existingUser, cancellationToken) ||
+             !string.Equals(existingUser.NormalizedEmail, invite.NormalizedEmail, StringComparison.Ordinal) ||
+             !CanUserLogin(existingUser)))
         {
             return await RejectInviteAcceptanceAsync(
                 "Invite cannot be accepted for this account.",

@@ -313,7 +313,10 @@ public sealed partial class SecurityArchitectureRlsRuntimeTests
             // The private fixture mints a signed principal; it does not claim to verify the product password-login flow.
             var principal = new ClaimsPrincipal(new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.NameIdentifier, fixture.Subject.ToString()), new Claim("session_id", fixture.Session.ToString())
+                new Claim(ClaimTypes.NameIdentifier, fixture.Subject.ToString()),
+                new Claim("session_id", fixture.Session.ToString()),
+                new Claim(ClaimTypes.Role, SystemRole.User.ToString()),
+                new Claim("system_role", SystemRole.User.ToString())
             ], CookieAuthenticationDefaults.AuthenticationScheme));
             await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal);
             return Results.NoContent();

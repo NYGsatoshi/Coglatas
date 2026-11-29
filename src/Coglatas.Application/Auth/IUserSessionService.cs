@@ -1,4 +1,5 @@
 using Coglatas.Application.Common;
+using Coglatas.Domain.Enums;
 
 namespace Coglatas.Application.Auth;
 
@@ -25,9 +26,9 @@ public interface IUserSessionService
         CancellationToken cancellationToken = default);
 }
 
-public sealed record SessionValidationResult(bool IsValid, string? FailureReason = null)
+public sealed record SessionValidationResult(bool IsValid, string? FailureReason = null, SystemRole? SystemRole = null)
 {
-    public static SessionValidationResult Success() => new(true);
+    public static SessionValidationResult Success(SystemRole? systemRole = null) => new(true, SystemRole: systemRole);
 
     public static SessionValidationResult Failure(string reason) => new(false, reason);
 }

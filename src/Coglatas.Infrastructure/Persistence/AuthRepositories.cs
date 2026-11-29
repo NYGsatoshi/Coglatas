@@ -355,6 +355,27 @@ public sealed class EfUnitOfWork(
         }
     }
 
+    public async Task<bool> LockAndReloadAccountAsync(User user, CancellationToken cancellationToken = default)
+    {
+        if (!dbContext.Database.IsRelational())
+        {
+            return true;
+        }
+
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("Account locking requires an active transaction.");
+        }
+
+        await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM users WHERE \"Id\" = {user.Id} FOR NO KEY UPDATE",
+            cancellationToken);
+        // A tracking query can return the values loaded before the lock was granted.
+        var entry = dbContext.Entry(user);
+        await entry.ReloadAsync(cancellationToken);
+        return entry.State != EntityState.Detached;
+    }
+
     public async Task LockInviteAcceptanceMembershipsAsync(
         Guid tenantId,
         Guid workspaceId,
