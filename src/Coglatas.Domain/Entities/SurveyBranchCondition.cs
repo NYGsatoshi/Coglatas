@@ -65,6 +65,8 @@ public abstract class SurveyBranchCondition
 
     private protected abstract bool MatchReached(IReadOnlyDictionary<string, JsonElement> answers);
 
+    internal abstract bool UsesPublishedFields(IReadOnlyDictionary<string, SurveyField> fields);
+
     private static SurveyBranchCondition Group(SurveyBranchCondition[] conditions, bool matchAll)
     {
         ArgumentNullException.ThrowIfNull(conditions);
@@ -109,6 +111,9 @@ public abstract class SurveyBranchCondition
     private sealed class GroupCondition(SurveyBranchCondition[] conditions, bool matchAll)
         : SurveyBranchCondition(conditions.SelectMany(condition => condition.Dependencies))
     {
+        internal override bool UsesPublishedFields(IReadOnlyDictionary<string, SurveyField> fields) =>
+            conditions.All(condition => condition.UsesPublishedFields(fields));
+
         private protected override bool MatchReached(IReadOnlyDictionary<string, JsonElement> answers) =>
             matchAll ? conditions.All(condition => condition.MatchReached(answers))
                 : conditions.Any(condition => condition.MatchReached(answers));
@@ -117,6 +122,10 @@ public abstract class SurveyBranchCondition
     private sealed class ComparisonCondition(SurveyField field, SurveyBranchComparison comparison, JsonElement? operand)
         : SurveyBranchCondition([field.FieldKey])
     {
+        internal override bool UsesPublishedFields(IReadOnlyDictionary<string, SurveyField> fields) =>
+            fields.TryGetValue(field.FieldKey, out var published) &&
+            field with { Options = published.Options } == published && field.Options.SequenceEqual(published.Options);
+
         private protected override bool MatchReached(IReadOnlyDictionary<string, JsonElement> answers)
         {
             var present = answers.TryGetValue(field.FieldKey, out var answer) && !IsBlank(answer);

@@ -38,7 +38,10 @@ public sealed record SurveyBranchLayoutQuestion(
 /// <summary>Validates the structure of one proposed effective question order before publication.</summary>
 public static class SurveyBranchLayout
 {
-    public static void Validate(IReadOnlyList<SurveyBranchLayoutQuestion> questions)
+    public static void Validate(IReadOnlyList<SurveyBranchLayoutQuestion> questions) => ResolveDestinations(questions);
+
+    internal static IReadOnlyDictionary<SurveyBranchDestination, int> ResolveDestinations(
+        IReadOnlyList<SurveyBranchLayoutQuestion> questions)
     {
         ArgumentNullException.ThrowIfNull(questions);
         if (questions.Count == 0)
@@ -48,6 +51,7 @@ public static class SurveyBranchLayout
 
         var fieldOrder = new Dictionary<string, int>(StringComparer.Ordinal);
         var sectionEntries = new Dictionary<string, int>(StringComparer.Ordinal);
+        var destinations = new Dictionary<SurveyBranchDestination, int>();
         string? previousSection = null;
         for (var index = 0; index < questions.Count; index++)
         {
@@ -103,16 +107,30 @@ public static class SurveyBranchLayout
             AddEdge(question.Fallback is { } fallback ? Resolve(fallback) : source + 1, source, guaranteed);
         }
 
+        return destinations;
+
         int Resolve(SurveyBranchDestination destination)
         {
-            if (destination.Kind == SurveyBranchDestinationKind.Complete)
+            if (destinations.TryGetValue(destination, out var target))
             {
-                return questions.Count;
+                return target;
             }
 
-            var positions = destination.Kind == SurveyBranchDestinationKind.Question ? fieldOrder : sectionEntries;
-            return positions.TryGetValue(destination.Key!, out var target) ? target
-                : throw new ArgumentException($"The branch destination '{destination.Key}' does not exist.", nameof(questions));
+            if (destination.Kind == SurveyBranchDestinationKind.Complete)
+            {
+                target = questions.Count;
+            }
+            else
+            {
+                var positions = destination.Kind == SurveyBranchDestinationKind.Question ? fieldOrder : sectionEntries;
+                if (!positions.TryGetValue(destination.Key!, out target))
+                {
+                    throw new ArgumentException($"The branch destination '{destination.Key}' does not exist.", nameof(questions));
+                }
+            }
+
+            destinations.Add(destination, target);
+            return target;
         }
 
         void AddEdge(int target, int source, BitArray guaranteed)
