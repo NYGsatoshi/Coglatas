@@ -38,7 +38,7 @@ public static class FeedbackCsvFormatter
     }
 
     public static Result<FeedbackCsvFile> Format(FeedbackCsvRequest request, FeedbackCsvSnapshot source,
-        IRedactionService redaction, AuthorizationContext context)
+        IRedactionService redaction, AuthorizationContext context, FeedbackExportFormat format = FeedbackExportFormat.Csv)
     {
         if (!IsValidRequest(request))
             return SurveyFeedbackService.Invalid<FeedbackCsvFile>();
@@ -61,6 +61,11 @@ public static class FeedbackCsvFormatter
             : DetailRows(source.Submissions, answers, columns);
 
         using var output = new MemoryStream();
+        using var jsonOutput = format == FeedbackExportFormat.Json ? new MemoryStream() : null;
+        using var json = jsonOutput is null ? null : new Utf8JsonWriter(jsonOutput);
+        if (json is not null)
+            StartJson(json, request.Mode!, columns);
+
         output.Write(CsvEncoding.GetPreamble());
         if (!TryWrite(output, columns))
             return TooLarge();
@@ -74,20 +79,32 @@ public static class FeedbackCsvFormatter
             var cells = row.ToArray();
             var projection = columns.Zip(cells).ToDictionary(
                 pair => RedactionField(pair.First),
-                pair => pair.Second, StringComparer.Ordinal);
+                pair => pair.Second.Value, StringComparer.Ordinal);
             var protectedRow = redaction.Redact(context, projection, RedactionProfile.ExportRow);
             if (protectedRow.RedactionApplied ||
                 protectedRow.Value is not IReadOnlyDictionary<string, string> safe ||
                 columns.Any(column => !safe.ContainsKey(RedactionField(column))))
                 return RestrictedField();
 
-            if (!TryWrite(output, columns.Select(column => safe[RedactionField(column)])))
+            if (!TryWrite(output, columns.Select((column, index) => ToCsv(cells[index], safe[RedactionField(column)]))))
+                return TooLarge();
+
+            if (json is not null && !TryWriteJsonRow(json, columns, cells, safe))
                 return TooLarge();
         }
 
-        var content = output.ToArray();
-        return Result<FeedbackCsvFile>.Success(new FeedbackCsvFile(
-            content, DescribeSource(source, content)));
+        if (json is not null)
+        {
+            json.WriteEndArray();
+            json.WriteEndObject();
+            json.Flush();
+            if (json.BytesCommitted > MaxBytes)
+                return TooLarge();
+        }
+
+        // The original CSV fingerprint remains the format-independent grant boundary.
+        var csv = output.ToArray();
+        return Result<FeedbackCsvFile>.Success(new FeedbackCsvFile(jsonOutput?.ToArray() ?? csv, DescribeSource(source, csv)));
     }
 
     private static string RedactionField(string column) => column == "answerValue" ? "body" : column;
@@ -101,7 +118,7 @@ public static class FeedbackCsvFormatter
         Result<FeedbackCsvFile>.Failure(new ApplicationErrorDetail(
             "RestrictedFieldDenied", "This export field is unavailable."));
 
-    private static IEnumerable<IEnumerable<string>> AggregateRows(
+    private static IEnumerable<IEnumerable<ExportCell>> AggregateRows(
         int count, FeedbackCsvAnswer[] answers, IReadOnlyList<string> columns)
     {
         var definitions = answers.GroupBy(answer => answer.FieldKey, StringComparer.Ordinal)
@@ -112,7 +129,7 @@ public static class FeedbackCsvFormatter
 
         if (summary.Questions.Count == 0)
         {
-            yield return columns.Select(column => column == "responseCount" ? Number(summary.Responses) : "");
+            yield return columns.Select(column => column == "responseCount" ? Numeric(Number(summary.Responses)) : Missing);
             yield break;
         }
 
@@ -129,21 +146,22 @@ public static class FeedbackCsvFormatter
             {
                 yield return columns.Select(column => column switch
                 {
-                    "questionKey" => ProtectText(question.FieldKey),
-                    "questionLabel" => ProtectText(field.Label),
-                    "responseCount" => Number(summary.Responses),
-                    "eligibleDenominator" => Number(question.Denominator),
-                    "choiceKey" => ProtectText(choice?.OptionKey ?? ""),
-                    "choiceLabel" => choice is null ? "" : ProtectText(options.GetValueOrDefault(choice.OptionKey, "")),
-                    "choiceCount" => choice is null ? "" : Number(choice.Responses),
-                    "numericMean" => question.Mean?.ToString("0.############################", CultureInfo.InvariantCulture) ?? "",
-                    _ => ""
+                    "questionKey" => Text(question.FieldKey),
+                    "questionLabel" => Text(field.Label),
+                    "responseCount" => Numeric(Number(summary.Responses)),
+                    "eligibleDenominator" => Numeric(Number(question.Denominator)),
+                    "choiceKey" => choice is null ? Missing : Text(choice.OptionKey),
+                    "choiceLabel" => choice is null ? Missing : Text(options.GetValueOrDefault(choice.OptionKey, "")),
+                    "choiceCount" => choice is null ? Missing : Numeric(Number(choice.Responses)),
+                    "numericMean" => question.Mean is { } mean
+                        ? Numeric(mean.ToString("0.############################", CultureInfo.InvariantCulture)) : Missing,
+                    _ => Missing
                 });
             }
         }
     }
 
-    private static IEnumerable<IEnumerable<string>> DetailRows(
+    private static IEnumerable<IEnumerable<ExportCell>> DetailRows(
         IReadOnlyList<FeedbackCsvSubmission> submissions, FeedbackCsvAnswer[] answers, IReadOnlyList<string> columns)
     {
         var bySubmission = submissions.ToDictionary(item => item.Id);
@@ -154,29 +172,78 @@ public static class FeedbackCsvFormatter
 
             yield return columns.Select(column => column switch
             {
-                "submittedAtUtc" => submission.SubmittedAtUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
-                "questionKey" => ProtectText(answer.FieldKey),
-                "questionLabel" => ProtectText(answer.Label),
+                "submittedAtUtc" => Text(submission.SubmittedAtUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)),
+                "questionKey" => Text(answer.FieldKey),
+                "questionLabel" => Text(answer.Label),
                 "answerValue" => FormatAnswer(answer),
-                _ => ""
+                _ => Missing
             });
         }
     }
 
-    private static string FormatAnswer(FeedbackCsvAnswer answer)
+    private static ExportCell FormatAnswer(FeedbackCsvAnswer answer)
     {
         using var document = JsonDocument.Parse(answer.ValueJson);
         var value = document.RootElement;
         return value.ValueKind switch
         {
-            JsonValueKind.String => ProtectText(value.GetString() ?? ""),
+            JsonValueKind.String => Text(value.GetString() ?? ""),
             JsonValueKind.Number when value.TryGetDecimal(out var number) =>
-                number.ToString(CultureInfo.InvariantCulture),
-            JsonValueKind.True => "true",
-            JsonValueKind.False => "false",
-            JsonValueKind.Array => ProtectText(value.GetRawText()),
-            _ => ""
+                Numeric(number.ToString(CultureInfo.InvariantCulture)),
+            JsonValueKind.True => new("true", JsonValueKind.True),
+            JsonValueKind.False => new("false", JsonValueKind.False),
+            JsonValueKind.Array => new(value.GetRawText(), JsonValueKind.Array),
+            _ => Missing
         };
+    }
+
+    private readonly record struct ExportCell(string Value, JsonValueKind Kind);
+
+    private static readonly ExportCell Missing = new("", JsonValueKind.Null);
+
+    private static ExportCell Text(string value) => new(value, JsonValueKind.String);
+    private static ExportCell Numeric(string value) => new(value, JsonValueKind.Number);
+
+    private static string ToCsv(ExportCell cell, string safeValue) =>
+        cell.Kind is JsonValueKind.String or JsonValueKind.Array ? ProtectText(safeValue) : safeValue;
+
+    private static void StartJson(Utf8JsonWriter writer, string mode, IReadOnlyList<string> columns)
+    {
+        writer.WriteStartObject();
+        writer.WriteNumber("schemaVersion", 1);
+        writer.WriteString("mode", mode);
+        writer.WriteString("timeZone", "UTC");
+        writer.WriteStartArray("columns");
+        foreach (var column in columns)
+            writer.WriteStringValue(column);
+        writer.WriteEndArray();
+        writer.WriteStartArray("rows");
+    }
+
+    private static bool TryWriteJsonRow(Utf8JsonWriter writer, IReadOnlyList<string> columns,
+        ExportCell[] cells, IReadOnlyDictionary<string, string> safe)
+    {
+        writer.WriteStartObject();
+        for (var index = 0; index < columns.Count; index++)
+        {
+            var column = columns[index];
+            writer.WritePropertyName(column);
+            var safeValue = safe[RedactionField(column)];
+            switch (cells[index].Kind)
+            {
+                case JsonValueKind.String:
+                    writer.WriteStringValue(safeValue);
+                    break;
+                case JsonValueKind.Null:
+                    writer.WriteNullValue();
+                    break;
+                default:
+                    writer.WriteRawValue(safeValue);
+                    break;
+            }
+        }
+        writer.WriteEndObject();
+        return writer.BytesCommitted + writer.BytesPending <= MaxBytes;
     }
 
     private static string ProtectText(string value)

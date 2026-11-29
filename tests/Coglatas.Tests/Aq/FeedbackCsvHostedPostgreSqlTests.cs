@@ -53,6 +53,19 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
             Assert.True(csv.Headers.CacheControl!.NoStore);
             Assert.Contains("\"Synthetic question\",\"'=fictional input\"", await csv.Content.ReadAsStringAsync());
 
+            using var json = await host.Client.GetAsync(delivery + "?format=json");
+            Assert.Equal(HttpStatusCode.OK, json.StatusCode);
+            Assert.Equal("application/json", json.Content.Headers.ContentType!.MediaType);
+            Assert.Equal("presentation-feedback.json", json.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
+            Assert.True(json.Headers.CacheControl!.NoStore);
+            using var package = JsonDocument.Parse(await json.Content.ReadAsStringAsync());
+            var exportRow = Assert.Single(package.RootElement.GetProperty("rows").EnumerateArray());
+            Assert.Equal("Synthetic question", exportRow.GetProperty("questionLabel").GetString());
+            Assert.Equal("=fictional input", exportRow.GetProperty("answerValue").GetString());
+
+            using var unsupportedFormat = await host.Client.GetAsync(delivery + "?format=xml");
+            Assert.Equal(HttpStatusCode.BadRequest, unsupportedFormat.StatusCode);
+
             await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
             {
                 var export = await db.Set<SurveyFeedbackExportRequest>().SingleAsync();
@@ -73,6 +86,10 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
             var error = await stale.Content.ReadAsStringAsync();
             Assert.Contains("ExportExpired", error);
             Assert.DoesNotContain("fictional input", error);
+
+            using var staleJson = await host.Client.GetAsync(delivery + "?format=json");
+            Assert.Equal(HttpStatusCode.Gone, staleJson.StatusCode);
+            Assert.DoesNotContain("fictional input", await staleJson.Content.ReadAsStringAsync());
         });
 
     [PostgreSqlFact]
@@ -113,6 +130,8 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
             using var stopped = await host.Client.GetAsync(delivery);
             Assert.Equal(HttpStatusCode.NotFound, stopped.StatusCode);
             Assert.NotEqual("text/csv", stopped.Content.Headers.ContentType?.MediaType);
+            using var stoppedJson = await host.Client.GetAsync(delivery + "?format=json");
+            Assert.Equal(HttpStatusCode.NotFound, stoppedJson.StatusCode);
         });
 
     private static async Task<(Guid PresentationId, Guid AnswerId)> SeedAsync(

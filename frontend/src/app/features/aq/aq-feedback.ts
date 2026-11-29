@@ -48,7 +48,7 @@ interface ReportQueueEntry {
 }
 interface Recipient { recipientRef: string; label: string }
 interface ExportRequest { exportRequestId: string }
-interface ExportStatus { state: 'queued' | 'building' | 'ready' | 'failed' | 'expired' }
+interface ExportStatus { state: 'queued' | 'building' | 'ready' | 'failed' | 'expired' | 'revoked' }
 interface Summary { responses: number; questions: QuestionSummary[] }
 interface Comparison {
   comparison?: {
@@ -403,15 +403,16 @@ export class AqFeedbackHome {
           @for (note of privateNotes(); track $index) { <p class="aq-panel">{{ note.body }}</p> }
         }
         @if (capabilities()?.exportAggregate || capabilities()?.exportDetail) {
-          <h2>CSV出力</h2>
+          <h2>フィードバックの出力</h2>
           @if (capabilities()?.exportAggregate) {
-            <button type="button" [disabled]="actionBusy()" (click)="requestCsv('aggregate')">集計CSVを準備</button>
+            <button type="button" [disabled]="actionBusy()" (click)="requestExport('aggregate')">集計を準備</button>
           }
           @if (capabilities()?.exportDetail) {
-            <button type="button" [disabled]="actionBusy()" (click)="requestCsv('detail')">詳細CSVを準備</button>
+            <button type="button" [disabled]="actionBusy()" (click)="requestExport('detail')">詳細を準備</button>
           }
           @if (exportId()) {
-            <button type="button" [disabled]="actionBusy()" (click)="receiveCsv()">出力状況を確認・保存</button>
+            <button type="button" [disabled]="actionBusy()" (click)="receiveExport('csv')">CSVを確認・保存</button>
+            <button type="button" [disabled]="actionBusy()" (click)="receiveExport('json')">JSONを確認・保存</button>
           }
         }
         @if (shared().length) {
@@ -578,32 +579,34 @@ export class AqFeedbackDetail {
       });
   }
 
-  protected requestCsv(mode: 'aggregate' | 'detail'): void {
+  protected requestExport(mode: 'aggregate' | 'detail'): void {
     const columns = mode === 'aggregate' ? ['questionLabel', 'choiceCount'] : ['questionLabel', 'answerValue'];
     this.perform(this.api.command<ExportRequest>('POST', this.presentationPath() + '/feedback-export', {
       mode, columns,
-    }, createCryptographicUuid()), 'CSV出力を要求しました。', result => this.exportId.set(result.exportRequestId));
+    }, createCryptographicUuid()), '出力を要求しました。', result => this.exportId.set(result.exportRequestId));
   }
 
-  protected receiveCsv(): void {
+  protected receiveExport(format: 'csv' | 'json'): void {
     const path = 'presentation-feedback-exports/' + aqSegment(this.exportId());
-    this.perform(this.api.read<ExportStatus>(path), 'CSVの出力状態を確認しました。', result => {
+    this.perform(this.api.read<ExportStatus>(path), '出力状態を確認しました。', result => {
       if (result.state !== 'ready') {
         this.actionMessage.set(result.state === 'queued' || result.state === 'building'
-          ? 'CSVを準備中です。' : 'このCSVを保存できません。');
+          ? '出力を準備中です。' : 'この出力を保存できません。');
         return;
       }
-      this.perform(this.api.command<{ grantId: string }>('POST', path + '/download-grants', {}), '保存の準備ができました。', grant => {
-        this.perform(this.api.download(path + '/download-grants/' + aqSegment(grant.grantId) + '/content'),
-          'CSVを保存しました。', blob => {
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = 'presentation-feedback.csv';
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-          });
-      });
+      this.perform(this.api.command<{ grantId: string }>(
+        'POST', path + '/download-grants', {}, createCryptographicUuid()),
+        '保存の準備ができました。', grant => {
+          this.perform(this.api.download(path + '/download-grants/' + aqSegment(grant.grantId) + '/content', { format }),
+            '出力を保存しました。', blob => {
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = 'presentation-feedback.' + format;
+              link.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            });
+        });
     });
   }
 

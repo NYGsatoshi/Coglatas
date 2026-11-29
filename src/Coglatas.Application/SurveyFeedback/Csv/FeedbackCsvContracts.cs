@@ -23,6 +23,12 @@ public sealed record FeedbackCsvGrantResponse(FeedbackCsvGrantReceipt Data, stri
 
 public sealed record FeedbackCsvFile(byte[] Content, string SourceDigest);
 
+public enum FeedbackExportFormat
+{
+    Csv,
+    Json
+}
+
 public sealed record FeedbackCsvTarget(Guid Id, long VersionNo, bool ResultsStopped);
 
 public sealed record FeedbackCsvSubmission(Guid Id, DateTimeOffset SubmittedAtUtc, long VersionNo);

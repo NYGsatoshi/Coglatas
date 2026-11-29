@@ -76,17 +76,26 @@ public sealed class FeedbackCsvController(FeedbackCsvService exports) : Controll
     }
 
     [HttpGet("presentation-feedback-exports/{id:guid}/download-grants/{grantId:guid}/content")]
-    [ProducesResponseType<string>(StatusCodes.Status200OK, "text/csv",
-        Description = "UTF-8 CSV attachment named presentation-feedback.csv.")]
+    [ProducesResponseType<Stream>(StatusCodes.Status200OK, "text/csv", "application/json",
+        Description = "UTF-8 feedback attachment. Choose CSV (default) or the versioned JSON export with the format parameter.")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status400BadRequest, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status410Gone, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status413PayloadTooLarge, "application/json")]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
-    public async Task<IActionResult> Download(Guid id, Guid grantId, CancellationToken cancellationToken)
+    public async Task<IActionResult> Download(Guid id, Guid grantId, string? format, CancellationToken cancellationToken)
     {
-        var result = await exports.DownloadAsync(id, grantId, cancellationToken);
-        return result.IsSuccess
-            ? File(result.Value!.Content, "text/csv; charset=utf-8", "presentation-feedback.csv")
-            : Fail(result);
+        if (format is not (null or "csv" or "json"))
+            return Fail(Result<FeedbackCsvFile>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select csv or json.")));
+
+        var json = format == "json";
+        var result = await exports.DownloadAsync(id, grantId,
+            json ? FeedbackExportFormat.Json : FeedbackExportFormat.Csv, cancellationToken);
+        if (!result.IsSuccess)
+            return Fail(result);
+
+        return json
+            ? File(result.Value!.Content, "application/json; charset=utf-8", "presentation-feedback.json")
+            : File(result.Value!.Content, "text/csv; charset=utf-8", "presentation-feedback.csv");
     }
 
     private IActionResult Fail<T>(Result<T> result)

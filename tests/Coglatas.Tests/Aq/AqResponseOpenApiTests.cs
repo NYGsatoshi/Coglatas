@@ -64,6 +64,15 @@ public sealed class AqResponseOpenApiTests
         Assert.Equal(["readerState", "submission"], schemas.GetProperty("FeedbackInboxRow")
             .GetProperty("required").EnumerateArray().Select(name => name.GetString()).Order(StringComparer.Ordinal));
 
+        var export = document.RootElement.GetProperty("paths")
+            .GetProperty("/api/v1/core/presentation-feedback-exports/{id}/download-grants/{grantId}/content").GetProperty("get");
+        var exportContent = export.GetProperty("responses").GetProperty("200").GetProperty("content");
+        Assert.True(exportContent.TryGetProperty("text/csv", out _));
+        Assert.True(exportContent.TryGetProperty("application/json", out _));
+        var format = Assert.Single(export.GetProperty("parameters").EnumerateArray(),
+            parameter => parameter.GetProperty("name").GetString() == "format");
+        Assert.Equal("query", format.GetProperty("in").GetString());
+
         var publicSubmission = document.RootElement.GetProperty("paths")
             .GetProperty("/api/v1/public/surveys/{code}/submissions").GetProperty("post")
             .GetProperty("requestBody").GetProperty("content").GetProperty("application/json").GetProperty("schema");

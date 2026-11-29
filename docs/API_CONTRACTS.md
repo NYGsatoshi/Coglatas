@@ -1400,3 +1400,9 @@ For API changes, update or add tests according to risk:
 - Tenant isolation tests for tenant-owned resources.
 - Upload tests for validation and authorization.
 - API smoke examples in `docs/API_SMOKE_TESTS.http` when endpoint behavior changes.
+
+## Presentation feedback export attachments
+
+The protected download route `GET /api/v1/core/presentation-feedback-exports/{id}/download-grants/{grantId}/content` accepts the optional query parameter `format`. Omit it or use `csv` for the UTF-8 CSV attachment. Use `json` for the UTF-8 `presentation-feedback.json` attachment. Both representations use the same export request, selected columns, snapshot fingerprint, requester-bound grant, expiry and current-access checks.
+
+The JSON attachment contains `schemaVersion` with value `1`, `mode`, `timeZone` with value `UTC`, the ordered `columns` array and the `rows` array. Each row contains only the selected columns. Counts and numeric means are JSON numbers. Detail answer values retain their scalar or array type. An unavailable cell is JSON null. Labels come from the stored field definitions, with existing compatible-question grouping. Formula-like text remains literal JSON text. CSV keeps spreadsheet-safe text escaping.

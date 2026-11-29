@@ -43,7 +43,13 @@ describe('AQ historical answer labels', () => {
     ],
   };
 
+  const command = vi.fn((_method: string, path: string) => of(path.endsWith('/download-grants')
+    ? { grantId: 'grant' } : { exportRequestId: 'export' }));
+  const download = vi.fn(() => of(new Blob(['{}'], { type: 'application/json' })));
+
   beforeEach(() => {
+    command.mockClear();
+    download.mockClear();
     TestBed.configureTestingModule({
       providers: [
         provideRouter([
@@ -66,6 +72,10 @@ describe('AQ historical answer labels', () => {
                   return of({ items: [answerRow] });
                 case 'presentations/presentation/feedback-summary':
                   return of({ responses: 1, questions: [] });
+                case 'me/presentation-feedback':
+                  return of({ items: [{ presentation: { id: 'presentation' }, capabilities: { exportAggregate: true } }] });
+                case 'presentation-feedback-exports/export':
+                  return of({ state: 'ready' });
                 case 'feedback/inbox':
                   return of({
                     unreadCount: 1,
@@ -75,6 +85,8 @@ describe('AQ historical answer labels', () => {
                   return of({ items: [] });
               }
             },
+            command,
+            download,
           },
         },
       ],
@@ -102,4 +114,32 @@ describe('AQ historical answer labels', () => {
       expect(harness.routeNativeElement!.textContent).not.toContain('Moderated question');
     }
   });
+  it('prepares authorized aggregate JSON and obtains a keyed grant before saving', async () => {
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-aq-export');
+    let filename = '';
+    const linkClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      filename = this.download;
+    });
+    try {
+      const harness = await RouterTestingHarness.create('/feedback/presentation');
+      const root = harness.routeNativeElement!;
+      const button = (label: string) => [...root.querySelectorAll('button')]
+        .find(item => item.textContent?.trim() === label);
+      expect(button('詳細を準備')).toBeUndefined();
+      expect(button('JSONを確認・保存')).toBeUndefined();
+      button('集計を準備')!.click();
+      harness.detectChanges();
+      button('JSONを確認・保存')!.click();
+      expect(command).toHaveBeenNthCalledWith(1, 'POST', 'presentations/presentation/feedback-export',
+        expect.objectContaining({ mode: 'aggregate' }), expect.any(String));
+      expect(command).toHaveBeenNthCalledWith(2, 'POST', 'presentation-feedback-exports/export/download-grants',
+        {}, expect.any(String));
+      expect(download).toHaveBeenCalledWith('presentation-feedback-exports/export/download-grants/grant/content', { format: 'json' });
+      expect(filename).toBe('presentation-feedback.json');
+    } finally {
+      linkClick.mockRestore();
+      createUrl.mockRestore();
+    }
+  });
+
 });

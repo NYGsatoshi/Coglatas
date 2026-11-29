@@ -134,10 +134,78 @@ public sealed class FeedbackCsvFormatterTests
         Assert.NotEqual(earlier.SourceDigest, hiddenAndRestored.SourceDigest);
     }
 
-    private static Result<FeedbackCsvFile> Format(FeedbackCsvRequest request, FeedbackCsvSnapshot source) =>
+    [Fact]
+    public void JsonDetailPreservesTypedHistoricalCellsAndOmitsHiddenAnswers()
+    {
+        var submission = Submission();
+        var text = new FeedbackCsvAnswer(Guid.NewGuid(), submission.Id, Guid.NewGuid(), "comment", "当時の質問",
+            SurveyFieldType.Text, "[]", JsonSerializer.Serialize("=日本語の回答"), 1, false);
+        var hidden = text with { Id = Guid.NewGuid(), IsHidden = true, ValueJson = "\"Hidden text\"" };
+        var number = text with { Id = Guid.NewGuid(), FieldKey = "rating", FieldType = SurveyFieldType.Number, ValueJson = "3.5" };
+        var flag = text with { Id = Guid.NewGuid(), FieldKey = "done", FieldType = SurveyFieldType.Boolean, ValueJson = "false" };
+        var choices = text with { Id = Guid.NewGuid(), FieldKey = "choices", FieldType = SurveyFieldType.MultipleChoice, ValueJson = "[\"first\",\"second\"]" };
+        var source = Snapshot([submission], [text, hidden, number, flag, choices]);
+        var request = new FeedbackCsvRequest("detail", ["questionLabel", "answerValue"]);
+
+        var result = Format(request, source, FeedbackExportFormat.Json);
+        var csv = Format(request, source);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(csv.Value!.SourceDigest, result.Value!.SourceDigest);
+        using var document = JsonDocument.Parse(result.Value.Content);
+        var json = document.RootElement;
+        Assert.Equal(1, json.GetProperty("schemaVersion").GetInt32());
+        Assert.Equal("detail", json.GetProperty("mode").GetString());
+        Assert.Equal("UTC", json.GetProperty("timeZone").GetString());
+        Assert.Equal(["questionLabel", "answerValue"], json.GetProperty("columns").EnumerateArray()
+            .Select(item => item.GetString()));
+        var rows = json.GetProperty("rows");
+        Assert.Equal(4, rows.GetArrayLength());
+        Assert.Equal("当時の質問", rows[0].GetProperty("questionLabel").GetString());
+        Assert.Equal("=日本語の回答", rows[0].GetProperty("answerValue").GetString());
+        Assert.Equal(3.5m, rows[1].GetProperty("answerValue").GetDecimal());
+        Assert.False(rows[2].GetProperty("answerValue").GetBoolean());
+        Assert.Equal(["first", "second"], rows[3].GetProperty("answerValue").EnumerateArray().Select(item => item.GetString()));
+        Assert.All(rows.EnumerateArray(), row =>
+            Assert.Equal(["questionLabel", "answerValue"], row.EnumerateObject().Select(property => property.Name)));
+    }
+
+    [Fact]
+    public void JsonAggregateRepresentsEmptyCountersAndMissingCells()
+    {
+        var result = Format(new("aggregate", ["responseCount", "numericMean"]),
+            Snapshot([], []), FeedbackExportFormat.Json);
+
+        Assert.True(result.IsSuccess);
+        using var document = JsonDocument.Parse(result.Value!.Content);
+        var row = Assert.Single(document.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal(0, row.GetProperty("responseCount").GetInt64());
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("numericMean").ValueKind);
+    }
+
+    [Fact]
+    public void JsonEnforcesIdentityAndPackageBoundsIndependentlyOfCsv()
+    {
+        var denied = Format(new("detail", ["respondentName"]), Snapshot([], []), FeedbackExportFormat.Json);
+        Assert.Equal("RestrictedFieldDenied", denied.ErrorDetail!.Code);
+
+        var submission = Submission();
+        var answer = new FeedbackCsvAnswer(Guid.NewGuid(), submission.Id, Guid.NewGuid(), "text", "Text",
+            SurveyFieldType.Text, "[]", JsonSerializer.Serialize(new string('表', 400_000)), 1, false);
+        var snapshot = Snapshot([submission], [answer]);
+        var request = new FeedbackCsvRequest("detail", ["answerValue"]);
+
+        Assert.True(Format(request, snapshot).IsSuccess);
+        var oversized = Format(request, snapshot, FeedbackExportFormat.Json);
+        Assert.Equal("ExportTooLarge", oversized.ErrorDetail!.Code);
+        Assert.Null(oversized.Value);
+    }
+
+    private static Result<FeedbackCsvFile> Format(
+        FeedbackCsvRequest request, FeedbackCsvSnapshot source, FeedbackExportFormat format = FeedbackExportFormat.Csv) =>
         FeedbackCsvFormatter.Format(request, source, new CanonicalRedactionService(),
             new AuthorizationContext(Guid.NewGuid(), Guid.NewGuid(), "SurveyFeedback", RedactionPurpose.ExportBuild,
-                "request-test", RedactionAuthorizationState.Allowed, FieldAccessPolicySnapshot.ThroughConfidential));
+                "request-test", RedactionAuthorizationState.Allowed, FieldAccessPolicySnapshot.ThroughConfidential), format);
 
     private static FeedbackCsvSubmission Submission() => new(Guid.NewGuid(), DateTimeOffset.UnixEpoch, 1);
 
