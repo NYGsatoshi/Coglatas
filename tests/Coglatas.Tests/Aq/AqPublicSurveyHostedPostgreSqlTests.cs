@@ -95,8 +95,10 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             }
             using (var revoked = await SubmitAsync(firstGuest, survey.TargetCode, key, payload))
                 await AssertErrorAsync(revoked, HttpStatusCode.NotFound, "NotFound");
+            var beforeReplay = await CaptureReplayStateAsync(database, 1, survey.TargetId);
             using (var replay = await SubmitAsync(firstGuest, replacementCode, key, payload))
                 Assert.Equal(receiptId, await ReadMinimalReceiptAsync(replay));
+            Assert.Equal(beforeReplay, await CaptureReplayStateAsync(database, 1, survey.TargetId));
             using (var closed = await SubmitAsync(firstGuest, replacementCode, "new-closed-intent", payload))
                 await AssertErrorAsync(closed, HttpStatusCode.Conflict, "InvalidStateTransition");
 
@@ -535,6 +537,58 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         Assert.NotNull(token);
         request.Headers.Add(SecurityOptions.CsrfHeaderName, token.Token);
         return await client.SendAsync(request);
+    }
+
+    private static async Task<string> CaptureReplayStateAsync(
+        string database, int acceptedCount, params Guid[] targetIds)
+    {
+        await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+        var targets = await db.Set<SurveyTarget>()
+            .Where(row => targetIds.Contains(row.Id)).OrderBy(row => row.Id)
+            .Select(row => new { row.Id, row.CampaignId, row.AcceptedResponseCount }).ToArrayAsync();
+        Assert.Equal(targetIds.Length, targets.Length);
+        var campaignId = Assert.Single(targets.Select(target => target.CampaignId).Distinct());
+        var campaignCount = await db.Set<SurveyCampaign>().Where(row => row.Id == campaignId)
+            .Select(row => row.AcceptedResponseCount).SingleAsync();
+        Assert.Equal((long)acceptedCount, campaignCount);
+        Assert.Equal((long)acceptedCount, targets.Sum(target => target.AcceptedResponseCount));
+
+        var submissions = await db.Set<FormSubmission>()
+            .Where(row => row.SurveyTargetId.HasValue && targetIds.Contains(row.SurveyTargetId.Value))
+            .OrderBy(row => row.Id)
+            .Select(row => new
+            {
+                row.Id, row.SurveyTargetId, row.PublishedSurveySchemaId, row.SubmittedAtUtc,
+                row.ResponseCapacityAccounted, row.Status, row.VersionNo,
+            }).ToArrayAsync();
+        Assert.Equal(acceptedCount, submissions.Length);
+        Assert.All(submissions, row => Assert.True(row.ResponseCapacityAccounted));
+        var submissionIds = submissions.Select(row => row.Id).ToArray();
+        var values = await db.Set<FormSubmissionValue>()
+            .Where(row => submissionIds.Contains(row.FormSubmissionId)).OrderBy(row => row.Id)
+            .Select(row => new { row.Id, row.FormSubmissionId, row.PublishedSurveySchemaId, row.ValueJson })
+            .ToArrayAsync();
+
+        Assert.Equal(submissionIds.AsEnumerable(), values.Select(row => row.FormSubmissionId).Order());
+
+        var receipts = await db.Set<SubmissionIdempotency>()
+            .Where(row => targetIds.Contains(row.SurveyTargetId)).OrderBy(row => row.FormSubmissionId)
+            .Select(row => new
+            {
+                row.Id, row.FormSubmissionId, row.SurveyTargetId, row.KeyDigest, row.IntentDigest,
+                row.ReceiptJson, row.StatusCode, row.ExpiresAtUtc,
+            }).ToArrayAsync();
+        Assert.Equal(submissionIds.AsEnumerable(), receipts.Select(row => row.FormSubmissionId));
+        Assert.All(receipts, row => Assert.Equal(201, row.StatusCode));
+
+        // Each fixture has its own database. Include every successful acceptance so an extra audit cannot hide.
+        var audits = await db.AuditLogs.Where(row => row.Action == "AqPublicSurveySubmitted")
+            .OrderBy(row => row.EntityId)
+            .Select(row => new { row.Id, row.EntityId, row.MetadataJson, row.CreatedAt })
+            .ToArrayAsync();
+        Assert.Equal(submissionIds.Select(id => (Guid?)id), audits.Select(row => row.EntityId));
+
+        return JsonSerializer.Serialize(new { campaignCount, targets, submissions, values, receipts, audits });
     }
 
     private static async Task<string> ReadMinimalReceiptAsync(HttpResponseMessage response)
