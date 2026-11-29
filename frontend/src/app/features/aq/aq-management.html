@@ -624,7 +624,15 @@
         <div class="aq-actions">
           <button type="button" [disabled]="busy() || !selectedTarget()" (click)="download('png')">QR画像 PNG</button>
           <button type="button" [disabled]="busy() || !selectedTarget()" (click)="download('svg')">QR画像 SVG</button>
-          <button type="button" [disabled]="busy()" (click)="download('pdf')">印刷用PDF</button>
+        </div>
+        <div class="aq-actions">
+          <label>一括QRの印刷レイアウト
+            <select #batchPrintLayout [disabled]="busy()" data-testid="aq-batch-print-layout">
+              <option value="compact">A4 1ページに最大4件</option>
+              <option value="poster">A4 1ページに1件（大判QR）</option>
+            </select>
+          </label>
+          <button type="button" [disabled]="busy()" (click)="download('pdf', batchPrintLayout.value)">一括印刷用PDF</button>
         </div>
       }
     </section>

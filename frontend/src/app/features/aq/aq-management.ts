@@ -792,11 +792,12 @@ export class AqManagement {
     }));
   }
 
-  protected download(format: 'pdf' | 'png' | 'svg'): void {
+  protected download(format: 'pdf' | 'png' | 'svg', layout?: string): void {
     const campaign = this.campaignId();
     const targetId = this.targetId();
     if (!campaign || (format !== 'pdf' && !this.selectedTarget())) return;
-    const params = format === 'pdf' ? { format } : { format, targetId };
+    const params: Record<string, string> = format === 'pdf' ? { format } : { format, targetId };
+    if (format === 'pdf' && layout === 'poster') params['layout'] = layout;
     this.act(this.api.download('survey-campaigns/' + aqSegment(campaign) + '/qr-export', params),
       'QR資料を保存しました。', blob => {
         const url = URL.createObjectURL(blob);

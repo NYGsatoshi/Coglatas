@@ -15,6 +15,7 @@ describe('AqManagement workspace navigation', () => {
       options: [{ optionKey: 'a', label: 'Option A' }, { optionKey: 'b', label: 'Option B' }] },
   ];
   const command = vi.fn();
+  const download = vi.fn();
   let shareCode = 'a';
   const surveyUrl = () => 'https://example.test/app/aq/surveys/' + shareCode.repeat(64);
   const share = () => of({ title: '発表 A', surveyUrl: surveyUrl(),
@@ -54,12 +55,13 @@ describe('AqManagement workspace navigation', () => {
 
   beforeEach(() => {
     command.mockReset();
+    download.mockReset();
     shareCode = 'a';
     read.mockReset();
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'manage/:eventId', component: AqManagement }]),
-        { provide: AqApi, useValue: { read, command, eventScope: () => of({ projectId: 'project' }) } },
+        { provide: AqApi, useValue: { read, command, download, eventScope: () => of({ projectId: 'project' }) } },
       ],
     });
   });
@@ -876,6 +878,28 @@ describe('AqManagement workspace navigation', () => {
     expect(harness.routeNativeElement!.querySelector('[data-testid="aq-common-form"]')).toBeNull();
     expect(harness.routeNativeElement!.querySelector('[role="alert"]')).not.toBeNull();
   });
+  it('downloads a campaign PDF in the selected layout without filtering by the selected target', async () => {
+    download.mockReturnValue(of(new Blob(['%PDF-1.4'], { type: 'application/pdf' })));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      const harness = await RouterTestingHarness.create('/manage/event');
+      select(harness, 'aq-campaign', 'campaign');
+      select(harness, 'aq-target', 'target');
+      const root = harness.routeNativeElement!;
+      const layout = root.querySelector<HTMLSelectElement>('[data-testid="aq-batch-print-layout"]')!;
+      const button = [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === '一括印刷用PDF')!;
+      expect(layout.value).toBe('compact');
+      button.click();
+      expect(download).toHaveBeenLastCalledWith('survey-campaigns/campaign/qr-export', { format: 'pdf' });
+      layout.value = 'poster';
+      button.click();
+      expect(download).toHaveBeenLastCalledWith('survey-campaigns/campaign/qr-export', { format: 'pdf', layout: 'poster' });
+      expect(click).toHaveBeenCalledTimes(2);
+    } finally {
+      click.mockRestore();
+    }
+  });
+
   it('shares only the selected survey target and replaces the old QR after a successful rotation', async () => {
     const harness = await RouterTestingHarness.create('/manage/event');
     const root = harness.routeNativeElement as HTMLElement;
