@@ -1,6 +1,6 @@
 :host {
   border: 1px solid var(--coglatas-color-border-default);
-  border-radius: .75rem;
+  border-radius: var(--aq-preview-radius, .75rem);
   background: var(--coglatas-color-bg-surface);
   margin: 0;
   padding: .8rem 1rem;
@@ -18,7 +18,7 @@ input:not([type=checkbox], [type=radio]), textarea {
   color: inherit;
   background: var(--coglatas-color-bg-control);
   border: 1px solid var(--coglatas-color-border-strong);
-  border-radius: .4rem;
+  border-radius: var(--aq-preview-radius, .4rem);
   padding: .4rem .6rem;
 }
 input:is([type=checkbox], [type=radio]) { accent-color: var(--coglatas-color-action-primary); }

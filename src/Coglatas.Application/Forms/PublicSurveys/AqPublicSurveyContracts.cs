@@ -73,7 +73,8 @@ public sealed record AqPublicSurveyTarget(
     FormDefinition Definition,
     IReadOnlyList<FormFieldDefinition> Fields,
     bool AccountEligible,
-    bool ParentCanReceive = true);
+    bool ParentCanReceive = true,
+    PublishedSurveyComponentSnapshots? Components = null);
 
 public sealed record AqPublicWritePlan(
     string IntentDigest,

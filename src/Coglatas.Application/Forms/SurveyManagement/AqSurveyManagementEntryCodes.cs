@@ -60,6 +60,28 @@ public sealed partial class AqSurveyManagementService
             return Success(new AqChangedCode(target.VersionNo, rotate ? "active" : "revoked", replacement));
         }, cancellationToken);
 
+    public async Task<Result<string>> ReadProgramQrEntryAsync(Guid eventId, CancellationToken cancellationToken)
+    {
+        var scope = await RequireEventAsync(eventId, Manage, cancellationToken);
+        if (!scope.IsSuccess)
+            return Failure<string>(scope.ErrorDetail!);
+
+        var binding = await store.FindAsync<SurveyPublicCode>(
+            row => row.EventId == eventId && row.RevokedAtUtc == null, cancellationToken);
+        if (binding?.ProtectedReprintValue is not { } protectedCode ||
+            codec.UnprotectEntry(protectedCode) is not { Length: 64 } code ||
+            code.Any(character => character is not (>= '0' and <= '9' or >= 'a' and <= 'f')) ||
+            !string.Equals(AqPublicSurveyService.Hash(code), binding.CodeDigest, StringComparison.Ordinal))
+        {
+            return NotFound<string>();
+        }
+
+        // Use the public program's current eligibility, including publication and revocation.
+        return await publicSurveys.ReadProgramAsync(code, cursor: null, pageSize: 1, cancellationToken) is null
+            ? NotFound<string>()
+            : Success(code);
+    }
+
     public async Task<Result<IReadOnlyList<AqPresentationQrEntry>>> ListQrEntriesAsync(
         Guid campaignId, Guid? targetId, CancellationToken cancellationToken)
     {

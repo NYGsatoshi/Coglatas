@@ -37,7 +37,8 @@ const text = {
     font: '書体', coglatas: '標準', systemSans: 'ゴシック', systemSerif: '明朝',
     corners: '角の丸み', none: 'なし', small: '小', medium: '中', large: '大', extraLarge: '特大',
     spacing: '間隔', compact: '狭い', comfortable: '標準', spacious: '広い',
-    contrast: '色のコントラストが不足しています', submit: '送信',
+    contrast: '以下の色を調整してください。コントラストが不足しています。',
+    contrastDetail: (ratio: string, minimum: string) => `現在 ${ratio}:1、必要 ${minimum}:1`, submit: '送信',
   },
   en: {
     preview: 'Preview form appearance', only: 'Preview the current draft questions. Preview settings are temporary.',
@@ -48,7 +49,8 @@ const text = {
     actionText: 'Submit button text', font: 'Font', coglatas: 'Default', systemSans: 'System sans', systemSerif: 'System serif',
     corners: 'Corner radius', none: 'None', small: 'Small', medium: 'Medium', large: 'Large', extraLarge: 'Extra large',
     spacing: 'Spacing', compact: 'Compact', comfortable: 'Comfortable', spacious: 'Spacious',
-    contrast: 'Insufficient color contrast', submit: 'Submit',
+    contrast: 'Adjust these colors to improve contrast.',
+    contrastDetail: (ratio: string, minimum: string) => `Current ${ratio}:1, required ${minimum}:1`, submit: 'Submit',
   },
 } as const;
 
@@ -100,10 +102,14 @@ export class AqDesignPreview {
       ['text', 'background', 4.5],
       ['actionText', 'actionBackground', 4.5],
       ['actionBackground', 'background', 3],
-    ] as const).filter(([from, to, minimum]) => contrast(palette[from], palette[to]) < minimum);
+    ] as const).map(([from, to, minimum]) => ({ from, to, minimum, ratio: contrast(palette[from], palette[to]) }))
+      .filter(issue => issue.ratio < issue.minimum);
   });
-  protected readonly contrastLabels = computed(() =>
-    this.contrastFailures().map(([from, to]) => this.copy[from] + ' / ' + this.copy[to]).join(' · '));
+
+  protected contrastDetail(ratio: number, minimum: number): string {
+    // Round down so a near-threshold failure never displays as a passing ratio.
+    return this.copy.contrastDetail(this.i18n.formatNumber(Math.floor(ratio * 100) / 100), this.i18n.formatNumber(minimum));
+  }
 
   protected setPreset(value: string): void {
     if (!Object.hasOwn(presets, value)) return;
