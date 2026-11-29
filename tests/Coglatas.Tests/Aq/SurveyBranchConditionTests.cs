@@ -7,6 +7,13 @@ namespace Coglatas.Tests.Aq;
 public sealed class SurveyBranchConditionTests
 {
     [Fact]
+    public void LogicalGroupsRejectEmptyAndNullConditions()
+    {
+        Assert.Throws<ArgumentException>(() => SurveyBranchCondition.All());
+        Assert.Throws<ArgumentException>(() => SurveyBranchCondition.Any([null]));
+    }
+
+    [Fact]
     public void NumericComparisonUsesDecimalAndAllowsAnUnalignedThreshold()
     {
         var field = Field("rating", SurveyFieldType.Scale, new SurveyFieldConstraints(Minimum: 1, Maximum: 5, Step: 0.5m));

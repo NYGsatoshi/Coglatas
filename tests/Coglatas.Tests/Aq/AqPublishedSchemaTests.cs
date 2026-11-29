@@ -10,6 +10,17 @@ public sealed class AqPublishedSchemaTests
     private static readonly DateTimeOffset PublishedAt = new(2026, 11, 24, 10, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public void PublicationRejectsNullOptionDeserializedFromAQuestion()
+    {
+        var field = Assert.Single(PublishedSurveySchema.ReadFields("""
+            [{"fieldKey":"choice","label":"Choice","type":"singleChoice","required":false,"options":[null]}]
+            """, "[]"));
+
+        Assert.False(field.HasValidLabelTranslations());
+        Assert.Throws<ArgumentException>(() => FormVersion.Publish(NewDefinition(), 1, [field], PublishedAt));
+    }
+
+    [Fact]
     public void PublishingCopiesQuestionAndOptionIdentities()
     {
         var options = new List<SurveyOption> { new("green", "Green"), new("blue", "Blue") };

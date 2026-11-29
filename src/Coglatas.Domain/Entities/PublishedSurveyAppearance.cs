@@ -17,11 +17,11 @@ public sealed class PublishedSurveyAppearance
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false) }
     };
 
-    private readonly Snapshot snapshot;
+    private readonly Snapshot _snapshot;
 
-    private PublishedSurveyAppearance(Snapshot snapshot) => this.snapshot = snapshot;
+    private PublishedSurveyAppearance(Snapshot snapshot) => _snapshot = snapshot;
 
-    public FormDesignTheme Theme => snapshot.Theme;
+    public FormDesignTheme Theme => _snapshot.Theme;
 
     public static (PublishedSurveySchema Schema, PublishedSurveyAppearance Appearance) Compose(
         SurveyTarget target, FormVersion common, TargetQuestionSetVersion additional, string versionRef,
@@ -41,7 +41,7 @@ public sealed class PublishedSurveyAppearance
         return (schema, appearance);
     }
 
-    public string WriteSnapshot() => JsonSerializer.Serialize(snapshot, StorageOptions);
+    public string WriteSnapshot() => JsonSerializer.Serialize(_snapshot, StorageOptions);
 
     public static PublishedSurveyAppearance ReadSnapshot(SurveyTarget target, PublishedSurveySchema schema, string json)
     {
