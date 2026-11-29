@@ -36,7 +36,8 @@ public class FormSubmission : AuditableEntity, ITenantEntity
 
     public static FormSubmission SubmitSurvey(
         FormDefinition definition, SurveyTarget target, PublishedSurveySchema schema,
-        IReadOnlyDictionary<string, JsonElement> answers, DateTimeOffset submittedAt)
+        IReadOnlyDictionary<string, JsonElement> answers, DateTimeOffset submittedAt,
+        PublishedSurveyComponentSnapshots? components = null)
     {
         if (definition.IsDeleted || definition.Purpose != FormPurpose.Survey
             || target.TenantId != definition.TenantId || schema.TenantId != definition.TenantId
@@ -47,12 +48,20 @@ public class FormSubmission : AuditableEntity, ITenantEntity
             throw new ArgumentException("New survey answers must use the target's current published version.");
         }
 
-        if (answers.Count == 0)
-            throw new ArgumentException("A survey response needs at least one valid answer.", nameof(answers));
+        var byKey = answers.ToDictionary(answer => answer.Key, answer => answer.Value, StringComparer.Ordinal);
+        var validation = schema.ValidateSubmissionAnswers(byKey, components);
+        if (validation.Error is { } error)
+        {
+            throw new ArgumentException(error switch
+            {
+                SurveyBranchAnswerError.Empty => "A survey response needs at least one valid answer.",
+                SurveyBranchAnswerError.Required => "A required field has no answer.",
+                SurveyBranchAnswerError.Invalid => "An answer does not match its published field.",
+                _ => "An answer refers to an unknown or unreached published field.",
+            }, nameof(answers));
+        }
 
-        var fields = schema.Fields.OrderBy(link => link.SortOrder).Select(link =>
-            link.FormFieldDefinition ?? throw new ArgumentException("The published fields are required.", nameof(schema)))
-            .ToArray();
+        var fields = schema.ReadSubmissionFields();
         var submission = new FormSubmission
         {
             TenantId = definition.TenantId,
@@ -63,9 +72,13 @@ public class FormSubmission : AuditableEntity, ITenantEntity
             PublishedSurveySchemaId = schema.Id,
             SubmittedAtUtc = submittedAt.ToUniversalTime(),
             FieldLockSnapshotJson = SurveySchemaSnapshot.WritePart(
-                new { mode = "permanent", fieldKeys = fields.Select(field => field.FieldKey).ToArray() })
+                new { mode = "permanent", fieldKeys = validation.ReachedFields })
         };
-        submission.AddValues(fields, answers);
+        foreach (var field in fields)
+        {
+            if (byKey.TryGetValue(field.FieldKey, out var value))
+                submission._values.Add(new FormSubmissionValue(submission, field, value));
+        }
         return submission;
     }
 

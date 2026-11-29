@@ -359,8 +359,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 Assert.Contains(protectedReason, detail.RootElement.GetRawText(), StringComparison.Ordinal);
             await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
             {
-                var grant = await db.Set<CapabilityGrant>().SingleAsync(row =>
-                    row.SubjectUserId == host.Actor.Id && row.CapabilityKey == "feedback.moderate");
+                var grant = await db.Set<CapabilityGrant>().SingleAsync(permission =>
+                    permission.SubjectUserId == host.Actor.Id && permission.CapabilityKey == "feedback.moderate");
                 grant.RevokedAt = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync();
             }
@@ -609,8 +609,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         var campaignId = Assert.Single(targets.Select(target => target.CampaignId).Distinct());
         var campaignCount = await db.Set<SurveyCampaign>().Where(row => row.Id == campaignId)
             .Select(row => row.AcceptedResponseCount).SingleAsync();
-        Assert.Equal((long)acceptedCount, campaignCount);
-        Assert.Equal((long)acceptedCount, targets.Sum(target => target.AcceptedResponseCount));
+        Assert.Equal(acceptedCount, campaignCount);
+        Assert.Equal(acceptedCount, targets.Sum(target => target.AcceptedResponseCount));
 
         var submissions = await db.Set<FormSubmission>()
             .Where(row => row.SurveyTargetId.HasValue && targetIds.Contains(row.SurveyTargetId.Value))

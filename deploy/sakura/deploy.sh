@@ -4,7 +4,6 @@ set -euo pipefail
 SOURCE_DIR="${COGLATAS_SOURCE_DIR:-/srv/coglatas/app}"
 DEPLOY_ENV="${COGLATAS_DEPLOY_ENV:-/srv/coglatas/deploy/.env}"
 LICENSE_FILE="${SYNCFUSION_LICENSE_FILE:-/srv/coglatas/app/secrets/syncfusion-license.txt}"
-CADDY_FILE="${COGLATAS_CADDYFILE:-/srv/coglatas/deploy/Caddyfile}"
 COMPOSE_FILE="${SOURCE_DIR}/deploy/sakura/docker-compose.yml"
 TRYCLOUDFLARE_COMPOSE_FILE="${SOURCE_DIR}/deploy/sakura/docker-compose.trycloudflare.yml"
 PROCESS_EDGE_MODE="${COGLATAS_EDGE_MODE:-}"
@@ -113,6 +112,10 @@ esac
 
 echo "Using Sakura edge mode: ${EDGE_MODE} (${EDGE_MODE_SOURCE})"
 
+BUNDLED_CADDY_FILE="${SOURCE_DIR}/deploy/sakura/Caddyfile"
+CADDY_FILE="${COGLATAS_CADDYFILE:-$(read_deploy_env_value COGLATAS_CADDYFILE)}"
+CADDY_FILE="${CADDY_FILE:-$BUNDLED_CADDY_FILE}"
+
 test -f "$COMPOSE_FILE" || fail "Missing tracked Sakura Compose file: ${COMPOSE_FILE}"
 if [[ "$EDGE_MODE" == "trycloudflare" ]]; then
   test -f "$TRYCLOUDFLARE_COMPOSE_FILE" || fail "Missing tracked TryCloudflare Compose overlay: ${TRYCLOUDFLARE_COMPOSE_FILE}"
@@ -141,11 +144,13 @@ validate_rendered_contract() {
 
   "${compose[@]}" config --format json > "$rendered"
 
-  python3 - "$EDGE_MODE" "$rendered" <<'PY'
+  python3 - "$EDGE_MODE" "$rendered" "$BUNDLED_CADDY_FILE" "$CADDY_FILE" <<'PY'
 import json
+from pathlib import Path
+import re
 import sys
 
-mode, path = sys.argv[1:]
+mode, path, bundled_caddyfile, caddyfile = sys.argv[1:]
 with open(path, encoding="utf-8") as handle:
     config = json.load(handle)
 
@@ -173,6 +178,17 @@ if mode == "caddy":
         raise SystemExit(f"caddy: forwarded-header symmetry must remain enabled, got {symmetry!r}")
     if "caddy" not in services:
         raise SystemExit("caddy: bundled Caddy service must be present")
+    if Path(caddyfile).resolve() == Path(bundled_caddyfile).resolve():
+        caddy = services["caddy"]
+        host = caddy.get("environment", {}).get("COGLATAS_PUBLIC_HOST", "")
+        label = r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
+        if not re.fullmatch(rf"(?:{label}\.)+{label}", host) or host.lower().endswith(".localhost"):
+            raise SystemExit("caddy: set COGLATAS_PUBLIC_HOST to the public DNS hostname (no scheme or port)")
+        if not any(
+            port["target"] == 443 and str(port.get("published")) == "443"
+            for port in caddy.get("ports", [])
+        ):
+            raise SystemExit("caddy: the bundled Caddyfile requires HTTPS_PORT=443 for automatic redirects")
 else:
     if symmetry != "false":
         raise SystemExit(f"trycloudflare: forwarded-header symmetry must be disabled, got {symmetry!r}")

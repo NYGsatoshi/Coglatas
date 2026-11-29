@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Coglatas.Domain.Entities;
 
-public enum SurveyBranchAnswerError { Required, Invalid, OutsidePath }
+public enum SurveyBranchAnswerError { Required, Invalid, OutsidePath, Empty }
 
 public sealed record SurveyBranchPathResult(
     IReadOnlyList<string> ReachedFields, SurveyBranchAnswerError? Error = null, string? FieldKey = null);
