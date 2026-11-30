@@ -260,6 +260,114 @@ describe('AqManagement workspace navigation', () => {
     expect(harness.routeNativeElement!.querySelector('[role="alert"]')).not.toBeNull();
   });
 
+  it('updates a later presentation using its version and keeps other loaded rows', async () => {
+    const first = { presentation: { id: 'first', title: 'Synthetic presentation' }, versionNo: 1 };
+    const initial = { presentation: { id: 'later', title: 'Synthetic presentation', venue: 'Second venue',
+      startAt: '2026-11-29T15:00:30.123+09:00', endAt: '2026-11-29T16:00:00+09:00' }, versionNo: 4 };
+    read.mockImplementation((path, params) => path === 'events/event/presentations'
+      ? params?.['cursor'] ? of({ items: [initial] }) : of({ items: [first], nextCursor: 'later' })
+      : readDefault(path));
+    command.mockReturnValue(of({ presentation: { ...initial.presentation, title: 'Updated presentation', venue: null }, versionNo: 5 }));
+
+    const harness = await RouterTestingHarness.create('/manage/event');
+    more(harness, 'presentations')!.click();
+    harness.detectChanges();
+    const root = harness.routeNativeElement!;
+    const editButtons = root.querySelectorAll<HTMLButtonElement>('[data-testid="aq-edit-presentation"]');
+    editButtons[1].click();
+    harness.detectChanges();
+
+    const title = root.querySelector<HTMLInputElement>('[data-testid="aq-presentation-edit-title"]')!;
+    const venue = root.querySelector<HTMLInputElement>('[data-testid="aq-presentation-edit-venue"]')!;
+    await harness.fixture.whenStable();
+    expect(document.activeElement).toBe(title);
+    expect(title.value).toBe('Synthetic presentation');
+    expect(venue.value).toBe('Second venue');
+    title.value = 'Updated presentation';
+    title.dispatchEvent(new Event('input'));
+    venue.value = '';
+    venue.dispatchEvent(new Event('input'));
+    title.form!.requestSubmit();
+    harness.detectChanges();
+
+    expect(command).toHaveBeenCalledWith('PATCH', 'events/event/presentations/later', {
+      expectedVersionNo: 4,
+      schedule: { title: 'Updated presentation', venue: null,
+        startAt: initial.presentation.startAt, endAt: initial.presentation.endAt },
+    });
+    expect(root.querySelector('[data-testid="aq-presentation-edit-title"]')).toBeNull();
+    const titles = [...root.querySelectorAll('li > a')].map(anchor => anchor.textContent?.trim());
+    expect(titles).toEqual(expect.arrayContaining(['Synthetic presentation', 'Updated presentation']));
+  });
+
+  it('keeps a conflicting draft until the organizer explicitly reloads the current presentation', async () => {
+    const first = { presentation: { id: 'talk', title: 'Original presentation',
+      startAt: '2026-11-29T08:00:00Z', endAt: '2026-11-29T09:00:00Z' }, versionNo: 1 };
+    const latest = { presentation: { ...first.presentation, title: 'Another organizer’s edit' }, versionNo: 2 };
+    read.mockImplementation(path => {
+      if (path === 'events/event/presentations') return of({ items: [first] });
+      if (path === 'events/event/presentations/talk') return of(latest);
+      return readDefault(path);
+    });
+    command.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })));
+    command.mockReturnValueOnce(of({ presentation: { ...latest.presentation, title: 'Confirmed edit' }, versionNo: 3 }));
+
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-edit-presentation"]')!.click();
+    harness.detectChanges();
+    const title = () => root.querySelector<HTMLInputElement>('[data-testid="aq-presentation-edit-title"]')!;
+    title().value = 'My draft';
+    title().dispatchEvent(new Event('input'));
+    title().form!.requestSubmit();
+    harness.detectChanges();
+
+    expect(title().value).toBe('My draft');
+    expect(title().form!.querySelector<HTMLButtonElement>('[type="submit"]')?.disabled).toBe(true);
+    expect(read).not.toHaveBeenCalledWith('events/event/presentations/talk');
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-presentation-edit-reload"]')!.click();
+    harness.detectChanges();
+    expect(title().value).toBe(latest.presentation.title);
+    title().value = 'Confirmed edit';
+    title().dispatchEvent(new Event('input'));
+    title().form!.requestSubmit();
+    harness.detectChanges();
+    expect(command.mock.calls.map(([, , body]) => body.expectedVersionNo)).toEqual([1, 2]);
+  });
+
+  it('validates changed UTC times and clears protected event rows after an indistinguishable 404', async () => {
+    const first = { presentation: { id: 'talk', title: 'Synthetic presentation',
+      startAt: '2026-03-08T08:00:00Z', endAt: '2026-03-08T09:00:00Z' }, versionNo: 1 };
+    const second = { presentation: { ...first.presentation, id: 'other-talk', title: 'Other protected presentation' }, versionNo: 2 };
+    read.mockImplementation(path => path === 'events/event/presentations' ? of({ items: [first, second] }) : readDefault(path));
+    command.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
+
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-edit-presentation"]')!.click();
+    harness.detectChanges();
+    const start = root.querySelector<HTMLInputElement>('[data-testid="aq-presentation-edit-start"]')!;
+    const changeStart = (value: string) => {
+      start.value = value;
+      start.dispatchEvent(new Event('input'));
+      start.form!.requestSubmit();
+      harness.detectChanges();
+    };
+
+    changeStart('2026-03-08T10:15');
+    expect(command).not.toHaveBeenCalled();
+    changeStart('2026-03-08T02:30');
+    expect(command).toHaveBeenCalledWith('PATCH', 'events/event/presentations/talk', {
+      expectedVersionNo: 1,
+      schedule: { title: first.presentation.title, venue: null,
+        startAt: '2026-03-08T02:30:00.000Z', endAt: first.presentation.endAt },
+    });
+    expect(root.querySelector('[data-testid="aq-presentation-edit-start"]')).toBeNull();
+    expect(root.textContent).not.toContain(first.presentation.title);
+    expect(root.textContent).not.toContain(second.presentation.title);
+    expect(root.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
   it('persists explicit public-field choices and only lets an existing restricted name field be removed', async () => {
     const settings = { nameMode: 'anonymous', publicFields: ['title', 'presenterNames'], programTargets: [],
       programPublished: false, receptionStopped: false, resultsStopped: false, accountBindingAllowed: false, timeZone: 'Asia/Tokyo' };

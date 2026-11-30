@@ -397,6 +397,7 @@ jobs:
             config --format json |
             python3 scripts/ci/verify-security-compose.py
           bash scripts/security/test-scanner-harness.sh
+          bash scripts/security/test-runtime-state.sh
           bash scripts/security/test-schemathesis-contract.sh
           bash scripts/security/test-zap-contract.sh
           bash scripts/security/test-aud02-lifecycle.sh

@@ -506,7 +506,8 @@ def compare_documents(
             else:
                 result["reasonCode"] = "hard-ceiling-satisfied"
         elif gate == "relative-regression":
-            assert budget is not None
+            if budget is None:
+                raise AssertionError
             comparison = budget.get("comparison")
             if not isinstance(comparison, dict):
                 raise ComparatorError("invalid-contract", "relative budget comparison is missing")
