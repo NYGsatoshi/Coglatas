@@ -331,7 +331,9 @@ public sealed partial class AqSurveyManagementService
     {
         var scoped = await RequireTargetAsync(targetId, EditQuestions, cancellationToken);
         return scoped.IsSuccess
-            ? await PageAsync<TargetQuestionSetVersion, AqVersionSummary>(x => x.SurveyTargetId == targetId, targetId, cursor, pageSize,
+            ? await PageAsync<TargetQuestionSetVersion, AqVersionSummary>(
+                (after, take, token) => store.PagePublishedAdditionalVersionsAsync(targetId, after, take, token),
+                targetId, cursor, pageSize,
                 item => new(item.Id, "published", item.Number), cancellationToken)
             : Failure<AqManagementPage<AqVersionSummary>>(scoped.ErrorDetail!);
     }
@@ -342,7 +344,7 @@ public sealed partial class AqSurveyManagementService
         if (!scoped.IsSuccess)
             return Failure<AqVersionDetail>(scoped.ErrorDetail!);
 
-        var item = await store.FindAdditionalVersionAsync(targetId, versionId, cancellationToken);
+        var item = await store.FindPublishedAdditionalVersionAsync(targetId, versionId, cancellationToken);
         return item is null ? NotFound<AqVersionDetail>() : Success(ToVersionDetail(item.Id, item.Number, item.Fields, item.CompatibilityChangeReason));
     }
 
@@ -372,13 +374,18 @@ public sealed partial class AqSurveyManagementService
             TargetQuestionSetVersion? previous = null;
             if (request.Compatibility is not null || await store.AnyAsync<FormSubmission>(x => x.SurveyTargetId == targetId, token))
             {
-                previous = await store.FindAdditionalVersionAsync(targetId, publication.TargetQuestionSetVersionId, token);
+                previous = await store.FindPublishedAdditionalVersionAsync(targetId, publication.TargetQuestionSetVersionId, token);
                 if (!CompatibleChange(previous?.Fields, fields, request))
                     return Conflict<AqVersionSummary>("An explicit correction must preserve the preceding field set and answer contracts.");
             }
 
             var now = clock.UtcNow;
-            var nextNumber = checked((int)target.VersionNo);
+            // Dormant branch compositions share the immutable component numbers without advancing the target.
+            var latest = await store.ReadLatestAdditionalVersionNumberAsync(targetId, token);
+            var next = Math.Max(target.VersionNo, (long)(latest ?? 0) + 1);
+            if (next > int.MaxValue)
+                return Conflict<AqVersionSummary>("The target question-set version limit is exhausted.");
+            var nextNumber = (int)next;
             var addition = previous is null
                 ? TargetQuestionSetVersion.Publish(target, nextNumber, fields, now)
                 : TargetQuestionSetVersion.PublishCorrection(target, previous, nextNumber, fields, now, request.ChangeReason!);

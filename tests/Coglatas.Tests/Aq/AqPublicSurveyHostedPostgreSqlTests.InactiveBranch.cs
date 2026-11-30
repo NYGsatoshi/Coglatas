@@ -43,8 +43,9 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 
             var stored = await db.Set<PublishedSurveySchema>().AsNoTracking().Include(row => row.Fields)
                 .ThenInclude(row => row.FormFieldDefinition).SingleAsync(row => row.Id == inactive.Id);
+            var additionalVersions = db.Set<TargetQuestionSetVersion>().AsNoTracking();
             var components = await (from storedCommon in db.Set<FormVersion>().AsNoTracking()
-                                    from storedAdditional in db.Set<TargetQuestionSetVersion>().AsNoTracking()
+                                    from storedAdditional in additionalVersions
                                     where storedCommon.Id == stored.FormVersionId &&
                                         storedCommon.TenantId == stored.TenantId &&
                                         storedCommon.FormDefinitionId == stored.FormDefinitionId &&
