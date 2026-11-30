@@ -44,14 +44,35 @@
     </section>
     <section class="aq-management-section" aria-labelledby="aq-management-presentations">
       <h2 id="aq-management-presentations" #presentationsHeading tabindex="-1">{{ copy.presentations }}</h2>
-      <ul class="aq-list">
-        @for (row of presentations.items(); track row.presentation.id) {
-          <li><a [routerLink]="['/aq/feedback', row.presentation.id]">{{ row.presentation.title }}</a></li>
-        } @empty { <li>発表はまだ登録されていません。</li> }
+      <form role="search" [attr.aria-label]="copy.presentations" (submit)="searchPresentations($event)">
+        <label>{{ copy.presentationSearchLabel }}
+          <input type="search" data-testid="aq-presentation-search" maxlength="100" [value]="presentationSearchText()"
+            (input)="presentationSearchText.set($any($event.target).value)">
+        </label>
+        <div class="aq-actions">
+          <button type="submit" [disabled]="busy()">{{ copy.presentationSearch }}</button>
+          <button type="button" data-testid="aq-presentation-search-clear" [disabled]="busy() || (!presentationSearch() && !presentationSearchText())"
+            (click)="clearPresentationSearch()">{{ copy.presentationSearchClear }}</button>
+        </div>
+      </form>
+      @if (presentationSearch() && presentationList().loading()) {
+        <p role="status">{{ copy.presentationSearchLoading }}</p>
+      }
+      <ul class="aq-list" data-testid="aq-presentation-list">
+        @for (row of presentationList().items(); track row.presentation.id) {
+          <li>
+            <a [routerLink]="['/aq/feedback', row.presentation.id]">{{ row.presentation.title }}</a>
+            @if (row.presentation.venue) { · {{ row.presentation.venue }} }
+          </li>
+        } @empty {
+          @if (!presentationList().loading() && !failed()) {
+            <li>{{ presentationSearch() ? copy.presentationSearchEmpty : '発表はまだ登録されていません。' }}</li>
+          }
+        }
       </ul>
-      @if (presentations.nextCursor()) {
-        <button type="button" data-testid="aq-more-presentations" [disabled]="busy() || presentations.loading()"
-          (click)="loadMore(presentations, eventPath() + '/presentations')">{{ copy.morePresentations }}</button>
+      @if (presentationList().nextCursor()) {
+        <button type="button" data-testid="aq-more-presentations" [disabled]="busy() || presentationList().loading()"
+          (click)="loadMorePresentationResults()">{{ copy.morePresentations }}</button>
       }
       <form (submit)="createPresentation($event)">
         <label>発表名 <input type="text" required [value]="title()" (input)="title.set($any($event.target).value)"></label>
