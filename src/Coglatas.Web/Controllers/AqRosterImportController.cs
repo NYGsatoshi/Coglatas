@@ -39,8 +39,14 @@ public sealed class AqRosterImportController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
     public async Task<IActionResult> Preview(Guid eventId, [Required] IFormFile? file, CancellationToken cancellationToken)
     {
-        if (file is null || file.Length is <= 0 or > MaximumBytes || Request.Form.Files.Count != 1 || Request.Form.Count != 0)
+        if (file is null || file.Length is <= 0 or > MaximumBytes)
             return Invalid("Provide one bounded CSV file.");
+
+        // Model binding supplies the named file. The cached form also includes other parts.
+        var form = await Request.ReadFormAsync(cancellationToken);
+        if (form.Files.Count != 1 || form.Count != 0)
+            return Invalid("Provide one bounded CSV file.");
+
         var rows = new List<AqRosterInput>();
         var diagnostics = new List<AqRosterDiagnostic>();
         using var stream = file.OpenReadStream();
