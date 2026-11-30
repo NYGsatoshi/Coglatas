@@ -560,6 +560,36 @@ describe('AqManagement workspace navigation', () => {
     }));
   });
 
+  it('adds a choice question with one option supported by publication', async () => {
+    command.mockReturnValue(of({ id: 'new-version' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+
+    const authoringForm = Array.from(root.querySelectorAll('form')).find(form =>
+      form.querySelector('option[value="singleChoice"]'))!;
+    const label = authoringForm.querySelector<HTMLInputElement>('input[type="text"]')!;
+    label.value = 'One option';
+    label.dispatchEvent(new Event('input'));
+    const type = authoringForm.querySelector('select')!;
+    type.value = 'singleChoice';
+    type.dispatchEvent(new Event('change'));
+    harness.detectChanges();
+    const options = authoringForm.querySelector('textarea')!;
+    options.value = 'Only option';
+    options.dispatchEvent(new Event('input'));
+    authoringForm.dispatchEvent(new Event('submit'));
+    harness.detectChanges();
+
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-publish-common"]')!.click();
+    const [, , request] = command.mock.calls[0];
+    expect(request.fields.at(-1)).toMatchObject({
+      fieldKey: expect.any(String), label: 'One option', type: 'singleChoice',
+      options: [{ optionKey: expect.any(String), label: 'Only option' }],
+    });
+  });
+
   it('duplicates a question with fresh keys and publishes edits independently of the original', async () => {
     command.mockReturnValue(of({ id: 'new-version' }));
     const harness = await RouterTestingHarness.create('/manage/event');

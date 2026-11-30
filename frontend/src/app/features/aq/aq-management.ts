@@ -1032,7 +1032,7 @@ export class AqManagement {
     const type = this.questionKind();
     const options = this.options().split('\n').map(value => value.trim()).filter(Boolean);
     const choice = type === 'singleChoice' || type === 'multipleChoice';
-    if (!label || (choice && options.length < 2)) {
+    if (!label || (choice && options.length === 0)) {
       this.failed.set(true);
       return;
     }
