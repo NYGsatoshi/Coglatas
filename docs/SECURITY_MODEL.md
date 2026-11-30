@@ -91,21 +91,17 @@ qualification record; an unqualified implementation candidate is not completion.
 
 ### Implemented
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:fe40d05b42b61285918ce7dff04a3afb9b55d3d9d7dd87646c9fe096fab8af91 -->
-
 - Cookie authentication in `Web/Program.cs`.
 - PBKDF2 password hashing in `Infrastructure/Security/Pbkdf2PasswordHasher.cs`.
 - Generic login failures.
 - Configurable persisted lockout for existing users.
 - Database session records with expiry, revocation, and last-seen tracking.
-- Cookie principal validation rejects role claims that differ from the current persisted account role.
+- Cookie principal validation on authenticated requests rejects a cookie when
+  its role claims do not match the persisted account role, even if the session
+  has not been revoked.
 - When issuing a session for an existing account, login and invite acceptance lock the same PostgreSQL account row as system role changes. A session issued before the role change is revoked; a session issued after it uses the new role.
 - Logout and password-change session revocation behavior.
 - Suspended, archived, or deleted users cannot continue using an old cookie.
-
-<!-- /coderabbit-ai-generated:v1 -->
 
 ### Partially implemented
 

@@ -64,12 +64,24 @@ public sealed class DbSessionCookieAuthenticationEvents(
             return;
         }
 
-        if (!Enum.TryParse<SystemRole>(context.Principal?.FindFirstValue(ClaimTypes.Role), out var role) ||
-            !Enum.TryParse<SystemRole>(context.Principal?.FindFirstValue("system_role"), out var systemRole) ||
-            role != result.SystemRole || systemRole != result.SystemRole)
+        if (!MatchesCurrentRole(context.Principal!, result.CurrentSystemRole))
         {
             await RejectAsync(context, "SessionRoleChanged");
         }
+    }
+
+    private static bool MatchesCurrentRole(ClaimsPrincipal principal, SystemRole? currentRole)
+    {
+        var roleClaim = principal.FindFirstValue("system_role");
+        // The account service reads system_role, while ASP.NET role authorization
+        // reads ClaimTypes.Role. Require both to match the same persisted authority.
+        return currentRole.HasValue &&
+               roleClaim is not null &&
+               Enum.IsDefined(typeof(SystemRole), roleClaim) &&
+               Enum.TryParse<SystemRole>(roleClaim, out var role) &&
+               role == currentRole.Value &&
+               principal.FindAll("system_role").Select(claim => claim.Value).SequenceEqual([roleClaim]) &&
+               principal.FindAll(ClaimTypes.Role).Select(claim => claim.Value).SequenceEqual([roleClaim]);
     }
 
     private static bool RequiresActiveTenantMembership(HttpContext context)

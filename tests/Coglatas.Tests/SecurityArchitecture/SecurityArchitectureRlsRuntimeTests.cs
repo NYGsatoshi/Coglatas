@@ -315,8 +315,8 @@ public sealed partial class SecurityArchitectureRlsRuntimeTests
             [
                 new Claim(ClaimTypes.NameIdentifier, fixture.Subject.ToString()),
                 new Claim("session_id", fixture.Session.ToString()),
-                new Claim(ClaimTypes.Role, SystemRole.User.ToString()),
-                new Claim("system_role", SystemRole.User.ToString())
+                new Claim("system_role", nameof(SystemRole.User)),
+                new Claim(ClaimTypes.Role, nameof(SystemRole.User))
             ], CookieAuthenticationDefaults.AuthenticationScheme));
             await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal);
             return Results.NoContent();

@@ -26,9 +26,12 @@ public interface IUserSessionService
         CancellationToken cancellationToken = default);
 }
 
-public sealed record SessionValidationResult(bool IsValid, string? FailureReason = null, SystemRole? SystemRole = null)
+public sealed record SessionValidationResult(bool IsValid, string? FailureReason = null)
 {
-    public static SessionValidationResult Success(SystemRole? systemRole = null) => new(true, SystemRole: systemRole);
+    public SystemRole? CurrentSystemRole { get; init; }
+
+    public static SessionValidationResult Success(SystemRole? currentSystemRole = null) =>
+        new(true) { CurrentSystemRole = currentSystemRole };
 
     public static SessionValidationResult Failure(string reason) => new(false, reason);
 }
