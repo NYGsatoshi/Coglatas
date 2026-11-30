@@ -234,7 +234,7 @@ public sealed class DbAuditFindingsService(
         }
 
         if (findingId == Guid.Empty ||
-            !Enum.TryParse<AuditFindingTriageStatus>(request.Status, ignoreCase: true, out var nextStatus) ||
+            !Enum.TryParse<AuditFindingTriageStatus>(NormalizeOptional(request.Status), ignoreCase: true, out var nextStatus) ||
             !Enum.IsDefined(nextStatus))
         {
             return Result.Failure(new ApplicationErrorDetail("ValidationFailed", "Finding status is invalid."));
@@ -376,7 +376,7 @@ public sealed class DbAuditFindingsService(
         }
 
         if (findingId == Guid.Empty ||
-            !Enum.TryParse<AuditFindingWorkflowStatus>(request.WorkflowStatus, ignoreCase: true, out var nextWorkflowStatus) ||
+            !Enum.TryParse<AuditFindingWorkflowStatus>(NormalizeOptional(request.WorkflowStatus), ignoreCase: true, out var nextWorkflowStatus) ||
             !Enum.IsDefined(nextWorkflowStatus))
         {
             return Result.Failure(new ApplicationErrorDetail("ValidationFailed", "Finding workflow status is invalid."));
