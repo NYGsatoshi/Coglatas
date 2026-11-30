@@ -109,8 +109,8 @@ ID before routing. The read-only routing job then distinguishes:
 - No matching PR (including fork PRs and obsolete heads): skip analysis,
   without accessing `SONAR_TOKEN`.
 
-This covers eligible updates to same-repository PR branches in
-`Coglatate/Coglatas`.
+In `Coglatate/Coglatas`, this path admits pushes by the designated maintainer
+`NYGsatoshi` (GitHub user ID `285141121`) to matching same-repository PR branches.
 Main is analyzed regardless of actor because it is the protected integration
 branch. The actor check provides defense in depth because an actor who can
 edit and push workflow YAML can also change the check.
@@ -188,7 +188,7 @@ not promise the unchanged 80% New Code Coverage condition will pass.
 
 ### One-time SonarCloud/GitHub activation
 
-1. Keep the current SonarCloud project bound to `Coglatate/Coglatas`
+1. Verify that the existing SonarCloud project is bound to `Coglatate/Coglatas`
    and retain the official SonarQube Cloud GitHub App integration.
 2. In **Administration > Analysis Method**, **disable Automatic Analysis**
    before enabling the CI-based GitHub Actions method. Do not run both
