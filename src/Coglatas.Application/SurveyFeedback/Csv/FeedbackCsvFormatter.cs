@@ -17,7 +17,8 @@ public static class FeedbackCsvFormatter
     private static readonly JsonSerializerOptions SnapshotOptions = new(JsonSerializerDefaults.Web);
     private static readonly FrozenSet<string> AggregateColumns = FrozenSet.ToFrozenSet(
         ["questionKey", "questionLabel", "responseCount", "eligibleDenominator",
-            "choiceKey", "choiceLabel", "choiceCount", "numericMean"],
+            "choiceKey", "choiceLabel", "choiceCount", "numericMean", "numericMedian",
+            "numericLowerQuartile", "numericUpperQuartile", "numericPopulationStandardDeviation"],
         StringComparer.Ordinal);
     private static readonly FrozenSet<string> DetailColumns = FrozenSet.ToFrozenSet(
         ["submittedAtUtc", "questionKey", "questionLabel", "answerValue", "respondentName"],
@@ -163,6 +164,11 @@ public static class FeedbackCsvFormatter
                     "choiceCount" => choice is null ? Missing : Numeric(Number(choice.Responses)),
                     "numericMean" => question.Mean is { } mean
                         ? Numeric(mean.ToString("0.############################", CultureInfo.InvariantCulture)) : Missing,
+                    "numericMedian" => question.Statistics is { } median ? Numeric(median.Median) : Missing,
+                    "numericLowerQuartile" => question.Statistics is { } lower ? Numeric(lower.LowerQuartile) : Missing,
+                    "numericUpperQuartile" => question.Statistics is { } upper ? Numeric(upper.UpperQuartile) : Missing,
+                    "numericPopulationStandardDeviation" => question.Statistics is { } deviation
+                        ? Numeric(deviation.PopulationStandardDeviation.ToString("R", CultureInfo.InvariantCulture)) : Missing,
                     _ => Missing
                 });
             }

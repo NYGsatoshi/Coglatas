@@ -186,6 +186,67 @@ public sealed class FeedbackCsvFormatterTests
     }
 
     [Fact]
+    public void AggregateScalarStatisticsUseTheAuthorizedNumericProjectionAcrossFormats()
+    {
+        string[] values = ["1", "2", "3", "4", "500"];
+        var submissions = values.Select(_ => Submission()).ToArray();
+        var fieldId = Guid.NewGuid();
+        var answers = values.Select((value, index) => new FeedbackCsvAnswer(Guid.NewGuid(), submissions[index].Id,
+            fieldId, "score", "Score", SurveyFieldType.Number, "[]", value, 1, index == 4)).ToArray();
+        var source = Snapshot(submissions, answers);
+        var request = new FeedbackCsvRequest("aggregate",
+            ["numericMedian", "numericLowerQuartile", "numericUpperQuartile", "numericPopulationStandardDeviation"]);
+
+        var csv = Format(request, source);
+        var json = Format(request, source, FeedbackExportFormat.Json);
+        var xlsx = Format(request, source, FeedbackExportFormat.Xlsx);
+
+        Assert.True(csv.IsSuccess);
+        Assert.True(json.IsSuccess);
+        Assert.True(xlsx.IsSuccess);
+        Assert.Contains("\"2.5\",\"1.75\",\"3.25\"", Encoding.UTF8.GetString(csv.Value!.Content));
+        using var document = JsonDocument.Parse(json.Value!.Content);
+        var row = Assert.Single(document.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal(2.5m, row.GetProperty("numericMedian").GetDecimal());
+        Assert.Equal(1.75m, row.GetProperty("numericLowerQuartile").GetDecimal());
+        Assert.Equal(3.25m, row.GetProperty("numericUpperQuartile").GetDecimal());
+        Assert.Equal(Math.Sqrt(1.25), row.GetProperty("numericPopulationStandardDeviation").GetDouble(), 12);
+        using var workbook = new ZipArchive(new MemoryStream(xlsx.Value!.Content));
+        using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        XNamespace workbookNamespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var worksheet = XDocument.Load(sheet);
+        Assert.Contains(worksheet.Descendants(workbookNamespace + "c"), cell =>
+            cell.Attribute("r")?.Value == "C2" && cell.Element(workbookNamespace + "v")?.Value == "3.25");
+    }
+
+    [Fact]
+    public void AggregateScalarStatisticsAreMissingForUnsuitableOrEmptyDataAndUnavailableInDetail()
+    {
+        var submission = Submission();
+        var answer = new FeedbackCsvAnswer(Guid.NewGuid(), submission.Id, Guid.NewGuid(), "text", "Text",
+            SurveyFieldType.Text, "[]", "\"Synthetic text\"", 1, false);
+        var columns = new[] { "numericMedian", "numericLowerQuartile", "numericUpperQuartile",
+            "numericPopulationStandardDeviation" };
+
+        foreach (var source in new[] { Snapshot([submission], [answer]), Snapshot([], []) })
+        {
+            var result = Format(new("aggregate", columns), source, FeedbackExportFormat.Json);
+            Assert.True(result.IsSuccess);
+            using var document = JsonDocument.Parse(result.Value!.Content);
+            var row = Assert.Single(document.RootElement.GetProperty("rows").EnumerateArray());
+            Assert.All(columns, column => Assert.Equal(JsonValueKind.Null, row.GetProperty(column).ValueKind));
+        }
+
+        Assert.False(FeedbackCsvFormatter.IsValidRequest(new("detail", columns)));
+        var denied = FeedbackCsvFormatter.Format(new("aggregate", columns), Snapshot([], []),
+            new CanonicalRedactionService(),
+            new AuthorizationContext(Guid.NewGuid(), Guid.NewGuid(), "SurveyFeedback", RedactionPurpose.ExportBuild,
+                "request-test", RedactionAuthorizationState.Allowed, new FieldAccessPolicySnapshot([])));
+        Assert.Equal("RestrictedFieldDenied", denied.ErrorDetail!.Code);
+        Assert.Null(denied.Value);
+    }
+
+    [Fact]
     public void JsonEnforcesIdentityAndPackageBoundsIndependentlyOfCsv()
     {
         var denied = Format(new("detail", ["respondentName"]), Snapshot([], []), FeedbackExportFormat.Json);
