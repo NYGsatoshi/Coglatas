@@ -70,7 +70,8 @@
         }
         <button type="button" (click)="rotateProgram()">発表一覧リンクを発行または更新</button>
         @if (event.settings.programPublished) {
-          <button type="button" (click)="downloadProgramQr()">{{ copy.downloadProgramQr }}</button>
+          <button type="button" (click)="downloadProgramQr('png')">{{ copy.downloadProgramQr }} PNG</button>
+          <button type="button" (click)="downloadProgramQr('svg')">{{ copy.downloadProgramQr }} SVG</button>
         }
         @if (programCode()) { <p><a [routerLink]="['/aq/events', programCode()]">発表一覧の公開リンク</a></p> }
       </fieldset>
@@ -211,9 +212,15 @@
       </form>
     </section>
     <section class="aq-management-section" aria-labelledby="aq-management-roster">
-      <h2 id="aq-management-roster">名簿の取り込み</h2>
-      <p>UTF-8 のCSV、またはセルに文字列を入力した1シートのXLSXを使用します。列は presentationId、role、personRef、pendingRosterRef の順です。</p>
-      <label>名簿ファイル <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" [disabled]="busy()" (change)="upload($event)"></label>
+      <h2 id="aq-management-roster" [attr.lang]="i18n.localeTag()">{{ presentationCopy.rosterImport }}</h2>
+      <p [attr.lang]="i18n.localeTag()">{{ presentationCopy.rosterFileInstructions }}</p>
+      <div class="aq-actions" [attr.lang]="i18n.localeTag()">
+        <a href="aq-templates/presentation-roster.csv" download="presentation-roster.csv">{{ presentationCopy.rosterTemplateCsv }}</a>
+        <a href="aq-templates/presentation-roster-ooxml.zip" download="presentation-roster.xlsx">{{ presentationCopy.rosterTemplateXlsx }}</a>
+      </div>
+      <label [attr.lang]="i18n.localeTag()">{{ presentationCopy.rosterFile }}
+        <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" [disabled]="busy()" (change)="upload($event)">
+      </label>
       @if (preview(); as result) {
         <p>確認待ちの割り当て {{ result.proposedAssignments.length }}件</p>
         @if (result.diagnostics.length) {
@@ -256,6 +263,17 @@
       @if (projectId()) {
         <form (submit)="createForm($event)">
           <label>新しいフォーム名 <input type="text" required [value]="formTitle()" (input)="formTitle.set($any($event.target).value)"></label>
+          <label>{{ copy.formTemplate }}
+            <select data-testid="aq-standard-template" [disabled]="busy()"
+              (change)="standardTemplateVersion.set($any($event.target).value)">
+              <option value="" [selected]="!standardTemplateVersion()">{{ copy.blankForm }}</option>
+              <optgroup [label]="copy.standardTemplates">
+                <option value="presentation-feedback-v1" [selected]="standardTemplateVersion() === 'presentation-feedback-v1'">
+                  {{ copy.presentationFeedbackTemplate }}
+                </option>
+              </optgroup>
+            </select>
+          </label>
           <button type="submit" [disabled]="busy()">共通フォームを追加</button>
         </form>
       }

@@ -270,6 +270,7 @@ export class AqManagement {
   protected readonly presentationConflict = signal(false);
   protected readonly projectId = signal('');
   protected readonly formTitle = signal('');
+  protected readonly standardTemplateVersion = signal('');
   protected readonly copyFormTitle = signal<string | null>(null);
   protected readonly loadedCommonVersionId = signal('');
   protected readonly forms = new ManagementList<FormSummary>(item => item.id, () => this.clearEventAccess());
@@ -371,6 +372,7 @@ export class AqManagement {
       this.presentationSearchText.set('');
       this.presentationSearch.set('');
       this.projectId.set('');
+      this.standardTemplateVersion.set('');
       this.selectForm('');
       this.preview.set(null);
       this.programCode.set('');
@@ -870,10 +872,10 @@ export class AqManagement {
     }));
   }
 
-  protected downloadProgramQr(): void {
+  protected downloadProgramQr(format: 'png' | 'svg'): void {
     if (!this.data()?.settings.programPublished) return;
-    this.act(this.api.download(this.eventPath() + '/program-code/qr-export'),
-      this.copy.programQrSaved, blob => this.saveQrBlob(blob, 'event-program-qr.png'), false);
+    this.act(this.api.download(this.eventPath() + '/program-code/qr-export', { format }),
+      this.copy.programQrSaved, blob => this.saveQrBlob(blob, 'event-program-qr.' + format), false);
   }
 
   protected download(format: 'pdf' | 'png' | 'svg', layout?: string): void {
@@ -931,13 +933,23 @@ export class AqManagement {
     event.preventDefault();
     const title = this.formTitle().trim();
     const scopeId = this.projectId();
+    const template = this.standardTemplateVersion();
     if (!title || !scopeId) return;
-    this.act(this.api.command<{ id: string }>('POST', 'forms', {
+    this.act(this.api.command<{ id: string; versionNo: number }>('POST', 'forms', {
       owner: { scopeType: 'project', scopeId }, purpose: 'survey', title,
+      ...(template ? { standardTemplateVersion: template } : {}),
     }), '共通フォームを追加しました。', created => {
       this.formTitle.set('');
+      this.standardTemplateVersion.set('');
+      if (template) {
+        this.forms.replace({
+          items: [...this.forms.items().filter(form => form.id !== created.id), { id: created.id, title, versionNo: created.versionNo }],
+          nextCursor: this.forms.nextCursor(),
+        });
+      }
       this.selectForm(created.id);
-    });
+      if (template) this.loadQuestionDraft();
+    }, !template);
   }
 
   protected selectForm(id: string): void {

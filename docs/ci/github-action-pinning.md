@@ -60,7 +60,21 @@ Repository-local Actions and reusable workflows (`./...`) are bound by the repos
 - missing/mismatched human-readable version comments;
 - missing required workflow paths.
 
-The validator emits a machine-readable inventory when `--inventory-out` is supplied. `publication-readiness` runs both the validator and its negative self-tests.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8223af0e7c824849bc6fa480c0568fcf6cbd7248ce9d6e977a7330fb5f694808 -->
+
+The validator uses the repository's Ruby/Psych workflow parser to read job and
+step `uses` fields, including quoted keys. Duplicate keys, aliases, and ambiguous
+job or step structures fail validation. Place the version comment immediately
+after the action reference on the same line.
+
+The Python validator and its tests require Ruby with Psych available on
+`PATH`. The validator emits a machine-readable inventory when
+`--inventory-out` is supplied. `publication-readiness` runs both the validator
+and its negative self-tests.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Dependency update flow
 

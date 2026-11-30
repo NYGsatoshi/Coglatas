@@ -35,17 +35,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET_REPOSITORY: ${{ github.repository }}
-          TARGET_REPOSITORY_ID: ${{ github.repository_id }}
-          TARGET_OWNER_ID: ${{ github.repository_owner_id }}
           TARGET_BRANCH: ${{ github.ref_name }}
           TARGET_SHA: ${{ github.sha }}
-          TARGET_ACTOR_ID: ${{ github.actor_id }}
           PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
           ORGANIZATION_KEY: ${{ vars.SONAR_ORGANIZATION }}
         run: |
           set -euo pipefail
 
-          if [[ "$TARGET_REPOSITORY_ID" != "1261244608" || "$TARGET_OWNER_ID" != "362703801" ]]; then
+          if [[ "$GITHUB_REPOSITORY_ID" != "1261244608" || "$GITHUB_REPOSITORY_OWNER_ID" != "362703801" ]]; then
             echo "::error::Unexpected repository identity."
             exit 1
           fi
@@ -65,10 +62,10 @@ jobs:
           # GitHub Apps (including dependency-update bots) can push to branches
           # in the upstream repository. Such push access does not mean the
           # branch's dependencies or build code are safe to execute with a
-          # SonarCloud token. Preserve the previously trusted individual
-          # after the move to the Coglatate organization.
-          if [[ "$TARGET_ACTOR_ID" != "285141121" ]]; then
-            echo "Branch push by another actor: skipping token-backed Sonar analysis."
+          # SonarCloud token. Only the designated maintainer (GitHub user ID
+          # 285141121) may trigger PR analysis.
+          if [[ "$GITHUB_ACTOR_ID" != "285141121" ]]; then
+            echo "Untrusted actor on branch push: skipping token-backed Sonar analysis."
             echo "should_scan=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -81,12 +78,15 @@ jobs:
             -f "head=$GITHUB_REPOSITORY_OWNER:$TARGET_BRANCH" -f per_page=100)"
 
           eligible="$(jq -c \
-            --argjson repo_id "$TARGET_REPOSITORY_ID" \
+            --arg repo "$TARGET_REPOSITORY" \
+            --argjson repo_id "$GITHUB_REPOSITORY_ID" \
             --arg branch "$TARGET_BRANCH" \
             --arg sha "$TARGET_SHA" \
             '[.[] | select(
                 .state == "open" and
                 .base.ref == "main" and
+                .base.repo.full_name == $repo and
+                .head.repo.full_name == $repo and
                 .base.repo.id == $repo_id and
                 .head.repo.id == $repo_id and
                 .head.ref == $branch and

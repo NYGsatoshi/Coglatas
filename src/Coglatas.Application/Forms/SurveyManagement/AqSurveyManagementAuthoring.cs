@@ -40,7 +40,24 @@ public sealed partial class AqSurveyManagementService
                 || !await HasAsync(actor, parent.Value, EditQuestions, token))
                 return NotFound<AqFormCreated>();
             var description = request.Description;
-            FormVersion? sourceVersion = null;
+            IReadOnlyList<SurveyField>? draftFields = null;
+            var createdAction = "aq.form.create";
+            if (request.StandardTemplateVersion is { } template)
+            {
+                if (request.CopyFrom is not null || template != "presentation-feedback-v1")
+                    return Invalid<AqFormCreated>("Select one supported standard template version or one source form.");
+
+                draftFields =
+                [
+                    new("takeaway", "発表で印象に残ったことは何ですか？", SurveyFieldType.Text, true, [],
+                        new SurveyFieldConstraints(LabelTranslations: new SurveyLabelTranslations(
+                            "発表で印象に残ったことは何ですか？", "What stood out from the presentation?"))),
+                    new("suggestion", "発表への提案があればお書きください。", SurveyFieldType.Text, false, [],
+                        new SurveyFieldConstraints(LabelTranslations: new SurveyLabelTranslations(
+                            "発表への提案があればお書きください。", "What would you suggest for the presentation?"))),
+                ];
+                createdAction = "aq.form.template.instantiate";
+            }
             if (request.CopyFrom is { } source)
             {
                 if (source.FormId == Guid.Empty || source.VersionId == Guid.Empty)
@@ -48,28 +65,28 @@ public sealed partial class AqSurveyManagementService
                 var sourceForm = await RequireFormAsync(source.FormId, token);
                 if (!sourceForm.IsSuccess)
                     return Failure<AqFormCreated>(sourceForm.ErrorDetail!);
-                sourceVersion = await store.FindCommonVersionAsync(source.FormId, source.VersionId, token);
+                var sourceVersion = await store.FindCommonVersionAsync(source.FormId, source.VersionId, token);
                 if (sourceVersion is null)
                     return NotFound<AqFormCreated>();
                 description ??= sourceForm.Value!.Description;
+                draftFields = sourceVersion.Fields.OrderBy(field => field.SortOrder).Select(field => field.ToSurveyField()).ToArray();
+                createdAction = "aq.form.duplicate";
             }
 
             var form = FormDefinition.Create(currentTenant.TenantId, actor, workspaceId, groupId, projectId,
                 FormPurpose.Survey, request.Title, description);
             store.Add(form);
-            if (sourceVersion is not null)
+            if (draftFields is not null)
             {
                 var draft = SurveyQuestionDraft.Create(form);
-                draft.ReplaceQuestions(sourceVersion.Fields.OrderBy(field => field.SortOrder)
-                    .Select(field => field.ToSurveyField())
-                    .Select(field => field with
+                draft.ReplaceQuestions(draftFields.Select(field => field with
                     {
                         FieldKey = Guid.NewGuid().ToString("N"),
                         Options = field.Options.Select(option => option with { OptionKey = Guid.NewGuid().ToString("N") }).ToArray()
                     }).ToArray());
                 store.Add(draft);
             }
-            await AuditAsync(actor, sourceVersion is null ? "aq.form.create" : "aq.form.duplicate", form.Id, token);
+            await AuditAsync(actor, createdAction, form.Id, token);
             return Success(new AqFormCreated(form.Id, "draft", form.VersionNo));
         }, cancellationToken);
 

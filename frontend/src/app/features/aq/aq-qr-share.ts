@@ -66,7 +66,7 @@ export class AqQrShare {
   private logoGeneration = 0;
   private lastCampaign = '';
   private lastTarget = '';
-  private projection: HTMLDialogElement | null = null;
+  private projection: { dialog: HTMLDialogElement; surface: HTMLElement } | null = null;
 
   constructor() {
     effect(onCleanup => {
@@ -106,7 +106,7 @@ export class AqQrShare {
         ++this.generation;
         ++this.logoGeneration;
         subscription.unsubscribe();
-        if (this.projection) this.closeProjection(this.projection);
+        if (this.projection) this.closeProjection(this.projection.dialog);
       });
     });
   }
@@ -145,19 +145,19 @@ export class AqQrShare {
     }
   }
 
-  protected showProjection(dialog: HTMLDialogElement): void {
+  protected showProjection(dialog: HTMLDialogElement, surface: HTMLElement): void {
     if (!this.share() || this.suspended() || dialog.open) return;
     try {
       dialog.showModal();
-      this.projection = dialog;
+      this.projection = { dialog, surface };
     } catch {
       this.error.set('投影表示を開始できませんでした。QR画像をご利用ください。');
       return;
     }
-    // The modal covers the viewport even if the browser denies fullscreen.
-    if (typeof dialog.requestFullscreen === 'function') {
-      void dialog.requestFullscreen().then(() => {
-        if ((!dialog.open || this.projection !== dialog) && document.fullscreenElement === dialog) {
+    // Browsers reject fullscreen on dialog elements. Keep the modal as a fallback.
+    if (typeof surface.requestFullscreen === 'function') {
+      void surface.requestFullscreen().then(() => {
+        if ((!dialog.open || this.projection?.surface !== surface) && document.fullscreenElement === surface) {
           void document.exitFullscreen().catch(() => undefined);
         }
       }).catch(() => undefined);
@@ -165,8 +165,10 @@ export class AqQrShare {
   }
 
   protected closeProjection(dialog: HTMLDialogElement): void {
-    if (document.fullscreenElement === dialog) void document.exitFullscreen().catch(() => undefined);
-    if (this.projection === dialog) this.projection = null;
+    const projection = this.projection;
+    if (projection?.dialog !== dialog) return;
+    this.projection = null;
+    if (document.fullscreenElement === projection.surface) void document.exitFullscreen().catch(() => undefined);
     if (dialog.open) dialog.close();
   }
 

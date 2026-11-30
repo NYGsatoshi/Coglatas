@@ -24,7 +24,7 @@
 .qr-projection {
   box-sizing: border-box;
   border: 0;
-  padding: 1rem;
+  padding: 0;
   margin: 0;
   inset: 0;
   width: 100vw;
@@ -35,7 +35,17 @@
   color: #111;
   overflow: auto;
 }
-.qr-projection[open] { display: flex; flex-direction: column; }
+.qr-projection[open] { display: flex; }
+.qr-projection-surface {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  padding: 1rem;
+  background: #fff;
+}
+.qr-projection-surface:fullscreen { overflow: auto; }
 .qr-close { align-self: end; flex: none; }
 .qr-projection-content { flex: 1; min-height: 0; display: grid; place-items: center; align-content: center; gap: .75rem; text-align: center; }
 .qr-projection-content h2 { margin: 0; font-size: clamp(1.25rem, 4vw, 2.5rem); max-width: 90vw; overflow-wrap: anywhere; }

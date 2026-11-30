@@ -160,6 +160,31 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('opens the independent saved draft from the selected standard template version', async () => {
+    const draft = { ...fields[0], fieldKey: 'instantiated-question', label: 'Template draft question' };
+    read.mockImplementation(path => path === 'forms/instantiated/question-draft'
+      ? of({ revision: 1, questions: [{ field: draft, versionNo: 1 }] }) : readDefault(path));
+    command.mockReturnValue(of({ id: 'instantiated', state: 'draft', versionNo: 1 }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const picker = root.querySelector<HTMLSelectElement>('[data-testid="aq-standard-template"]')!;
+    expect(picker.querySelector('optgroup')?.label).toBe('標準テンプレート');
+    select(harness, 'aq-standard-template', 'presentation-feedback-v1');
+    const form = picker.closest('form')!;
+    const title = form.querySelector('input')!;
+    title.value = ' Independent survey ';
+    title.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    harness.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
+      owner: { scopeType: 'project', scopeId: 'project' }, purpose: 'survey', title: 'Independent survey',
+      standardTemplateVersion: 'presentation-feedback-v1',
+    });
+    expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-common-form"]')?.value).toBe('instantiated');
+    expect(read.mock.calls.some(([path]) => path === 'forms/instantiated/question-draft')).toBe(true);
+  });
+
   it('duplicates only the loaded published common version into a named draft in the current project', async () => {
     const copied = { ...fields[0], fieldKey: 'copied-question', label: 'Copied draft question' };
     read.mockImplementation(path => path === 'forms/copied/question-draft'
@@ -1020,19 +1045,19 @@ describe('AqManagement workspace navigation', () => {
     expect(harness.routeNativeElement!.querySelector('[data-testid="aq-common-form"]')).toBeNull();
     expect(harness.routeNativeElement!.querySelector('[role="alert"]')).not.toBeNull();
   });
-  it('downloads a published program QR through the Event route', async () => {
+  it.each(['png', 'svg'])('downloads the published program QR as %s through the Event route', async format => {
     download.mockReturnValue(of(new Blob(['PNG'], { type: 'image/png' })));
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     try {
       const harness = await RouterTestingHarness.create('/manage/event');
       const button = () => [...harness.routeNativeElement!.querySelectorAll('button')]
-        .find(item => item.textContent?.trim() === '発表一覧のQR画像を保存');
+        .find(item => item.textContent?.trim() === '発表一覧のQR画像を保存 ' + format.toUpperCase());
       expect(button()).toBeUndefined();
       programPublished = true;
       [...harness.routeNativeElement!.querySelectorAll('button')].find(item => item.textContent?.trim() === '更新')!.click();
       harness.detectChanges();
       button()!.click();
-      expect(download).toHaveBeenCalledExactlyOnceWith('events/event/program-code/qr-export');
+      expect(download).toHaveBeenCalledExactlyOnceWith('events/event/program-code/qr-export', { format });
       expect(click).toHaveBeenCalledOnce();
     } finally {
       click.mockRestore();
@@ -1391,7 +1416,9 @@ describe('AqManagement workspace navigation', () => {
     harness.detectChanges();
     expect(section.lang).toBe('en');
     expect(root.querySelector('section.aq-page')?.getAttribute('lang')).toBe('ja');
-    expect(root.querySelector('#aq-management-roster')?.textContent).toBe('名簿の取り込み');
+    const rosterHeading = root.querySelector<HTMLElement>('#aq-management-roster')!;
+    expect(rosterHeading.textContent).toBe('Import roster');
+    expect(rosterHeading.lang).toBe('en');
     expect(search.labels?.[0].textContent).toContain('Presentation title or venue');
     expect(title.labels?.[0].textContent).toContain('Presentation title');
     expect(startInput.labels?.[0].textContent).toContain('Start (UTC)');
@@ -1421,6 +1448,8 @@ describe('AqManagement workspace navigation', () => {
     i18n.setLocale('ja');
     harness.detectChanges();
     expect(section.querySelector('[role=status]')?.textContent).toBe('発表の変更を保存しました。');
+    expect(rosterHeading.textContent).toBe('名簿の取り込み');
+    expect(rosterHeading.lang).toBe('ja');
     i18n.setLocale(initialLocale);
   });
 
@@ -1523,6 +1552,35 @@ describe('AqManagement workspace navigation', () => {
     expect(root.textContent).toContain('Original presentation');
     expect(root.textContent).toContain('Reviewed copy');
     expect(root.querySelectorAll('[data-testid="aq-edit-presentation"]')).toHaveLength(2);
+  });
+
+  it('offers both blank roster templates under management and localizes the download labels', async () => {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const roster = harness.routeNativeElement!.querySelector('[aria-labelledby="aq-management-roster"]')!;
+    const links = [...roster.querySelectorAll<HTMLAnchorElement>('a[download]')];
+    expect(links.map(link => [link.getAttribute('href'), link.download])).toEqual([
+      ['aq-templates/presentation-roster.csv', 'presentation-roster.csv'],
+      ['aq-templates/presentation-roster-ooxml.zip', 'presentation-roster.xlsx'],
+    ]);
+    expect(roster.querySelector<HTMLInputElement>('input[type=file]')?.accept).toContain('.csv,.xlsx');
+    const i18n = TestBed.inject(I18nService);
+    const initialLocale = i18n.locale();
+    try {
+      i18n.setLocale('en');
+      harness.detectChanges();
+      expect(links.map(link => link.textContent?.trim())).toEqual(['Download CSV template', 'Download XLSX template']);
+      i18n.setLocale('ja');
+      harness.detectChanges();
+      expect(links.map(link => link.textContent?.trim())).toEqual(['CSVテンプレートをダウンロード', 'XLSXテンプレートをダウンロード']);
+      read.mockImplementation(path => path === 'events/event/presentations'
+        ? throwError(() => new HttpErrorResponse({ status: 404 })) : readDefault(path));
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('[data-testid="aq-refresh-management"]')!.click();
+      harness.detectChanges();
+      expect(harness.routeNativeElement!.querySelector('[aria-labelledby="aq-management-roster"]')).toBeNull();
+      expect(command).not.toHaveBeenCalled();
+    } finally {
+      i18n.setLocale(initialLocale);
+    }
   });
 
   it('opens the selected presentation’s participant editor and clears it on event navigation', async () => {

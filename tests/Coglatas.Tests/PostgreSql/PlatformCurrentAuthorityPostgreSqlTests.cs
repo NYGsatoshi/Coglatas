@@ -35,6 +35,11 @@ public sealed class PlatformCurrentAuthorityPostgreSqlTests(ITestOutputHelper ou
             await revoker.SaveChangesAsync();
         }
 
+        var validation = await fixture.ValidateSessionAsync();
+        Assert.True(validation.IsValid, validation.FailureReason);
+        Assert.Equal(SystemRole.User, validation.CurrentSystemRole);
+        Assert.Equal(SystemRole.PlatformAdmin, fixture.TrackedUser.SystemRole);
+
         var result = await fixture.Service.ListPlatformTenantsAsync();
         await using (var observer = fixture.OpenContext())
         {
@@ -411,10 +416,13 @@ public sealed class PlatformCurrentAuthorityPostgreSqlTests(ITestOutputHelper ou
         public AppDbContext OpenContext() => new(
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(_database).Options, CurrentTenant);
 
+        public Task<SessionValidationResult> ValidateSessionAsync() =>
+            Sessions.ValidateSessionAsync(User.Id, _session.Id, null, false);
+
         public async Task WarmSessionAsync()
         {
             Db.ChangeTracker.Clear();
-            var validation = await Sessions.ValidateSessionAsync(User.Id, _session.Id, null, false);
+            var validation = await ValidateSessionAsync();
             Assert.True(validation.IsValid, validation.FailureReason);
             Assert.Equal(SystemRole.PlatformAdmin, TrackedUser.SystemRole);
             await using var read = OpenContext();
