@@ -21,7 +21,7 @@ cp -a frontend/dist/coglatas-web/. artifacts/main-runtime/frontend/
 # Public PRs use the existing secret-free PR frontend product. Licensed release
 # distribution remains independently validated by Main's protected producer.
 image="coglatas-pr-functional:$expected"
-# PR runners can fall back to a second HTTPS copy of the signed Ubuntu archive.
+# Prefer Canonical for signed indexes and the HTTPS mirror for hash-verified packages.
 docker build --build-arg PR_FUNCTIONAL_APT_FALLBACK=1 \
   --file infra/docker/runtime-prebuilt.Dockerfile --tag "$image" .
 printf '%s\n' "$expected" > "$output/source-sha"

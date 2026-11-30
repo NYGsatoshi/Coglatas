@@ -93,7 +93,7 @@ RUN set -eu; \
       cp "$sources" /tmp/ubuntu-canonical.sources; \
       for host in archive security; do \
         list="/etc/apt/ubuntu-${host}.mirrors"; \
-        printf 'https://%s.ubuntu.com/ubuntu/\tpriority:1\nhttps://mirrors.mit.edu/ubuntu/\tpriority:2\n' "$host" > "$list"; \
+        printf 'https://mirrors.mit.edu/ubuntu/\tpriority:1 type:deb\nhttps://%s.ubuntu.com/ubuntu/\tpriority:2\nhttps://mirrors.mit.edu/ubuntu/\tpriority:3\n' "$host" > "$list"; \
         sed -i "s|https://${host}\\.ubuntu\\.com/ubuntu/|mirror+file:${list}|g" "$sources"; \
       done; \
       printf 'Acquire::https::Timeout "15";\n' > /etc/apt/apt.conf.d/99pr-functional-timeout; \
