@@ -394,7 +394,7 @@ public sealed partial class AqSurveyManagementService(
         System.Linq.Expressions.Expression<Func<T, bool>> filter, Guid scope, string? cursor, int pageSize,
         Func<T, TResponse> map, CancellationToken token, string query = "")
         where T : Entity, ITenantEntity =>
-        PageAsync<T, TResponse>((after, take, ct) => store.PageAsync(filter, after, take, ct),
+        PageAsync((after, take, ct) => store.PageAsync(filter, after, take, ct),
             scope, cursor, pageSize, map, token, query);
 
     private async Task<Result<AqManagementPage<TResponse>>> PageAsync<T, TResponse>(
