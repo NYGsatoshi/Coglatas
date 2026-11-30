@@ -233,6 +233,10 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             Assert.Null(target.ResponseLimit);
             Assert.Null(campaign.ResponseLimit);
             Assert.Throws<ArgumentException>(() => campaign.SetPublication(campaign.VersionNo, true, true, new(1)));
+            var settings = await db.Set<EventFeedbackSettings>().SingleAsync(row => row.EventId == target.EventId);
+            Assert.Throws<ArgumentException>(() => target.Configure(
+                target.VersionNo, settings, target.StartsAtUtc, target.EndsAtUtc, target.IsEnabled,
+                target.ResultsStopped, new(1)));
             Assert.Equal(1, await db.Set<FormSubmission>().CountAsync(row => row.SurveyTargetId == survey.TargetId));
             Assert.Equal(0, campaign.AcceptedResponseCount);
             Assert.Equal(0, target.AcceptedResponseCount);
