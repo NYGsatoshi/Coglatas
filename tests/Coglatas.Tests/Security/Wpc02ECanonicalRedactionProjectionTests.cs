@@ -82,6 +82,7 @@ public sealed class Wpc02ECanonicalRedactionProjectionTests
             RedactionAuthorizationState.Allowed);
 
         Assert.Same(source, projected);
+        Assert.Equal("authorized output", ((ProjectionProbe)projected).Value);
         Assert.Equal(profile, redactor.Profile);
         Assert.NotNull(redactor.Context);
         Assert.Equal(RedactionAuthorizationState.Allowed, redactor.Context!.AuthorizationState);
