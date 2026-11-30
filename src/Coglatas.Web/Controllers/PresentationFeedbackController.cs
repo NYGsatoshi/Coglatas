@@ -29,6 +29,12 @@ public sealed class PresentationFeedbackController(SurveyFeedbackService feedbac
         ToResponse(await inbox.ReadAsync(new FeedbackInboxFilters(presentationId, personRef, fieldKey, isRead,
             hasReport, visibility, reportStatus), cursor, pageSize, cancellationToken));
 
+    [HttpGet("presentations/{presentationId:guid}/survey-targets/{targetId:guid}/feedback-report-count")]
+    [ProducesResponseType<ApiSuccessEnvelope<TargetFeedbackReportCount>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound, "application/json")]
+    public async Task<IActionResult> GetTargetReportCount(Guid presentationId, Guid targetId, CancellationToken cancellationToken) =>
+        ToResponse(await inbox.ReadTargetReportCountAsync(presentationId, targetId, cancellationToken));
+
     [HttpGet("events/{id:guid}/feedback-summary")]
     [ProducesResponseType<ApiSuccessEnvelope<FeedbackComparison>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound, "application/json")]

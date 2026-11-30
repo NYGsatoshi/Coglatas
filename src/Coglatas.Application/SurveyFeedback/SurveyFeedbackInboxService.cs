@@ -15,6 +15,8 @@ public sealed record FeedbackInboxPage(IReadOnlyList<FeedbackInboxRow> Items, lo
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NextCursor,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? UnresolvedReportCount);
 
+public sealed record TargetFeedbackReportCount(long UnresolvedReportCount);
+
 public sealed record FeedbackInboxSnapshot(SurveyFeedbackSnapshot Submission, FeedbackReaderState ReaderState,
     string? ReportStatus, bool CanModerate);
 
@@ -23,6 +25,9 @@ public sealed record FeedbackInboxSnapshotPage(IReadOnlyList<FeedbackInboxSnapsh
 
 public interface ISurveyFeedbackInboxRepository
 {
+    Task<TargetFeedbackReportCount?> ReadTargetReportCountAsync(Guid tenantId, Guid presentationId, Guid targetId,
+        CancellationToken cancellationToken);
+
     Task<FeedbackInboxSnapshotPage> ReadAsync(Guid tenantId, Guid userId, Guid[] readable,
         Guid[] moderatorScopes, FeedbackInboxFilters filters, FeedbackPagePosition? after,
         int take, CancellationToken cancellationToken);
@@ -34,6 +39,26 @@ public sealed class SurveyFeedbackInboxService(
     ISurveyFeedbackInboxRepository inbox,
     ISurveyFeedbackCursor cursors)
 {
+    public async Task<Result<TargetFeedbackReportCount>> ReadTargetReportCountAsync(Guid presentationId, Guid targetId,
+        CancellationToken cancellationToken)
+    {
+        var actor = await authorization.ReadActorAsync(cancellationToken);
+        if (actor is null)
+        {
+            return SurveyFeedbackService.AuthenticationRequired<TargetFeedbackReportCount>();
+        }
+
+        var access = await authorization.ReadAccessAsync(actor, presentationId, cancellationToken);
+        if (access is not { CanRead: true } || !(access.Reviewer || access.Operator) ||
+            !await authorization.HasCapabilityAsync(actor, access.Scope, "feedback.moderate", cancellationToken))
+        {
+            return SurveyFeedbackService.NotFound<TargetFeedbackReportCount>();
+        }
+
+        var result = await inbox.ReadTargetReportCountAsync(actor.TenantId, presentationId, targetId, cancellationToken);
+        return result is null ? SurveyFeedbackService.NotFound<TargetFeedbackReportCount>() : Result<TargetFeedbackReportCount>.Success(result);
+    }
+
     public async Task<Result<FeedbackInboxPage>> ReadAsync(FeedbackInboxFilters filters, string? cursor,
         int pageSize, CancellationToken cancellationToken)
     {

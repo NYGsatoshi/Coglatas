@@ -7,6 +7,21 @@ namespace Coglatas.Infrastructure.Persistence.SurveyFeedback;
 
 public sealed class EfSurveyFeedbackInboxRepository(AppDbContext dbContext) : ISurveyFeedbackInboxRepository
 {
+    public Task<TargetFeedbackReportCount?> ReadTargetReportCountAsync(Guid tenantId, Guid presentationId, Guid targetId,
+        CancellationToken cancellationToken)
+    {
+        var reports = from report in dbContext.Set<FeedbackReportCase>().AsNoTracking()
+                      join answer in dbContext.Set<FormSubmissionValue>().AsNoTracking() on report.FormSubmissionValueId equals answer.Id
+                      join submission in dbContext.Set<FormSubmission>().AsNoTracking() on answer.FormSubmissionId equals submission.Id
+                      where report.TenantId == tenantId && answer.TenantId == tenantId && submission.TenantId == tenantId &&
+                          report.Status == FeedbackReportStatus.Open && submission.Status == FormSubmissionStatus.Submitted
+                      select submission.SurveyTargetId;
+        return ReadableTargets(tenantId, [presentationId])
+            .Where(target => target.Id == targetId)
+            .Select(target => new TargetFeedbackReportCount(reports.LongCount(id => id == target.Id)))
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
     public async Task<FeedbackInboxSnapshotPage> ReadAsync(Guid tenantId, Guid userId, Guid[] readable,
         Guid[] moderatorScopes, FeedbackInboxFilters filters, FeedbackPagePosition? after,
         int take, CancellationToken cancellationToken)
@@ -21,19 +36,13 @@ public sealed class EfSurveyFeedbackInboxRepository(AppDbContext dbContext) : IS
         var reports = dbContext.Set<FeedbackReportCase>().AsNoTracking().Where(report => report.TenantId == tenantId);
         var query =
             from submission in dbContext.Set<FormSubmission>().AsNoTracking()
-            join target in dbContext.Set<SurveyTarget>().AsNoTracking()
+            join target in ReadableTargets(tenantId, readable)
                 on submission.SurveyTargetId equals target.Id
             join readerState in dbContext.Set<FeedbackReadState>().AsNoTracking()
                 .Where(state => state.TenantId == tenantId && state.UserId == userId) on submission.Id
                 equals readerState.FormSubmissionId into readerStates
             from state in readerStates.DefaultIfEmpty()
-            where submission.TenantId == tenantId && target.TenantId == tenantId &&
-                readable.Contains(target.PresentationId) && !target.ResultsStopped &&
-                submission.Status == FormSubmissionStatus.Submitted &&
-                !dbContext.Set<EventFeedbackSettings>().Any(settings => settings.TenantId == tenantId &&
-                    settings.EventId == target.EventId && settings.ResultsStopped) &&
-                !dbContext.Set<PresentationFeedbackSettings>().Any(settings => settings.TenantId == tenantId &&
-                    settings.PresentationId == target.PresentationId && settings.ResultsStopped)
+            where submission.TenantId == tenantId && submission.Status == FormSubmissionStatus.Submitted
             let moderate = moderatorScopes.Contains(target.PresentationId)
             let isRead = state != null && state.IsRead && state.ObservedRevision == submission.VersionNo
             let hasReport = moderate && reports.Any(report => dbContext.Set<FormSubmissionValue>().Any(value =>
@@ -93,6 +102,14 @@ public sealed class EfSurveyFeedbackInboxRepository(AppDbContext dbContext) : IS
                 row.CanModerate);
         }).ToArray(), unreadCount, unresolved);
     }
+
+    private IQueryable<SurveyTarget> ReadableTargets(Guid tenantId, Guid[] presentations) =>
+        dbContext.Set<SurveyTarget>().AsNoTracking().Where(target =>
+            target.TenantId == tenantId && presentations.Contains(target.PresentationId) && !target.ResultsStopped &&
+            !dbContext.Set<EventFeedbackSettings>().Any(settings => settings.TenantId == tenantId &&
+                settings.EventId == target.EventId && settings.ResultsStopped) &&
+            !dbContext.Set<PresentationFeedbackSettings>().Any(settings => settings.TenantId == tenantId &&
+                settings.PresentationId == target.PresentationId && settings.ResultsStopped));
 
     private IQueryable<AnswerProjection> Answers(Guid tenantId, string? fieldKey) =>
         from answer in dbContext.Set<FormSubmissionValue>().AsNoTracking()
