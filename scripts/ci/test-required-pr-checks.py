@@ -6,6 +6,7 @@ import datetime as dt
 import io
 import importlib.util
 import json
+import subprocess
 import tempfile
 import unittest
 import urllib.request
@@ -51,6 +52,49 @@ def dual_registry(context: str = "build-test-v2") -> dict[str, Any]:
     build["context"] = context
     build["job"] = "build-test-v2"
     return result
+
+
+class LegacyNameGuardWorkflowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        path = guard.ROOT / ".github/workflows/legacy-name-guard.yml"
+        parser = MODULE_PATH.with_name("workflow-trust-boundaries-lib.rb")
+        workflow = path.read_text(encoding="utf-8")
+        result = subprocess.run(
+            ["ruby", "-E", "UTF-8", "-r", str(parser), "-e",
+             "puts JSON.generate(WorkflowYamlParser.parse_text(STDIN.read, 'workflow').to_data)"],
+            input=workflow, text=True, capture_output=True, check=True,
+        )
+        cls.config = json.loads(result.stdout)
+
+    def test_queue_push_is_excluded_without_dropping_other_triggers(self) -> None:
+        self.assertEqual({
+            "pull_request": "",
+            "push": {"branches-ignore": ["gh-readonly-queue/**"], "tags": ["**"]},
+            "merge_group": {"types": ["checks_requested"]},
+            "workflow_dispatch": "",
+        }, self.config["on"])
+
+    def test_queue_concurrency_is_event_and_candidate_scoped(self) -> None:
+        self.assertEqual({
+            "group": "legacy-name-guard-${{ github.event_name }}-"
+                     "${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}",
+            "cancel-in-progress": "${{ github.event_name != 'merge_group' }}",
+        }, self.config["concurrency"])
+
+    def test_queue_still_executes_both_guard_steps(self) -> None:
+        job = self.config["jobs"]["legacy-name-guard"]
+        self.assertEqual("LegacyNameGuard", job["name"])
+        self.assertNotIn("if", job)
+        self.assertNotIn("continue-on-error", job)
+        commands = [step for step in job["steps"] if "run" in step]
+        self.assertEqual([
+            "python3 scripts/ci/test-coglatas-rename.py",
+            "python3 scripts/ci/check-coglatas-rename.py",
+        ], [step["run"] for step in commands])
+        for step in commands:
+            self.assertNotIn("if", step)
+            self.assertNotIn("continue-on-error", step)
 
 
 class RegistryTests(unittest.TestCase):
