@@ -789,6 +789,51 @@ describe('AqManagement workspace navigation', () => {
     expect(fields[1].options?.map(option => option.optionKey)).toEqual(['a', 'b']);
   });
 
+  it('sends target replacement confirmation only after an explicit choice for the saved draft and reason', async () => {
+    read.mockImplementation(path => path === 'survey-targets/target/question-draft'
+      ? of({ revision: 4, questions: [{ field: fields[0], versionNo: 4 }] }) : readDefault(path));
+    command.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })))
+      .mockReturnValueOnce(of({ id: 'new-version' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${name}"]`)!;
+    const confirmation = () => root.querySelector<HTMLInputElement>('[data-testid="aq-confirm-target-replacement"]');
+    const reason = () => root.querySelector<HTMLInputElement>('[data-testid="aq-version-reason"]')!;
+    const enterReason = (value: string) => {
+      reason().value = value;
+      reason().dispatchEvent(new Event('input'));
+      harness.detectChanges();
+    };
+
+    button('aq-edit-target-questions').click();
+    harness.detectChanges();
+    enterReason('Change the rating');
+    expect(confirmation()).toBeNull();
+    button('aq-load-question-draft').click();
+    harness.detectChanges();
+    expect(confirmation()?.checked).toBe(false);
+    confirmation()!.click();
+    harness.detectChanges();
+    enterReason('Update the rating');
+    expect(confirmation()?.checked).toBe(false);
+    button('aq-publish-target').click();
+    expect(command).toHaveBeenLastCalledWith('POST', 'survey-targets/target/question-set-versions', {
+      action: 'publish', expectedVersionNo: 3, expectedDraftRevision: 4, changeReason: 'Update the rating',
+    });
+
+    confirmation()!.click();
+    harness.detectChanges();
+    button('aq-publish-target').click();
+    expect(command).toHaveBeenLastCalledWith('POST', 'survey-targets/target/question-set-versions', {
+      action: 'publish', expectedVersionNo: 3, expectedDraftRevision: 4, changeReason: 'Update the rating',
+      acceptIncompatiblePublication: true,
+    });
+    harness.detectChanges();
+    expect(confirmation()).toBeNull();
+  });
+
   it('requires explicit correction mode before publishing a compatibility mapping', async () => {
     command.mockReturnValue(of({ id: 'new-version' }));
     const harness = await RouterTestingHarness.create('/manage/event');

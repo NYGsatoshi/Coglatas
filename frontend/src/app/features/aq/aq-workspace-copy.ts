@@ -94,6 +94,7 @@ export const AQ_WORKSPACE_COPY = {
   moveUp: '上へ移動',
   moveDown: '下へ移動',
   versionReason: '版を更新する理由',
+  confirmTargetPublicationReplacement: 'この発表の公開版を置き換えることを確認します。互換性のない回答は過去の回答と合算されません。',
   compatibleCorrection: '回答の条件を変えずに表記を訂正する',
   incompatibleCorrection: '回答条件が変わっています。新しい版として公開するには、表記の訂正を選択解除してください。',
   correctionReasonRequired: '表記を訂正するときは理由を入力してください。',

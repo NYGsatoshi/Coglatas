@@ -27,6 +27,10 @@
         </form>
         @if (replacementUnavailable()) { <p role="alert">{{ copy.replacementUnavailable }}</p> }
       }
+      @case ('publicationChanged') {
+        <p #outcome tabindex="-1" role="alert">{{ copy.formChanged }}</p>
+        <button type="button" (click)="reloadPublication()">{{ copy.retryLoad }}</button>
+      }
       @case ('replacementMismatch') { <p #outcome tabindex="-1" role="alert">{{ copy.replacementMismatch }}</p> }
       @case ('expired') { <p #outcome tabindex="-1" role="alert">{{ copy.expired }}</p> }
       @case ('closed') { <p #outcome tabindex="-1" role="alert">{{ receptionMessage(submissionClosedReason()) }}</p> }
