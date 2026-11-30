@@ -47,9 +47,9 @@ public abstract class SurveyBranchCondition
         return new ComparisonCondition(definition, comparison, operand?.Clone());
     }
 
-    public static SurveyBranchCondition All(params SurveyBranchCondition[] conditions) => Group(conditions, matchAll: true);
+    public static SurveyBranchCondition All(params SurveyBranchCondition?[] conditions) => Group(conditions, matchAll: true);
 
-    public static SurveyBranchCondition Any(params SurveyBranchCondition[] conditions) => Group(conditions, matchAll: false);
+    public static SurveyBranchCondition Any(params SurveyBranchCondition?[] conditions) => Group(conditions, matchAll: false);
 
     public bool Matches(IReadOnlySet<string> reachedFields, IReadOnlyDictionary<string, JsonElement> answers)
     {
@@ -65,15 +65,16 @@ public abstract class SurveyBranchCondition
 
     private protected abstract bool MatchReached(IReadOnlyDictionary<string, JsonElement> answers);
 
-    private static SurveyBranchCondition Group(SurveyBranchCondition[] conditions, bool matchAll)
+    private static SurveyBranchCondition Group(SurveyBranchCondition?[] conditions, bool matchAll)
     {
         ArgumentNullException.ThrowIfNull(conditions);
-        var copy = conditions.ToArray();
-        if (copy.Length == 0 || copy.Any(condition => condition is null))
+        if (conditions.Length == 0)
         {
             throw new ArgumentException("A logical group requires one or more conditions.", nameof(conditions));
         }
 
+        var copy = conditions.Select(condition => condition ??
+            throw new ArgumentException("A logical group requires one or more conditions.", nameof(conditions))).ToArray();
         return new GroupCondition(copy, matchAll);
     }
 
