@@ -124,9 +124,9 @@ class WorkflowTrustValidator
     end
 
     paths.each { |path| load_document(path) }
+    @untrusted_workflows = untrusted_workflow_paths(local_reusable_callees)
     @documents.each { |relative, document| validate_workflow(relative, document) }
     validate_allowlist_usage
-    validate_local_reusable_edges
     findings.sort_by! { |f| [f.path, f.line, f.control_id, f.message] }
   rescue Errno::ENOENT, JSON::ParserError => e
     add(CONTROL_TRUST, 'governance/policy.json', 1, "cannot load governance policy: #{e.message}")
@@ -228,7 +228,7 @@ class WorkflowTrustValidator
       add(CONTROL_TRUST, path, on_node&.line || doc.line, 'pull_request_target is forbidden by GOV-TRUST-001')
     end
 
-    untrusted = !(events & UNTRUSTED_EVENTS).empty?
+    untrusted = @untrusted_workflows.include?(path)
     workflow_run = events.include?('workflow_run')
 
     jobs.value.each do |job_id, job|
@@ -441,13 +441,12 @@ class WorkflowTrustValidator
     end
   end
 
-  def validate_local_reusable_edges
+  def local_reusable_callees
+    callees = Hash.new { |paths, path| paths[path] = [] }
     @documents.each do |caller_path, caller|
-      events = event_names(caller['on'])
-      inherited_untrusted = !(events & UNTRUSTED_EVENTS).empty?
       jobs = caller['jobs']
       next unless jobs&.map?
-      jobs.value.each do |job_id, job|
+      jobs.value.each_value do |job|
         next unless job.map?
         uses = job['uses']
         next unless uses&.scalar?
@@ -462,18 +461,24 @@ class WorkflowTrustValidator
         end
         unless event_names(callee['on']).include?('workflow_call')
           add(CONTROL_TRUST, caller_path, uses.line, "local reusable workflow #{target.inspect} must declare workflow_call")
+          next
         end
-        next unless inherited_untrusted
-
-        callee_jobs = callee['jobs']
-        next unless callee_jobs&.map?
-        callee_jobs.value.each do |callee_job_id, callee_job|
-          next unless callee_job.map?
-          validate_untrusted_job(callee_path, callee_job_id, callee_job)
-          validate_checkout_steps(callee_path, callee_job_id, callee_job, untrusted: true, workflow_run: false)
-        end
+        callees[caller_path] << callee_path
       end
     end
+    callees
+  end
+
+  def untrusted_workflow_paths(callees)
+    pending = @documents.keys.select { |path| !(event_names(@documents[path]['on']) & UNTRUSTED_EVENTS).empty? }
+    untrusted = Set.new(pending)
+    # A workflow_call definition retains the caller's trust restrictions.
+    until pending.empty?
+      callees.fetch(pending.pop, []).each do |path|
+        pending << path if untrusted.add?(path)
+      end
+    end
+    untrusted
   end
 
   def scalar_values(node)
