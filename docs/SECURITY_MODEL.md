@@ -116,6 +116,7 @@ qualification record; an unqualified implementation candidate is not completion.
 - Cookie principal validation on authenticated requests rejects a cookie when
   its role claims do not match the persisted account role, even if the session
   has not been revoked.
+- When issuing a session for an existing account, login and invite acceptance lock the same PostgreSQL account row as system role changes. A session issued before the role change is revoked; a session issued after it uses the new role.
 - Logout and password-change session revocation behavior.
 - Suspended, archived, or deleted users cannot continue using an old cookie.
 
@@ -298,8 +299,20 @@ participant ReadOnly changes override earlier tracked values. Canonical replies
 require a current non-deleted root in that same Conversation; the first durable
 reply requires current CanCreateThread. A soft-deleted existing reply still
 counts as durable, so it does not reset the thread to first-reply permission.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ebfdf7a730b681607b8a3d0b7ee998fc1c0c1f4868e66df9ca191641ad919560 -->
+
 These checks also precede replay of an existing client request identity. Mutable
 repository reads used by other commands retain their existing tracking behavior.
+
+Uploading or deleting an attachment owned by a WorkspaceChannel Message also
+requires current posting and Workspace contribution authority. Upload checks
+this before storing bytes and again before persisting metadata. Deletion still
+requires the existing attachment identity checks. Attachment reads retain the
+existing visibility rules.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 The existing active SystemAdmin contribution compatibility still requires
 current exact Workspace membership and authorized Conversation participation.
