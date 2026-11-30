@@ -660,7 +660,7 @@ public sealed class DbAuditFindingsService(
         AuditOwnerCandidate candidate,
         CancellationToken cancellationToken)
     {
-        if (candidate.SystemRole is SystemRole.PlatformAdmin or SystemRole.SystemAdmin ||
+        if (candidate.SystemRole is SystemRole.PlatformAdmin ||
             candidate.TenantRole is TenantUserRole.Owner or TenantUserRole.Admin)
         {
             return true;
