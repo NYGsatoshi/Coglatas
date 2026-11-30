@@ -7,19 +7,20 @@ import re
 import sys
 import urllib.request
 from pathlib import Path
+from github_repository import is_trusted_repository
 from local_evidence import require, safe_path
 
 MAX_BYTES = 134217728
 
 def get(path):
-    request = urllib.request.Request("https://api.github.com/repos/NYGsatoshi/Coglatas/" + path,
+    request = urllib.request.Request(f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/{path}",
         headers={"Accept": "application/vnd.github+json", "Authorization": "Bearer " + os.environ["GH_TOKEN"],
                  "X-GitHub-Api-Version": "2022-11-28"})
     with urllib.request.urlopen(request, timeout=30) as response:
         return json.load(response)
 
 def main():
-    require(os.environ["GITHUB_REPOSITORY"] == "NYGsatoshi/Coglatas" and
+    require(is_trusted_repository(os.environ) and
             os.environ["GITHUB_REF"] == "refs/heads/main", stage="trusted-data-fetch")
     revision = os.environ["EVIDENCE_COMMIT_SHA"]
     require(re.fullmatch(r"[0-9a-f]{40}", revision) is not None, stage="evidence-revision")

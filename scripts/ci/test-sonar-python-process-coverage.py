@@ -633,6 +633,7 @@ class PythonProcessCoverageTests(unittest.TestCase):
             ROOT.as_posix() + '/scripts/performance/api_diagnostics.py',
             ROOT.as_posix() + '/scripts/performance/common.py',
             ROOT.as_posix() + '/scripts/performance/environment_class.py',
+            ROOT.as_posix() + '/scripts/performance/github_repository.py',
             ROOT.as_posix() + '/scripts/performance/announcement-diagnostic.py',
             ROOT.as_posix() + '/scripts/performance/assurance_policy.py',
             ROOT.as_posix() + '/scripts/performance/collect-environment.py',
@@ -924,7 +925,7 @@ class ExistingDatabaseCoverageDiscoveryTests(unittest.TestCase):
     SUITES = (
         ('test_performance_db.py', 16),
         ('test_performance_db_candidate.py', 8),
-        ('test_performance_db_assignment_transition.py', 39),
+        ('test_performance_db_assignment_transition.py', 41),
         ('test_performance_db_approval_history.py', 4),
         ('test_performance_environment_class.py', 9),
         ('test_performance_public_digest.py', 3),
@@ -1005,7 +1006,7 @@ class ExistingDatabaseCoverageDiscoveryTests(unittest.TestCase):
                 self.assertIn('OK', result.stderr)
             executed = (folder / 'executed.txt').read_text(encoding='utf-8').splitlines()
             self.assertEqual(sorted(executed), sorted(expected))
-            self.assertEqual(len(executed), 100)
+            self.assertEqual(len(executed), 102)
             shards = list(folder.glob('data.*'))
             self.assertEqual(len(shards), len(self.SUITES))
             for shard in shards:

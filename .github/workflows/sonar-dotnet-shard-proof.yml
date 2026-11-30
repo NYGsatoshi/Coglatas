@@ -23,6 +23,7 @@ on:
       - "scripts/ci/test-sonarcloud-routing.py"
       - "tests/Coglatas.Tests/Realtime/OutboxDispatcherFailureBoundaryTests.cs"
       - "tests/Coglatas.Tests/Notifications/AnnouncementPublisherWorkerTests.cs"
+      - "tests/Coglatas.Tests/PostgreSql/PostgreSqlIntegrationTests.cs"
       - "tests/Coglatas.Tests/PostgreSql/Wpc02CCanonicalProjectCreatePostgreSqlTests.cs"
       - "tests/Coglatas.Tests/PostgreSql/TaskV1Pr07NotificationFoundationPostgreSqlTests.cs"
       - "tests/Coglatas.Tests/SecurityArchitecture/SecurityArchitectureSignalREventTests.cs"
@@ -46,9 +47,9 @@ jobs:
     permissions:
       contents: read
     if: >-
-      github.repository == 'NYGsatoshi/Coglatas' &&
+      github.repository_id == '1261244608' && github.repository_owner_id == '362703801' &&
       ((github.event_name == 'pull_request' &&
-        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.repo.id == github.repository_id &&
         startsWith(github.head_ref, 'ci/sonar-coverage-sharding-')) ||
        (github.event_name == 'push' && inputs.source_sha == github.sha))
     strategy:

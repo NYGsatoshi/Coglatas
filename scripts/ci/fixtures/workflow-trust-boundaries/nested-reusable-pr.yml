@@ -1,0 +1,7 @@
+name: nested reusable PR caller
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  call:
+    uses: ./.github/workflows/nested-reusable-bridge.yml
