@@ -554,14 +554,14 @@ public sealed class AqOperatorHostedPostgreSqlTests
 
             var generated = await db.AuditLogs.AsNoTracking()
                 .Where(row => row.Action == "aq.distribution.qr.generate").ToArrayAsync();
-            Assert.All(generated, row =>
+            foreach (var row in generated)
             {
                 Assert.Equal(host.Actor.Id, row.ActorUserId);
                 Assert.Equal(project.TenantId, row.TenantId);
                 Assert.Equal(project.WorkspaceId, row.WorkspaceId);
                 Assert.Equal(project.GroupId, row.GroupId);
                 Assert.Equal(project.Id, row.ProjectId);
-            });
+            }
             var history = generated.Select(row =>
             {
                 using var metadata = JsonDocument.Parse(row.MetadataJson!);
