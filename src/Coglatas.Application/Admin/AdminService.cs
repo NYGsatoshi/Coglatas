@@ -232,7 +232,11 @@ public sealed class AdminService(
         return Result.Success();
     }
 
-    public async Task<Result<AdminUserDetailResponse>> ChangeSystemRoleAsync(Guid userId, ChangeSystemRoleRequest request, CancellationToken cancellationToken = default)
+    public Task<Result<AdminUserDetailResponse>> ChangeSystemRoleAsync(Guid userId, ChangeSystemRoleRequest request, CancellationToken cancellationToken = default) =>
+        unitOfWork.ExecuteInTransactionAsync(token => ChangeSystemRoleCoreAsync(userId, request, token), cancellationToken);
+
+    private async Task<Result<AdminUserDetailResponse>> ChangeSystemRoleCoreAsync(
+        Guid userId, ChangeSystemRoleRequest request, CancellationToken cancellationToken)
     {
         if (!await IsSystemAdminAsync(cancellationToken))
         {
@@ -240,7 +244,7 @@ public sealed class AdminService(
         }
 
         var user = await adminRepository.GetUserAsync(userId, cancellationToken);
-        if (user is null || user.DeletedAt.HasValue)
+        if (user is null || !await unitOfWork.LockAndReloadAccountAsync(user, cancellationToken) || user.DeletedAt.HasValue)
         {
             return Result<AdminUserDetailResponse>.Failure("User not found.");
         }

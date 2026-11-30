@@ -17,7 +17,7 @@ public sealed class InviteAcceptanceMembershipRacePostgreSqlTests
 {
     private const string Token = "issue-527-membership-race-token";
     private const string InviteEmail = "race-invitee@example.com";
-    private const string InvitePassword = "InvitePassword123";
+    private const string ExistingPassword = "ExistingPassword123";
     private static readonly DateTimeOffset Now = new(2026, 9, 2, 7, 30, 0, TimeSpan.Zero);
 
     [PostgreSqlFact]
@@ -39,7 +39,7 @@ public sealed class InviteAcceptanceMembershipRacePostgreSqlTests
 
             await using var acceptanceScope = CreateTenantScope(database, graph.Tenant);
             var service = CreateService(acceptanceScope.Context, acceptanceScope.CurrentTenant);
-            var acceptance = service.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored", InvitePassword));
+            var acceptance = service.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored", ExistingPassword));
 
             var completedBeforeAdministrativeCommit = await Task.WhenAny(
                 acceptance,
@@ -97,7 +97,7 @@ public sealed class InviteAcceptanceMembershipRacePostgreSqlTests
             DisplayName = "Race Invitee",
             Email = InviteEmail,
             NormalizedEmail = InviteEmail.ToUpperInvariant(),
-            PasswordHash = passwordHasher.HashPassword("ExistingPassword123"),
+            PasswordHash = passwordHasher.HashPassword(ExistingPassword),
             SystemRole = SystemRole.User,
             Status = UserStatus.Active
         };

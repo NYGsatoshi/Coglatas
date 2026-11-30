@@ -31,6 +31,11 @@ public sealed class GroupAuthorizationService(
             return true;
         }
 
+        if (!await workspaceAuthorization.CanViewWorkspace(userId, group.WorkspaceId, cancellationToken))
+        {
+            return false;
+        }
+
         var member = await groups.GetMemberAsync(groupId, userId, cancellationToken);
         return member?.Role.CanManage() == true;
     }

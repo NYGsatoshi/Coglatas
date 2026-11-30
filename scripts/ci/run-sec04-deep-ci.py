@@ -342,9 +342,11 @@ def main() -> int:
         require(re.fullmatch(r"sha256:[a-f0-9]{64}", image) is not None)
         result["bindings"]["runtimeImageId"] = image
         environment["COGLATAS_SECURITY_RUNTIME_IMAGE"] = image
+        runtime_environment = environment.copy()
+        runtime_environment["COGLATAS_SECURITY_RUNTIME_STATE_DIR"] = tempfile.mkdtemp(prefix="state-", dir=private)
         result["failureCategory"] = "RUNTIME_STAGE_FAILED"
         started = datetime.now(timezone.utc)
-        execute_stages(command, environment, result)
+        execute_stages(command, runtime_environment, result)
         finished = datetime.now(timezone.utc)
         result["phase"], result["failureCategory"] = "NATIVE_VALIDATION", "NATIVE_EVIDENCE_INVALID"
         result["execution"] = validate_execution(REPORTS, CONTRACT, started, finished)

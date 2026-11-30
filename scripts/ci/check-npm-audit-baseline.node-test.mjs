@@ -24,17 +24,20 @@ function highReport() {
   return report;
 }
 
-function run(reports, findings = [], document = { version: 1, findings }) {
+function run(reports, findings = [], document = { version: 1, findings }, scopes = Object.keys(reports)) {
   const directory = mkdtempSync(path.join(os.homedir(), 'npm-audit-baseline-test-'));
   try {
     const reportDirectory = path.join(directory, 'reports');
     mkdirSync(reportDirectory);
     for (const [name, report] of Object.entries(reports)) {
-      writeFileSync(path.join(reportDirectory, `${name}.json`), JSON.stringify(report));
+      const index = scopes.indexOf(name);
+      writeFileSync(path.join(reportDirectory, `${index}.json`), JSON.stringify(report));
     }
     const baseline = path.join(directory, 'baseline.json');
     writeFileSync(baseline, JSON.stringify(document));
-    return spawnSync(process.execPath, [checker, reportDirectory, baseline], { encoding: 'utf8' });
+    const inventory = path.join(directory, 'scopes');
+    writeFileSync(inventory, scopes.map(scope => `${scope === '.' ? '.' : `./${scope}`}\0`).join(''));
+    return spawnSync(process.execPath, [checker, reportDirectory, baseline, inventory], { encoding: 'utf8' });
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -93,7 +96,35 @@ void test('missing CLI inputs, invalid baselines and empty report inventories fa
   assert.notEqual(run({ frontend: cleanReport() }, [], { version: 1, findings: null }).status, 0);
   const empty = run({});
   assert.notEqual(empty.status, 0);
-  assert.match(empty.stderr, /No npm audit JSON reports found/u);
+  assert.match(empty.stderr, /scope inventory must contain unique, nonempty/u);
+});
+
+void test('audit evidence must contain exactly one report per discovered scope', () => {
+  const scopes = ['.', 'frontend'];
+  const missing = run({ '.': cleanReport() }, [], undefined, scopes);
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /reports must match the scope inventory exactly/u);
+
+  const duplicate = run({ '.': cleanReport() }, [], undefined, ['.', '.']);
+  assert.notEqual(duplicate.status, 0);
+  assert.match(duplicate.stderr, /scope inventory must contain unique/u);
+
+  const extra = run({ '.': cleanReport(), frontend: cleanReport() }, [], undefined, ['.']);
+  assert.notEqual(extra.status, 0);
+  assert.match(extra.stderr, /reports must match the scope inventory exactly/u);
+});
+
+void test('reviewed advisory identity uses the exact scope rather than the evidence filename', () => {
+  const finding = {
+    report: 'tools/frontend-inspections', package: 'example', severity: 'high', via: ['advisory:12345'],
+  };
+  const reports = { '.': cleanReport(), 'tools/frontend-inspections': highReport() };
+  const reviewed = run(reports, [finding]);
+  assert.equal(reviewed.status, 0, reviewed.stderr);
+
+  const unreviewed = run(reports, [{ ...finding, report: '.' }]);
+  assert.equal(unreviewed.status, 1);
+  assert.match(unreviewed.stderr, /Unreviewed npm audit finding: tools\/frontend-inspections:example:high/u);
 });
 
 void test('all low/moderate findings remain outside the high severity admission', () => {

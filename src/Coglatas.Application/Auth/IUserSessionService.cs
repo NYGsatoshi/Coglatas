@@ -1,4 +1,5 @@
 using Coglatas.Application.Common;
+using Coglatas.Domain.Enums;
 
 namespace Coglatas.Application.Auth;
 
@@ -27,7 +28,10 @@ public interface IUserSessionService
 
 public sealed record SessionValidationResult(bool IsValid, string? FailureReason = null)
 {
-    public static SessionValidationResult Success() => new(true);
+    public SystemRole? CurrentSystemRole { get; init; }
+
+    public static SessionValidationResult Success(SystemRole? currentSystemRole = null) =>
+        new(true) { CurrentSystemRole = currentSystemRole };
 
     public static SessionValidationResult Failure(string reason) => new(false, reason);
 }

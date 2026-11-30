@@ -24,7 +24,7 @@ public sealed class AqMigrationCompatibilityPostgreSqlTests
             PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
             {
                 await PostgreSqlMigrationTestDatabase.MigrateAsync(database, Predecessor);
-                await using var host = await AdmissionHost.CreateAsync(database);
+                await using var host = await AdmissionHost.CreateAsync(database, seedLegacyUsers: true);
                 var fixture = await SeedPredecessorAsync(database, host);
 
                 await PostgreSqlMigrationTestDatabase.MigrateAsync(database);

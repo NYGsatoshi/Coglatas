@@ -8,13 +8,15 @@ import re
 import shutil
 import tempfile
 import unittest
-import xml.etree.ElementTree as ET
 from pathlib import Path
+
+from ci_safe_xml import parse_xml_file
 
 SCRIPT = Path(__file__).with_name("check-nuget-lock-policy.py")
 REPO = SCRIPT.parents[2]
 spec = importlib.util.spec_from_file_location("nuget_lock_policy", SCRIPT)
-assert spec and spec.loader
+if not (spec and spec.loader):
+    raise AssertionError
 policy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(policy)
 
@@ -55,7 +57,7 @@ class NugetLockPolicyTests(unittest.TestCase):
 
     def manifest_reference(self, project, name):
         """Locate the current version instead of pinning a patch number in negative tests."""
-        xml = ET.parse(self.root / project).getroot()
+        xml = parse_xml_file(self.root / project)
         matches = [
             ref for ref in xml.findall(".//PackageReference")
             if ref.get("Include") == name
