@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from xml.etree.ElementTree import ParseError
 import subprocess
 
 spec = importlib.util.spec_from_file_location("packet_verify", Path(__file__).with_name("verify.py"))
@@ -57,7 +58,7 @@ class EvidenceTests(unittest.TestCase):
 
     def test_rejects_malformed_or_missing_summary(self):
         for text in ["<TestRun/>", "<"]:
-            with self.assertRaises((ValueError, verify.ET.ParseError)):
+            with self.assertRaises((ValueError, ParseError)):
                 self.parse(text)
 
     def test_amendment_preserves_historical_plan_and_static_receiver(self):
