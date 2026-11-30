@@ -3,19 +3,23 @@ FROM mcr.microsoft.com/dotnet/sdk:11.0.100@sha256:65f3c7c6a25a239ab3e6719f289614
 WORKDIR /src
 ENV HOME=/home/app \
     DOTNET_CLI_HOME=/home/app \
-    NUGET_PACKAGES=/home/app/.nuget/packages
+    NUGET_PACKAGES=/opt/nuget/packages
 
-RUN install -d -o app -g app /src /app/storage/uploads /app/data/protection-keys
-COPY --chown=app:app . .
-USER app
+COPY . .
 
 RUN mkdir -p src/Coglatas.Web/wwwroot \
+    && install -d -o app -g app /app/storage/uploads /app/data/protection-keys \
     && dotnet tool restore \
     && dotnet restore src/Coglatas.Web/Coglatas.Web.csproj /p:RestoreFallbackFolders= \
     && dotnet build src/Coglatas.Web/Coglatas.Web.csproj \
       --configuration Release \
       --no-restore \
       --disable-build-servers \
-      -m:1
+      -m:1 \
+    && chown -R app:app /home/app \
+    && find src -type d -name obj -prune -exec chown -R app:app {} +
+
+# EF writes project metadata to obj when it resolves the migration and startup projects.
+USER app
 
 CMD ["dotnet", "src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll"]
