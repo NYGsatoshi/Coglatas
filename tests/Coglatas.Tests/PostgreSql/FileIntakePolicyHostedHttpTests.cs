@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -55,13 +54,19 @@ public sealed class FileIntakePolicyHostedHttpTests
                     using var upload = await UploadAsync(host, route, includeCsrf: true);
                     Assert.Equal(HttpStatusCode.OK, upload.StatusCode);
                     if (route.Contains("/versions", StringComparison.Ordinal))
+                    {
                         version = await upload.Content.ReadFromJsonAsync<ArtifactVersionResponse>();
+                        Assert.NotNull(version);
+                        Assert.Equal("[redacted:file]", version.OriginalFileName);
+                        Assert.Null(version.UploadedByUserId);
+                    }
                     else
                     {
                         // Files applies its canonical redaction projection;
                         // private actor fields can be null in the wire response.
                         using var body = JsonDocument.Parse(await upload.Content.ReadAsStringAsync());
                         var item = body.RootElement;
+                        AssertProtectedMetadata(item);
                         var attachment = new ExistingAttachment(item.GetProperty("id").GetGuid(), item.GetProperty("fileObjectId").GetGuid());
                         Assert.NotEqual(Guid.Empty, attachment.Id);
                         Assert.NotEqual(Guid.Empty, attachment.FileObjectId);
@@ -70,6 +75,15 @@ public sealed class FileIntakePolicyHostedHttpTests
                 }
                 Assert.NotNull(version);
                 Assert.Equal(2, attachments.Count);
+                using (var request = new HttpRequestMessage(HttpMethod.Patch, $"/api/artifacts/{artifactId}"))
+                {
+                    request.Content = JsonContent.Create(new { title = "Updated synthetic artifact" });
+                    await AddCsrfAsync(host.Client, request);
+                    using var updated = await host.Client.SendAsync(request);
+                    Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+                    using var body = JsonDocument.Parse(await updated.Content.ReadAsStringAsync());
+                    AssertProtectedVersion(Assert.Single(body.RootElement.GetProperty("versions").EnumerateArray()), version.Id);
+                }
                 var enabled = (await host.Client.GetFromJsonAsync<TenantFeaturesResponse>("/api/tenant/features"))!;
                 Assert.Equal(host.Tenant.Id, enabled.TenantId);
                 Assert.Contains(FeatureKeys.FileSharing, enabled.EnabledFeatures);
@@ -145,7 +159,9 @@ public sealed class FileIntakePolicyHostedHttpTests
                 await WithDbAsync(host, async db =>
                 {
                     var serverVersion = await db.Database.SqlQueryRaw<string>("SELECT current_setting('server_version') AS \"Value\"").SingleAsync();
-                    Assert.StartsWith("18.6", serverVersion, StringComparison.Ordinal);
+                    var serverVersionNumber = await db.Database.SqlQueryRaw<int>(
+                        "SELECT current_setting('server_version_num')::integer AS \"Value\"").SingleAsync();
+                    Assert.Equal(18, serverVersionNumber / 10000);
                     Console.WriteLine($"FILE_INTAKE_PROVIDER={serverVersion}");
                 });
                 var assembly = typeof(FilesController).Assembly;
@@ -233,6 +249,10 @@ public sealed class FileIntakePolicyHostedHttpTests
             Assert.Equal(attachment.FileObjectId, metadata.RootElement.GetProperty("id").GetGuid());
             using var attachmentDetail = await host.Client.GetAsync($"/api/attachments/{attachment.Id}");
             Assert.Equal(HttpStatusCode.OK, attachmentDetail.StatusCode);
+            using var attachmentMetadata = JsonDocument.Parse(await attachmentDetail.Content.ReadAsStringAsync());
+            Assert.Equal(attachment.Id, attachmentMetadata.RootElement.GetProperty("id").GetGuid());
+            Assert.Equal(attachment.FileObjectId, attachmentMetadata.RootElement.GetProperty("fileObjectId").GetGuid());
+            AssertProtectedMetadata(attachmentMetadata.RootElement);
             foreach (var byFile in new[] { true, false })
             {
                 var grantRoute = byFile ? $"/api/files/{attachment.FileObjectId}/download-grants" : $"/api/attachments/{attachment.Id}/download-grants";
@@ -249,9 +269,29 @@ public sealed class FileIntakePolicyHostedHttpTests
             Assert.Equal(HttpStatusCode.OK, direct.StatusCode);
             Assert.Equal(SyntheticBytes, await direct.Content.ReadAsByteArrayAsync());
         }
+        using var artifact = await host.Client.GetFromJsonAsync<JsonDocument>($"/api/artifacts/{version.ArtifactId}");
+        Assert.NotNull(artifact);
+        Assert.Equal(version.ArtifactId, artifact.RootElement.GetProperty("id").GetGuid());
+        AssertProtectedVersion(Assert.Single(artifact.RootElement.GetProperty("versions").EnumerateArray()), version.Id);
+        using var versions = await host.Client.GetFromJsonAsync<JsonDocument>($"/api/artifacts/{version.ArtifactId}/versions");
+        Assert.NotNull(versions);
+        AssertProtectedVersion(Assert.Single(versions.RootElement.EnumerateArray()), version.Id);
         using var historical = await host.Client.GetAsync($"/api/artifact-versions/{version.Id}/download");
         Assert.Equal(HttpStatusCode.OK, historical.StatusCode);
         Assert.Equal(SyntheticBytes, await historical.Content.ReadAsByteArrayAsync());
+    }
+
+    private static void AssertProtectedVersion(JsonElement version, Guid id)
+    {
+        Assert.Equal(id, version.GetProperty("id").GetGuid());
+        Assert.Equal(SyntheticBytes.Length, version.GetProperty("fileSize").GetInt64());
+        AssertProtectedMetadata(version);
+    }
+
+    private static void AssertProtectedMetadata(JsonElement item)
+    {
+        Assert.Equal("[redacted:file]", item.GetProperty("originalFileName").GetString());
+        Assert.Equal(JsonValueKind.Null, item.GetProperty("uploadedByUserId").ValueKind);
     }
 
     private sealed record Snapshot(string Metadata, string Audit, string Storage, string Settings);

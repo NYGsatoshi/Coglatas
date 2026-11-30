@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Domain.Enums;
 using Coglatas.Web.Models;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -60,7 +61,27 @@ public sealed class DbSessionCookieAuthenticationEvents(
         if (!result.IsValid)
         {
             await RejectAsync(context, result.FailureReason ?? "SessionInvalid");
+            return;
         }
+
+        if (!MatchesCurrentRole(context.Principal!, result.CurrentSystemRole))
+        {
+            await RejectAsync(context, "SessionRoleChanged");
+        }
+    }
+
+    private static bool MatchesCurrentRole(ClaimsPrincipal principal, SystemRole? currentRole)
+    {
+        var roleClaim = principal.FindFirstValue("system_role");
+        // The account service reads system_role, while ASP.NET role authorization
+        // reads ClaimTypes.Role. Require both to match the same persisted authority.
+        return currentRole.HasValue &&
+               roleClaim is not null &&
+               Enum.IsDefined(typeof(SystemRole), roleClaim) &&
+               Enum.TryParse<SystemRole>(roleClaim, out var role) &&
+               role == currentRole.Value &&
+               principal.FindAll("system_role").Select(claim => claim.Value).SequenceEqual([roleClaim]) &&
+               principal.FindAll(ClaimTypes.Role).Select(claim => claim.Value).SequenceEqual([roleClaim]);
     }
 
     private static bool RequiresActiveTenantMembership(HttpContext context)
@@ -76,7 +97,10 @@ public sealed class DbSessionCookieAuthenticationEvents(
             return true;
         }
 
-        return !path.StartsWithSegments("/api/auth") &&
+        // The public code establishes the target tenant; the public survey
+        // store checks membership against that tenant before any identity use.
+        return !AqPublicRoutes.IsPublicSurvey(path) &&
+               !path.StartsWithSegments("/api/auth") &&
                !path.StartsWithSegments("/api/security") &&
                !path.StartsWithSegments("/api/platform") &&
                !path.StartsWithSegments("/api/tenants/my") &&

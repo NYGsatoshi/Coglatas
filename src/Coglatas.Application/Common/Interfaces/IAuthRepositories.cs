@@ -73,6 +73,10 @@ public interface IUnitOfWork
         CancellationToken cancellationToken = default) =>
         operation(cancellationToken);
 
+    /// <summary>Locks and refreshes the account inside a session issuance or role change transaction.</summary>
+    Task<bool> LockAndReloadAccountAsync(User user, CancellationToken cancellationToken = default) =>
+        Task.FromResult(true);
+
     /// <summary>
     /// Serializes Invite acceptance against concurrent administrative Tenant and
     /// Workspace membership lifecycle changes. Relational infrastructure locks

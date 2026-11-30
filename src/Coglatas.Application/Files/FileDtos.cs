@@ -18,7 +18,7 @@ public sealed record AttachmentResponse(
     string OriginalFileName,
     string ContentType,
     long FileSize,
-    Guid UploadedByUserId,
+    Guid? UploadedByUserId,
     DateTimeOffset CreatedAt,
     DateTimeOffset? DeletedAt);
 
@@ -38,7 +38,7 @@ public sealed record FileDownloadGrantResponse(
 
 public sealed record FileDownloadGrantTokenRequest(string Token);
 
-public sealed record FileListItemResponse(
+public record FileListItemResponse(
     Guid Id,
     Guid FileObjectId,
     Guid WorkspaceId,
