@@ -14,7 +14,8 @@ from pathlib import Path
 SCRIPT = Path(__file__).with_name("check-nuget-lock-policy.py")
 REPO = SCRIPT.parents[2]
 spec = importlib.util.spec_from_file_location("nuget_lock_policy", SCRIPT)
-assert spec and spec.loader
+if not (spec and spec.loader):
+    raise AssertionError
 policy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(policy)
 
