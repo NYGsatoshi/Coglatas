@@ -776,7 +776,7 @@ public sealed class StudentRecordRestrictedTests
 
         public Task<Workspace?> GetByIdAsync(Guid requestedWorkspaceId, CancellationToken cancellationToken = default)
         {
-            return Task.FromResult<Workspace?>(requestedWorkspaceId == workspaceId ? Workspace : null);
+            return Task.FromResult(requestedWorkspaceId == workspaceId ? Workspace : null);
         }
 
         public Task<WorkspaceMember?> GetMemberAsync(Guid requestedWorkspaceId, Guid requestedUserId, CancellationToken cancellationToken = default)
