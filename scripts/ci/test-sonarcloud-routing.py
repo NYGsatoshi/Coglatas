@@ -13,8 +13,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "sonarcloud-ci.yml"
-REPOSITORY = "NYGsatoshi/Coglatas"
-OWNER = REPOSITORY.split("/", 1)[0]
+REPOSITORY = "Coglatate/Coglatas"
+REPOSITORY_ID = "1261244608"
+MAINTAINER_ID = "285141121"
 BRANCH = "fix/sonarcloud-ci-based-20261027"
 SHA = "a" * 40
 
@@ -83,8 +84,9 @@ class SonarCloudRoutingTests(unittest.TestCase):
         cls.script = routing_shell()
 
     def invoke(self, prs: list[dict] | str, *, branch: str = BRANCH,
-               sha: str = SHA, actor: str = OWNER,
-               repository: str = REPOSITORY, project_key: str = "test_project",
+               sha: str = SHA, actor_id: str = MAINTAINER_ID,
+               repository: str = REPOSITORY, repository_id: str = REPOSITORY_ID,
+               project_key: str = "test_project",
                organization_key: str = "test-org") -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)
@@ -96,7 +98,10 @@ class SonarCloudRoutingTests(unittest.TestCase):
             output = folder / "github-output"
             command = folder / "gh"
             command.write_text(
-                '#!/usr/bin/env bash\nset -euo pipefail\ncat "$MOCK_PR_DATA"\n',
+                '#!/usr/bin/env bash\nset -euo pipefail\n'
+                'printf "%s\\n" "$@" | grep -Fxq -- "/repos/$TARGET_REPOSITORY/pulls"\n'
+                'printf "%s\\n" "$@" | grep -Fxq -- "head=$GITHUB_REPOSITORY_OWNER:$TARGET_BRANCH"\n'
+                'cat "$MOCK_PR_DATA"\n',
                 encoding="utf-8",
             )
             command.chmod(0o755)
@@ -104,10 +109,11 @@ class SonarCloudRoutingTests(unittest.TestCase):
                 "PATH": f"{folder}:{os.environ['PATH']}",
                 "MOCK_PR_DATA": str(payload),
                 "TARGET_REPOSITORY": repository,
-                "GITHUB_REPOSITORY_OWNER": OWNER,
+                "GITHUB_REPOSITORY_OWNER": repository.split("/", 1)[0],
+                "GITHUB_REPOSITORY_ID": repository_id,
                 "TARGET_BRANCH": branch,
                 "TARGET_SHA": sha,
-                "TARGET_ACTOR": actor,
+                "GITHUB_ACTOR_ID": actor_id,
                 "PROJECT_KEY": project_key,
                 "ORGANIZATION_KEY": organization_key,
                 "GITHUB_OUTPUT": str(output),
@@ -128,11 +134,11 @@ class SonarCloudRoutingTests(unittest.TestCase):
             return result, values
 
     def test_main_push_is_scanned_without_pr_lookup(self) -> None:
-        result, values = self.invoke("not json", branch="main", actor="renovate[bot]")
+        result, values = self.invoke("not json", branch="main", actor_id="900000001")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(values, {"should_scan": "true", "analysis_kind": "main"})
 
-    def test_owner_pushed_matching_pr(self) -> None:
+    def test_designated_maintainer_pushed_matching_org_pr(self) -> None:
         result, values = self.invoke([pull()])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
@@ -178,12 +184,12 @@ class SonarCloudRoutingTests(unittest.TestCase):
                 self.assertEqual(values, {"should_scan": "false"})
 
     def test_bot_pushed_pr_is_not_given_analysis_credentials(self) -> None:
-        result, values = self.invoke([pull()], actor="renovate[bot]")
+        result, values = self.invoke([pull()], actor_id="900000001")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(values, {"should_scan": "false"})
 
     def test_wrong_repo_fails_closed(self) -> None:
-        result, values = self.invoke([pull()], repository="someone/other")
+        result, values = self.invoke([pull()], repository_id="900000002")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(values, {})
 

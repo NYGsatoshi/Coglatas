@@ -14,7 +14,13 @@ Current implementation notes:
 - `Notice` means the current `Announcement` model.
 - `ActivityEvent / EventItem` means the current `ActivityEvent` model.
 - The ordinary Group-list active-membership repair has focused fixture evidence. Exact Main SEC-ARCH qualification and owner-approved SPEC mappings remain separate holds; see [fixture verification](verification/security-architecture-fixtures.md).
-- Ordinary Channel reads and channel-role management require current visibility of the stored owning Group and Workspace before child membership is considered. The existing Group-management shortcut is preserved separately. Ordinary posting already calls the same read boundary and inherits this parent precondition; focused fixture evidence does not qualify exact Main or owner-approved mappings.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:362738b9e8b809e16a5ab9269fa2bb96a748c26325ebe92d25a0e2ba54ae87f4 -->
+
+- Ordinary Channel reads and channel-role management require current visibility of the stored owning Group and Workspace before child membership is considered. Channel authority inherited from a Group Owner or Admin role requires current read access to the Group's stored Workspace. Ordinary posting already calls the same read boundary and inherits this parent precondition; focused fixture evidence does not qualify exact Main or owner-approved mappings.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Legend:
 

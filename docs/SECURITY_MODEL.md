@@ -153,7 +153,19 @@ that is directly reachable from untrusted clients.
 
 ## Authorization
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0d9f74acf70f5b3e39118e448da775658565c1b52ac3007220b4353959318bb9 -->
+
 Controllers provide coarse `[Authorize]` checks. Resource authorization is generally implemented in application services.
+
+A Group Owner or Admin role grants management only while the actor can view the
+Group's stored parent Workspace. Workspace managers retain their existing
+authority, including the platform administrator exception on active Workspaces.
+Channel permissions inherited from Group management, Post attachment access, and
+Group or Channel announcement management use this parent access check.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Form authorization reads the active, undeleted actor and the complete parent
 authority graph through a scoped untracked query boundary. Existing Forms also
@@ -568,6 +580,16 @@ error boundary uses fixed public messages, empty details, masked targets, and
 `redactionApplied`. The registered canonical `IRedactionService` is applied at
 the adopted WPC response and export boundaries after record-level
 authorization; redaction cannot widen access or substitute for that check.
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:48076376dd82a09257e1fc99fb2462c195b5ee273fc71957a8f7c78bd729d495 -->
+
+Task detail keeps the general detail policy for the aggregate and applies the
+same FileMetadata policy to its embedded file page as the dedicated Task files
+endpoint. Task read access alone does not grant access to filenames.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### Message notification preference boundary
 

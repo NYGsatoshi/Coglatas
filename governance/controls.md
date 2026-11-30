@@ -6,9 +6,9 @@
 ## Policy semantics
 
 - Policy ID: `COGLATAS-GOVERNANCE` v1
-- Repository: `NYGsatoshi/Coglatas`
+- Repository: `Coglatate/Coglatas`
 - Repository ID: `1261244608`
-- Transfer aliases: `Coglatas/Coglatas`, `NYGsatoshi/Coglatas`
+- Transfer aliases: `Coglatate/Coglatas`, `Coglatas/Coglatas`, `NYGsatoshi/Coglatas`
 - Default branch: `main`
 - Live GitHub state is evidence, **not** the baseline.
 - Unknown controls/fields are rejected; invalid policy blocks.
@@ -53,7 +53,7 @@ Keep the protected default-branch rulesets explicit and reviewable instead of le
 
 ### `GOV-CHECKS-001` — Required pull-request status checks
 
-Pin the four ordinary merge-required CI contexts so rename, skip, missing, or stale states fail closed from one repository-owned contract.
+Pin merge-required CI and routed Functional/API Performance aggregates so missing, cancelled, skipped, failed or stale required work fails closed from one repository-owned contract.
 
 ```json
 {
@@ -82,6 +82,18 @@ Pin the four ordinary merge-required CI contexts so rename, skip, missing, or st
       "job": "publication-readiness",
       "kind": "workflow-job",
       "workflow": ".github/workflows/publication-readiness.yml"
+    },
+    {
+      "context": "functional-fast",
+      "job": "functional-fast",
+      "kind": "workflow-job",
+      "workflow": ".github/workflows/ci.yml"
+    },
+    {
+      "context": "performance-fast",
+      "job": "gate",
+      "kind": "workflow-job",
+      "workflow": ".github/workflows/performance-api.yml"
     }
   ],
   "strict": true
