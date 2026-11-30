@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from github_action_pins import validate_repository
+from github_action_pins import main, validate_repository
 
 
 PIN = "a" * 40
@@ -63,12 +65,117 @@ class GithubActionPinsTests(unittest.TestCase):
         errors, _ = validate_repository(self.root, self.policy)
         return errors
 
+    def test_inventory_supports_runner_temp_outside_checkout(self) -> None:
+        with tempfile.TemporaryDirectory() as runner_temp:
+            output = Path(runner_temp) / "artifacts" / "inventory.json"
+            with patch.dict(os.environ, {"RUNNER_TEMP": runner_temp}), \
+                 patch("github_action_pins.validate_repository", return_value=([], [])):
+                self.assertEqual(main(["--root", str(self.root), "--inventory-out", str(output)]), 0)
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["uses"], [])
+
+    def test_inventory_rejects_unrelated_output_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as unrelated:
+            output = Path(unrelated) / "inventory.json"
+            with patch.dict(os.environ, {"RUNNER_TEMP": ""}), \
+                 patch("github_action_pins.validate_repository", return_value=([], [])), \
+                 self.assertRaises(SystemExit) as error:
+                main(["--root", str(self.root), "--inventory-out", str(output)])
+            self.assertEqual(error.exception.code, 2)
+            self.assertFalse(output.exists())
+
     def test_reviewed_full_sha_passes_required_workflow(self) -> None:
         self.write_workflow(
             "required.yml",
             f"""name: required\non: pull_request\npermissions:\n  contents: read\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@{PIN} # v7\n""",
         )
         self.assertEqual(self.errors(), [])
+
+    def test_quoted_step_uses_checks_reviewed_sha_and_keeps_inline_comment(self) -> None:
+        for pin, expected_error in (
+            (PIN, None),
+            (OTHER_PIN, "does not match reviewed allowlist SHA"),
+        ):
+            with self.subTest(pin=pin):
+                self.write_workflow(
+                    "required.yml",
+                    f"""on: pull_request
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - 'uses': "actions/checkout@{pin}" # v7
+""",
+                )
+                errors, inventory = validate_repository(self.root)
+                if expected_error:
+                    self.assertTrue(any(expected_error in error for error in errors), errors)
+                else:
+                    self.assertEqual([], errors)
+                self.assertEqual(1, len(inventory))
+                self.assertEqual(6, inventory[0]["line"])
+                self.assertEqual("v7", inventory[0]["versionComment"])
+
+    def test_flow_style_reusable_workflow_uses_is_checked(self) -> None:
+        self.write_workflow(
+            "required.yml",
+            """on: pull_request
+jobs: {reusable: {"uses": owner/reusable/.github/workflows/check.yml@v1}}
+""",
+        )
+        self.assertTrue(any("full immutable SHA" in error for error in self.errors()))
+
+    def test_yaml_keys_and_values_determine_protected_scope(self) -> None:
+        self.write_workflow(
+            "required.yml",
+            "on: pull_request\njobs: {test: {runs-on: ubuntu-latest}}\n",
+        )
+        for privileged_fields in (
+            '"permissions": {"contents": "write"}',
+            '"environment": staging',
+            '"secrets": "inherit"',
+            r'env: {TOKEN: "${{ secrets[\x27TOKEN\x27] }}"}',
+        ):
+            with self.subTest(fields=privileged_fields):
+                self.write_workflow(
+                    "helper.yml",
+                    f"""on: workflow_dispatch
+"jobs":
+  test:
+    {privileged_fields}
+    STEPS:
+      - "USES": actions/checkout@v7
+""",
+                )
+                self.assertTrue(
+                    any("helper.yml" in error and "full immutable SHA" in error for error in self.errors())
+                )
+
+    def test_ambiguous_or_unsupported_yaml_fails_closed(self) -> None:
+        for steps, expected_error in (
+            ("[{uses: ./sample, 'uses': ./other}]", "duplicate mapping key"),
+            ("[{uses: ./sample, USES: ./other}]", "ambiguous step mapping"),
+            ("[{uses: &local ./sample}, {uses: *local}]", "YAML aliases are rejected"),
+            ("{uses: ./sample}", "steps must be a sequence"),
+            ("[./sample]", "step must be a mapping"),
+            ("[{uses: [./sample]}]", "uses must be a nonempty scalar"),
+        ):
+            with self.subTest(steps=steps):
+                self.write_workflow("required.yml", f"jobs: {{test: {{steps: {steps}}}}}\n")
+                self.assertTrue(any(expected_error in error for error in self.errors()))
+
+    def test_uses_text_in_script_is_not_an_action_reference(self) -> None:
+        self.write_workflow(
+            "required.yml",
+            """on: pull_request
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          uses: a documentation example
+""",
+        )
+        self.assertEqual(([], []), validate_repository(self.root))
 
     def test_mutable_major_tag_fails_protected_workflow(self) -> None:
         self.write_workflow(

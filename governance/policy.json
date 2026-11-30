@@ -2,7 +2,7 @@
   "$schema": "./policy.schema.json",
   "version": 1,
   "policy_id": "COGLATAS-GOVERNANCE",
-  "repository": "NYGsatoshi/Coglatas",
+  "repository": "Coglatate/Coglatas",
   "default_branch": "main",
   "owners": [
     "@NYGsatoshi"
@@ -585,6 +585,7 @@
   ],
   "repository_id": 1261244608,
   "repository_aliases": [
+    "Coglatate/Coglatas",
     "Coglatas/Coglatas",
     "NYGsatoshi/Coglatas"
   ]
