@@ -167,6 +167,19 @@ class RuntimeCompatibilityTests(unittest.TestCase):
                 self.assertNotIn('allow-unauthenticated', runtime)
                 self.assertNotIn('allow-insecure-repositories', runtime)
 
+    def test_pr_runtime_mirror_fallback_is_scoped_and_preserves_source_policy(self):
+        packaging = (ROOT / 'scripts/ci/package-pr-functional-runtime.sh').read_text()
+        self.assertIn('--build-arg PR_FUNCTIONAL_APT_FALLBACK=1', packaging)
+        for path in ('Dockerfile', 'infra/docker/runtime-prebuilt.Dockerfile'):
+            with self.subTest(recipe=path):
+                runtime = (ROOT / path).read_text().split(' AS runtime', 1)[1].split('COPY ', 1)[0]
+                self.assertIn('ARG PR_FUNCTIONAL_APT_FALLBACK=0', runtime)
+                self.assertIn('if [ "$PR_FUNCTIONAL_APT_FALLBACK" = 1 ]', runtime)
+                self.assertIn('for host in archive security', runtime)
+                self.assertIn(r'https://%s.ubuntu.com/ubuntu/\tpriority:1\nhttps://mirrors.mit.edu/ubuntu/\tpriority:2', runtime)
+                self.assertIn('mirror+file:${list}', runtime)
+                self.assertIn('mv /tmp/ubuntu-canonical.sources /etc/apt/sources.list.d/ubuntu.sources', runtime)
+
     def test_baseline_preparation_remains_main_only_while_duration_assurance_is_suspended(self):
         capture = (ROOT / '.github/workflows/performance-db-baseline-capture.yml').read_text()
         gate = (ROOT / '.github/workflows/performance-db.yml').read_text()
