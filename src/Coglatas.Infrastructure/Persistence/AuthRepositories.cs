@@ -367,7 +367,7 @@ public sealed class EfUnitOfWork(
             throw new InvalidOperationException("Account locking requires an active transaction.");
         }
 
-        await dbContext.Database.ExecuteSqlInterpolatedAsync(
+        await dbContext.Database.ExecuteSqlAsync(
             $"SELECT 1 FROM users WHERE \"Id\" = {user.Id} FOR NO KEY UPDATE",
             cancellationToken);
         // A tracking query can return the values loaded before the lock was granted.
