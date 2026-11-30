@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Net;
-using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -6545,9 +6544,9 @@ public sealed class HttpTenantIsolationTests
             services.AddScoped<IEventRepository, EventRepository>();
             services.AddScoped<IFormRepository, FormRepository>();
             services.AddScoped<IFileRepository, FileRepository>();
-            services.AddScoped<Coglatas.Application.Files.IFileAccessGrantRepository, FileAccessGrantRepository>();
+            services.AddScoped<IFileAccessGrantRepository, FileAccessGrantRepository>();
             services.AddScoped<IFileDownloadGrantRepository, FileDownloadGrantRepository>();
-            services.AddScoped<Coglatas.Application.Files.IFileSelectionSnapshotService, FileSelectionSnapshotService>();
+            services.AddScoped<IFileSelectionSnapshotService, FileSelectionSnapshotService>();
             services.AddScoped<IStudentRecordExportGrantRepository, StudentRecordExportGrantRepository>();
             services.AddScoped<ITenantPlanRepository, TenantPlanRepository>();
             services.AddScoped<IArtifactRepository, ArtifactRepository>();
