@@ -401,7 +401,20 @@ No reminder field or endpoint exists. Adding a reminder requires a separate
 scheduler, delivery, timezone, retry, and cancellation contract; clients must
 not infer one from `savedAt`.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4cb2503ac86b2b172ad964a982b1e23ad8390a539ab192fd7eedf3266991260c -->
+
+## User search
+
+`GET /api/search` matches User results by display name only, including when
+`type=All`. Email addresses are neither search terms for User results nor
+returned as User snippets. Workspace member management routes continue to
+require workspace visibility and member management authority to return email.
+
 ## Issue #367 advanced Message filters
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 `GET /api/search` accepts additive Message-only fields when `type=Message`:
 `authorUserId`, `fromDate`, exclusive `toDateExclusive`, `messageRead` (`All`,

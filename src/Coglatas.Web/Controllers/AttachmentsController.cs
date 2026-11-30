@@ -11,6 +11,7 @@ namespace Coglatas.Web.Controllers;
 
 [ApiController]
 [Authorize]
+[CanonicalFileMetadataProjection]
 public sealed class AttachmentsController(IFileService files) : ApiResultControllerBase
 {
     [HttpPost("api/attachments")]

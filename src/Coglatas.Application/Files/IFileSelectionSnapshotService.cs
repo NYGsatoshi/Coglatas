@@ -34,7 +34,7 @@ public sealed record FileSelectionSnapshotCaptureResponse(
     DateTimeOffset? ExpiresAt);
 
 public sealed record FileSelectionSnapshotDeleteItemResponse(
-    Guid FileObjectId,
+    Guid? FileObjectId,
     bool Succeeded,
     string Outcome);
 

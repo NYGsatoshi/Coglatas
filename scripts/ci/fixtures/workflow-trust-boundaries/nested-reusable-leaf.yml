@@ -1,0 +1,9 @@
+name: nested reusable leaf
+on: workflow_call
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: unregistered-test-runner
+    steps:
+      - uses: actions/checkout@v4
