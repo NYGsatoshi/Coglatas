@@ -326,12 +326,12 @@ public sealed class DbSearchService(
 
         if (!string.IsNullOrWhiteSpace(q))
         {
-            query = query.Where(user => EF.Functions.ILike(user.DisplayName, $"%{q}%") || EF.Functions.ILike(user.Email, $"%{q}%"));
+            query = query.Where(user => EF.Functions.ILike(user.DisplayName, $"%{q}%"));
         }
 
         query = ApplyDateFilters(query, request, user => user.CreatedAt);
         return await query
-            .Select(user => new SearchResultItemResponse(SearchResultType.User, user.Id, user.DisplayName, user.Email, $"/users/{user.Id}", null, null, null, user.CreatedAt, user.DisplayName))
+            .Select(user => new SearchResultItemResponse(SearchResultType.User, user.Id, user.DisplayName, null, $"/users/{user.Id}", null, null, null, user.CreatedAt, user.DisplayName))
             .Take(100)
             .ToListAsync(cancellationToken);
     }
