@@ -708,7 +708,7 @@ dotnet ef database update \
   --startup-project src/Coglatas.Web
 ```
 
-The AQ draft archival migration keeps archived rows and enforces one active draft per owner. Retire earlier application instances that read drafts before enabling archival. The down migration refuses to run when archived rows exist, since earlier instances cannot distinguish them from active drafts.
+The AQ draft archival migration keeps archived rows and enforces one active draft per owner. Archival is disabled by default. Keep `AQ__EnableQuestionDraftArchival` unset or false while any earlier application instance can read drafts. Apply the migration and complete the rollout to archive-aware readers before setting it to true. Disabling archival prevents new archives. Earlier application versions cannot safely read existing archives, and the down migration refuses to run while archived rows exist.
 
 Before merging a migration:
 

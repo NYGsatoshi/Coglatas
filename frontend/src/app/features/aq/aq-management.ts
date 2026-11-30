@@ -76,7 +76,7 @@ interface Target {
 interface FormSummary { id: string; title: string; versionNo: number }
 interface QuestionVersion { id: string; versionNo: number; state: string }
 interface DraftQuestion { field: SurveyField; versionNo: number }
-interface QuestionDraft { revision: number; questions: DraftQuestion[] }
+interface QuestionDraft { revision: number; questions: DraftQuestion[]; archiveEnabled?: boolean }
 interface QuestionComparisonSource { versionNo: number; fields: SurveyField[] }
 interface Approval {
   invitation: { id: string; versionNo: number };
@@ -326,6 +326,7 @@ export class AqManagement {
   });
   private questionDraftPath = '';
   private questionDraftRevision = 0;
+  private readonly questionDraftArchiveEnabled = signal(false);
   private draftQuestions: DraftQuestion[] = [];
   private questionDraftGeneration = 0;
   private questionDraftWriteGeneration = 0;
@@ -1343,7 +1344,8 @@ export class AqManagement {
   }
 
   protected canArchiveQuestionDraft(): boolean {
-    return this.questionDraftRevision > 0 && this.questionDraftPath === this.currentQuestionDraftPath() &&
+    return this.questionDraftArchiveEnabled() && this.questionDraftRevision > 0 &&
+      this.questionDraftPath === this.currentQuestionDraftPath() &&
       this.questionDraftStatus() !== 'unsaved';
   }
 
@@ -1475,6 +1477,7 @@ export class AqManagement {
         if (!current()) return;
         this.questionDraftPath = path;
         this.questionDraftRevision = draft.revision;
+        this.questionDraftArchiveEnabled.set(draft.archiveEnabled === true);
         this.draftQuestions = draft.questions;
         apply(draft);
       },
@@ -1502,6 +1505,7 @@ export class AqManagement {
     this.restorationVersionId.set('');
     this.draftArchiveRevision.set(null);
     this.questionDraftRevision = 0;
+    this.questionDraftArchiveEnabled.set(false);
     this.draftQuestions = [];
     this.conflictReview.set(null);
     this.conflictReviewFailed.set(false);

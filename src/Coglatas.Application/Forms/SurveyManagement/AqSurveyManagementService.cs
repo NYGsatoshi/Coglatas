@@ -26,7 +26,8 @@ public sealed partial class AqSurveyManagementService(
     IAqPublicProjectionCodec codec,
     AqPublicSurveyService publicSurveys,
     ISurveyFeedbackInvalidation feedbackInvalidation,
-    FeedbackEventInvitationPolicyManagement invitationPolicies)
+    FeedbackEventInvitationPolicyManagement invitationPolicies,
+    AqDraftArchivalPolicy archivalPolicy)
 {
     private const string Manage = "survey.manage";
     private const string Assign = "presentation.assign";

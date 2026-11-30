@@ -5,7 +5,8 @@ using Coglatas.Domain.Enums;
 namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed record AqDraftQuestion(AqFormField Field, long VersionNo);
-public sealed record AqQuestionDraft(long Revision, IReadOnlyList<AqDraftQuestion> Questions);
+public sealed record AqQuestionDraft(long Revision, IReadOnlyList<AqDraftQuestion> Questions, bool ArchiveEnabled);
+public sealed record AqDraftArchivalPolicy(bool Enabled);
 public sealed record AqReplaceQuestionDraftRequest(
     long? ExpectedVersionNo, IReadOnlyList<AqFormField>? Fields, Guid? RestoreFromVersionId = null, bool Archive = false);
 public sealed record AqUpdateDraftQuestionRequest(long? ExpectedVersionNo, AqFormField? Field);
@@ -119,6 +120,8 @@ public sealed partial class AqSurveyManagementService
             var owner = await RequireDraftOwnerAsync(ownerId, forTarget, token);
             if (!owner.IsSuccess)
                 return Failure<AqQuestionDraft>(owner.ErrorDetail!);
+            if (!archivalPolicy.Enabled)
+                return Conflict<AqQuestionDraft>("Draft archival is disabled.");
             if (request.ExpectedVersionNo is not > 0 || request.Fields is not null || request.RestoreFromVersionId is not null)
                 return Invalid<AqQuestionDraft>("Supply the expected revision of the draft to archive.");
 
@@ -217,16 +220,16 @@ public sealed partial class AqSurveyManagementService
         return true;
     }
 
-    private static AqQuestionDraft ToDraft(SurveyQuestionDraft? draft) =>
+    private AqQuestionDraft ToDraft(SurveyQuestionDraft? draft) =>
         draft is null
-            ? new AqQuestionDraft(0, [])
+            ? new AqQuestionDraft(0, [], archivalPolicy.Enabled)
             : new AqQuestionDraft(draft.Revision, draft.ReadQuestions().Select(question =>
             {
                 var field = question.Field;
                 return new AqDraftQuestion(
                     new AqFormField(field.FieldKey, field.Label, Wire(field.Type), field.Required, field.Options, field.Constraints),
                     question.VersionNo);
-            }).ToArray());
+            }).ToArray(), archivalPolicy.Enabled);
 
     private async Task<Result<(IReadOnlyList<SurveyField> Fields, SurveyQuestionDraft? Draft)>> ResolvePublicationFieldsAsync(
         Guid ownerId, bool forTarget, AqPublishQuestionVersionRequest request, CancellationToken cancellationToken)

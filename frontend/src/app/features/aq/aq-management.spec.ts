@@ -389,7 +389,7 @@ describe('AqManagement workspace navigation', () => {
 
   it('preserves a conflicting draft until explicit archival and restores the selected publication', async () => {
     const restored = { ...fields[0], label: 'Restored question' };
-    command.mockReturnValueOnce(of({ revision: 1, questions: [{ field: restored, versionNo: 1 }] }))
+    command.mockReturnValueOnce(of({ revision: 1, archiveEnabled: true, questions: [{ field: restored, versionNo: 1 }] }))
       .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })))
       .mockReturnValueOnce(of({ revision: 0, questions: [] }))
       .mockReturnValueOnce(of({ revision: 2, questions: [{ field: restored, versionNo: 2 }] }));
@@ -425,6 +425,20 @@ describe('AqManagement workspace navigation', () => {
     harness.detectChanges();
     expect(command).toHaveBeenLastCalledWith('PUT', 'forms/form/question-draft', { expectedVersionNo: 0, restoreFromVersionId: 'version' });
     expect(root.querySelectorAll('[data-testid="aq-question-duplicate"]')).toHaveLength(1);
+  });
+
+  it.each([false, undefined])('withholds archive when the server archive flag is %s', async archiveEnabled => {
+    read.mockImplementation(path => path === 'forms/form/question-draft'
+      ? of({ revision: 4, archiveEnabled, questions: [{ field: fields[0], versionNo: 4 }] })
+      : readDefault(path));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-load-question-draft"]')!.click();
+    harness.detectChanges();
+
+    expect(root.querySelector('[data-testid="aq-question-duplicate"]')).not.toBeNull();
+    expect(root.querySelector('[data-testid="aq-archive-question-draft"]')).toBeNull();
   });
 
   it('saves a revisioned server draft and retains local fields when a save conflicts', async () => {

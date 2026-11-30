@@ -61,6 +61,7 @@ public sealed class AqManagementOpenApiTests
             var readDraft = EnvelopeData(root, draft.GetProperty("get").GetProperty("responses"), "200");
             Assert.True(readDraft.TryGetProperty("revision", out _));
             Assert.True(readDraft.TryGetProperty("questions", out _));
+            Assert.True(readDraft.TryGetProperty("archiveEnabled", out _));
             var updateDraft = draft.GetProperty("put");
             Assert.True(updateDraft.GetProperty("responses").TryGetProperty("409", out _));
             var draftRequest = JsonSchema(root, updateDraft.GetProperty("requestBody"));

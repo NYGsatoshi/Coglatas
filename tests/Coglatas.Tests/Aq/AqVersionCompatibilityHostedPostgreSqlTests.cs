@@ -182,6 +182,7 @@ public sealed partial class AqVersionCompatibilityHostedPostgreSqlTests
             using var created = await SendAsync(host.Client, HttpMethod.Put, draftRoute, restore);
             var draft = (await ReadAsync(created, HttpStatusCode.OK)).GetProperty("data");
             Assert.Equal(1, draft.GetProperty("revision").GetInt64());
+            Assert.True(draft.GetProperty("archiveEnabled").GetBoolean());
             var rating = draft.GetProperty("questions")[0].GetProperty("field");
             Assert.Equal("rating", rating.GetProperty("fieldKey").GetString());
             Assert.Equal("Raiting", rating.GetProperty("label").GetString());
@@ -251,6 +252,31 @@ public sealed partial class AqVersionCompatibilityHostedPostgreSqlTests
             var targetDraft = (await ReadAsync(target, HttpStatusCode.OK)).GetProperty("data");
             Assert.Equal(1, targetDraft.GetProperty("revision").GetInt64());
             Assert.Empty(targetDraft.GetProperty("questions").EnumerateArray());
+        }, enableDraftArchival: true);
+
+    [PostgreSqlFact]
+    public Task DraftArchivalIsDisabledByDefaultAndPreservesTheActiveDraft() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            await GrantAuthoringAsync(database, host, project, editOnly: true);
+            await host.LoginAsync();
+            var draftRoute = $"{Core}/forms/{survey.Definition.Id:D}/question-draft";
+            using var create = await SendAsync(host.Client, HttpMethod.Put, draftRoute,
+                new { expectedVersionNo = 0, restoreFromVersionId = survey.Common.Id });
+            var draft = (await ReadAsync(create, HttpStatusCode.OK)).GetProperty("data");
+            Assert.False(draft.GetProperty("archiveEnabled").GetBoolean());
+            var revision = draft.GetProperty("revision").GetInt64();
+
+            using var archive = await SendAsync(host.Client, HttpMethod.Put, draftRoute,
+                new { expectedVersionNo = revision, archive = true });
+            await ReadAsync(archive, HttpStatusCode.Conflict);
+            Assert.Equal(draft.GetRawText(), (await GetDataAsync(host.Client, draftRoute)).GetRawText());
+
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var saved = await db.Set<SurveyQuestionDraft>().SingleAsync(x => x.FormDefinitionId == survey.Definition.Id);
+            Assert.Null(saved.ArchivedAtUtc);
+            Assert.False(await db.Set<AuditLog>().AnyAsync(x => x.Action == "aq.form.draft.archive"));
         });
 
     [PostgreSqlFact]
