@@ -362,7 +362,7 @@ export class AqManagement {
   protected readonly invitesEnabled = signal(false);
   protected readonly decisionDays = signal('7');
   protected readonly durationDays = signal('30');
-  private id = '';
+  protected id = '';
   private generation = 0;
   private targetGeneration = 0;
   private presentationResultsGeneration = 0;
