@@ -15,6 +15,51 @@ public sealed class PostgreSqlIntegrationTests
 {
     [PostgreSqlFact]
     [Trait("Category", "PostgreSQLIntegration")]
+    public async Task UserSearchMatchesDisplayNamesWithoutUsingEmail()
+    {
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async connectionString =>
+        {
+            var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString).Options;
+            var currentTenant = new CurrentTenantService();
+            await using var dbContext = new AppDbContext(options, currentTenant);
+
+            var tenant = new Tenant { Name = "Directory Search", Slug = "directory-search" };
+            var actor = NewUser("directory-member@example.test", "Directory Member");
+            var target = NewUser("private-contact@example.test", "Directory Colleague");
+            currentTenant.SetPlatformScope();
+            dbContext.Tenants.Add(tenant);
+            dbContext.Users.AddRange(actor, target);
+            await dbContext.SaveChangesAsync();
+
+            currentTenant.SetTenant(tenant.Id, tenant.Slug);
+            var workspace = new Workspace { Name = "Directory", Slug = "directory", CreatedByUserId = target.Id };
+            dbContext.Workspaces.Add(workspace);
+            dbContext.WorkspaceMembers.AddRange(
+                new WorkspaceMember { WorkspaceId = workspace.Id, UserId = actor.Id, Role = WorkspaceRole.Member, Status = MembershipStatus.Active },
+                new WorkspaceMember { WorkspaceId = workspace.Id, UserId = target.Id, Role = WorkspaceRole.Owner, Status = MembershipStatus.Active });
+            await dbContext.SaveChangesAsync();
+
+            var search = new DbSearchService(dbContext, new TestCurrentUser(actor), new MessagingRepository(dbContext));
+            foreach (var type in new[] { SearchResultType.User, SearchResultType.All })
+            {
+                var byName = await search.SearchAsync(new SearchRequest("cOLLEAGUE", type));
+                Assert.True(byName.IsSuccess, byName.Error);
+                var result = Assert.Single(byName.Value!.Items);
+                Assert.Equal(SearchResultType.User, result.Type);
+                Assert.Equal(target.Id, result.Id);
+                Assert.Null(result.Snippet);
+
+                var byEmail = await search.SearchAsync(new SearchRequest("private-contact", type));
+                Assert.True(byEmail.IsSuccess, byEmail.Error);
+                Assert.Equal(0, byEmail.Value!.TotalCount);
+                Assert.Empty(byEmail.Value.Items);
+            }
+        });
+    }
+
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
     [Trait("Scope", "TaskV1PR05")]
     public async Task MigrationsAndTenantScopedRepositoriesWorkAgainstPostgreSql()
     {

@@ -73,11 +73,11 @@ public sealed class AuditFindingsServiceTests
                 var triage = Assert.Single(commands, sql => sql.Contains("audit_finding_history", StringComparison.Ordinal));
                 var workflow = Assert.Single(commands, sql => sql.Contains("audit_finding_workflow_history", StringComparison.Ordinal));
                 Assert.NotEqual(triage, workflow);
-                Assert.All(new[] { triage, workflow }, sql =>
+                foreach (var sql in new[] { triage, workflow })
                 {
                     Assert.Contains("ROW_NUMBER() OVER(PARTITION BY", sql, StringComparison.Ordinal);
                     Assert.Contains("<= 50", sql, StringComparison.Ordinal);
-                });
+                }
             });
 
     [Fact]

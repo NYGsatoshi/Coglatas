@@ -4,11 +4,11 @@ from __future__ import annotations
 import copy
 import importlib.util
 import json
-import os
 import re
 from pathlib import Path
 
 from common import load_json
+from github_repository import REPOSITORY
 from db_campaign import ancestor, campaign_environment_digest, digest, git, require, select_campaign, source_snapshot, utc
 from environment_class import POLICY_VERSION, class_name, compatibility, environment_class, hardware_fingerprint
 
@@ -125,11 +125,11 @@ def validate(root, base_ref, head_sha, *, authenticate=True):
         require(json.loads(git(root, "show", f"{declaration['declarationSha']}:performance/baseline-campaigns/manifests/{record['campaignId']}.json")) == manifest,
                 "class-campaign-declaration-not-immutable")
         if not historical and authenticate:
-            archived = auth.trusted_campaign_archive(os.environ.get("GITHUB_REPOSITORY", "NYGsatoshi/Coglatas"), record["artifact"], declaration,
+            archived = auth.trusted_campaign_archive(REPOSITORY, record["artifact"], declaration,
                                                     conclusion=record["workflowConclusion"], api=auth.github_api)
             require(archived == documents, "class-raw-evidence-not-trusted-artifact")
             if record["workflowConclusion"] == "failure":
-                jobs = auth.github_api(os.environ.get("GITHUB_REPOSITORY", "NYGsatoshi/Coglatas"), f"/actions/runs/{declaration['workflowRunId']}/jobs?per_page=100")["jobs"]
+                jobs = auth.github_api(REPOSITORY, f"/actions/runs/{declaration['workflowRunId']}/jobs?per_page=100")["jobs"]
                 failed_steps = [s["name"] for job in jobs for s in job["steps"] if s["conclusion"] == "failure"]
                 require(failed_steps == ["Replay all groups and fail when the bounded campaign has no baseline"], "unclassified-capture-workflow-failure")
         qualification = qualify(root, documents, load_json(root / record["targetFingerprintPath"]))
@@ -148,10 +148,13 @@ def validate(root, base_ref, head_sha, *, authenticate=True):
                     and approval["approvedAtUtc"] == original["approvedAtUtc"], "small-approval-scope-or-time-changed")
         else:
             require(approval["authorizationScope"] == "owner-conditional-class-promotion", "medium-conditional-authorization-missing")
-        reference = re.fullmatch(r"https://github\.com/NYGsatoshi/Coglatas/(?:issues|pull)/[1-9][0-9]*#issuecomment-([1-9][0-9]*)", approval["reference"])
+        approval_repository = REPOSITORY
+        if historical and approval["reference"].startswith("https://github.com/NYGsatoshi/Coglatas/"):
+            approval_repository = "NYGsatoshi/Coglatas"
+        reference = re.fullmatch(rf"https://github\.com/{re.escape(approval_repository)}/(?:issues|pull)/[1-9][0-9]*#issuecomment-([1-9][0-9]*)", approval["reference"])
         require(reference is not None, "class-approval-reference-invalid")
         if not historical and authenticate:
-            review = auth.github_api(os.environ.get("GITHUB_REPOSITORY", "NYGsatoshi/Coglatas"), f"/issues/comments/{reference[1]}")
+            review = auth.github_api(REPOSITORY, f"/issues/comments/{reference[1]}")
             require(review["user"]["login"] == approval["approver"] and utc(review["updated_at"]) <= utc(approval["approvedAtUtc"]), "class-approval-comment-author-or-time-invalid")
             if record["legacyApprovalCampaignId"] is None:
                 expected = {"OWNER_CONDITIONAL_PROMOTION_RECORD", "CAMPAIGN_ID " + manifest["campaignId"],

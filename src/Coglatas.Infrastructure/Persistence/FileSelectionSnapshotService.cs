@@ -2,6 +2,7 @@ using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Files;
 using Coglatas.Application.Search;
+using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,6 +18,7 @@ public sealed class FileSelectionSnapshotService(
     ICurrentTenant currentTenant,
     IClock clock,
     IFileAuthorizationService authorization,
+    IWorkspaceAuthorizationService workspaceAuthorization,
     IFileObjectService files) : IFileSelectionSnapshotService
 {
     private const int MaximumSelectionCount = 100;
@@ -48,9 +50,12 @@ public sealed class FileSelectionSnapshotService(
             return Result<FileSelectionSnapshotCaptureResponse>.Failure("The file selection is unavailable.");
         }
 
+        var canManageSharing = await workspaceAuthorization.CanManageWorkspace(
+            actorUserId, request.WorkspaceId, cancellationToken);
         var fileObjectIds = await MatchingWorkspaceFiles(
                 actorUserId,
                 request.WorkspaceId,
+                canManageSharing,
                 normalizedQuery,
                 request.FileKind,
                 request.FromDate,
@@ -158,16 +163,18 @@ public sealed class FileSelectionSnapshotService(
             return Result<FileSelectionSnapshotDeleteResponse>.Failure("The saved file selection is no longer available. Select the search results again.");
         }
 
-        var results = new List<FileSelectionSnapshotDeleteItemResponse>(snapshot.Items.Count);
-        foreach (var item in snapshot.Items.OrderBy(candidate => candidate.FileObjectId))
+        var selectedIds = snapshot.Items.Select(item => item.FileObjectId).ToArray();
+        var visibleIds = await GetVisibleSelectionIdsAsync(actorUserId, snapshot.WorkspaceId, selectedIds, cancellationToken);
+        var results = new List<FileSelectionSnapshotDeleteItemResponse>(selectedIds.Length);
+        foreach (var fileObjectId in visibleIds.Order())
         {
             try
             {
                 // FileService re-loads the resource and reauthorizes this actor
                 // at execution. A snapshot identity is never a mutation grant.
-                var deletion = await files.DeleteFileObjectAsync(item.FileObjectId, cancellationToken: cancellationToken);
+                var deletion = await files.DeleteFileObjectAsync(fileObjectId, cancellationToken: cancellationToken);
                 results.Add(new(
-                    item.FileObjectId,
+                    fileObjectId,
                     deletion.IsSuccess,
                     deletion.IsSuccess ? "Deleted" : "NotDeleted"));
             }
@@ -179,8 +186,15 @@ public sealed class FileSelectionSnapshotService(
             {
                 // Preserve the bounded per-item outcome without disclosing a
                 // resource existence, storage, or authorization detail.
-                results.Add(new(item.FileObjectId, false, "NotDeleted"));
+                results.Add(new(fileObjectId, false, "NotDeleted"));
             }
+        }
+
+        // Account for unavailable selections without returning an identifier or
+        // exposing its position in the ordering of the visible file IDs.
+        for (var index = visibleIds.Length; index < selectedIds.Length; index++)
+        {
+            results.Add(new(null, false, "NotDeleted"));
         }
 
         var succeededCount = results.Count(result => result.Succeeded);
@@ -190,6 +204,23 @@ public sealed class FileSelectionSnapshotService(
             succeededCount,
             results.Count - succeededCount,
             results));
+    }
+
+    private async Task<Guid[]> GetVisibleSelectionIdsAsync(
+        Guid actorUserId, Guid workspaceId, Guid[] selectedIds, CancellationToken cancellationToken)
+    {
+        if (!await authorization.CanViewWorkspaceFiles(actorUserId, workspaceId, cancellationToken))
+        {
+            return [];
+        }
+
+        var canManageSharing = await workspaceAuthorization.CanManageWorkspace(actorUserId, workspaceId, cancellationToken);
+        return await FileAttachmentQueryFilters.WorkspaceFiles(dbContext, workspaceId)
+            .ApplyWorkspaceAudience(dbContext, workspaceId, actorUserId, canManageSharing)
+            .Where(attachment => selectedIds.Contains(attachment.FileObjectId))
+            .Select(attachment => attachment.FileObjectId)
+            .Distinct()
+            .ToArrayAsync(cancellationToken);
     }
 
     private bool TryCurrentActor(out Guid actorUserId)
@@ -203,12 +234,14 @@ public sealed class FileSelectionSnapshotService(
     private IQueryable<Attachment> MatchingWorkspaceFiles(
         Guid actorUserId,
         Guid workspaceId,
+        bool canManageSharing,
         string normalizedQuery,
         FileSearchKind fileKind,
         DateTimeOffset? fromDate,
         bool onlyMyUploads)
     {
-        var query = FileAttachmentQueryFilters.WorkspaceFiles(dbContext, workspaceId);
+        var query = FileAttachmentQueryFilters.WorkspaceFiles(dbContext, workspaceId)
+            .ApplyWorkspaceAudience(dbContext, workspaceId, actorUserId, canManageSharing);
 
         if (normalizedQuery.Length > 0)
         {
