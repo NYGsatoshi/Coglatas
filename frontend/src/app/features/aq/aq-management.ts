@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { afterNextRender, Component, DestroyRef, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, distinctUntilChanged, forkJoin, map, Observable, of, switchMap } from 'rxjs';
@@ -81,17 +81,27 @@ class ManagementList<T> {
   loadMore(read: (cursor: string) => Observable<Page<T>>, destroyRef: DestroyRef, onError: () => void): void {
     const cursor = this.nextCursor();
     if (!cursor || this.loading()) return;
+    this.load(read(cursor), destroyRef, onError, true);
+  }
+
+  loadFirst(read: Observable<Page<T>>, destroyRef: DestroyRef, onError: () => void): void {
+    this.reset();
+    this.load(read, destroyRef, onError, false);
+  }
+
+  private load(read: Observable<Page<T>>, destroyRef: DestroyRef, onError: () => void, append: boolean): void {
     const revision = this.revision;
     this.loading.set(true);
-    read(cursor).pipe(takeUntilDestroyed(destroyRef)).subscribe({
+    read.pipe(takeUntilDestroyed(destroyRef)).subscribe({
       next: page => {
         if (revision !== this.revision) return;
-        this.items.update(items => {
-          const byId = new Map(items.map(item => [this.key(item), item]));
+        if (append) {
+          const byId = new Map(this.items().map(item => [this.key(item), item]));
           for (const item of page.items) byId.set(this.key(item), item);
-          return [...byId.values()];
-        });
-        this.nextCursor.set(page.nextCursor ?? '');
+          this.replace({ ...page, items: [...byId.values()] });
+        } else {
+          this.replace(page);
+        }
         this.loading.set(false);
       },
       error: error => {
@@ -121,6 +131,10 @@ export class AqManagement {
   private presentationEditTrigger: HTMLButtonElement | null = null;
   protected readonly data = signal<EventManagement | null>(null);
   protected readonly presentations = new ManagementList<Presentation>(item => item.presentation.id, () => this.clearEventAccess());
+  private readonly presentationSearchResults = new ManagementList<Presentation>(item => item.presentation.id, () => this.clearEventAccess());
+  protected readonly presentationSearchText = signal('');
+  protected readonly presentationSearch = signal('');
+  protected readonly presentationList = computed(() => this.presentationSearch() ? this.presentationSearchResults : this.presentations);
   protected readonly campaigns = new ManagementList<Campaign>(item => item.id, () => this.clearEventAccess());
   protected readonly targets = new ManagementList<Target>(item => item.id, () => this.selectTarget(''));
   protected readonly approvals = new ManagementList<Approval>(item => item.invitation.id);
@@ -171,6 +185,7 @@ export class AqManagement {
     ).subscribe(id => {
       this.id = id;
       this.cancelPresentationEdit();
+      this.clearPresentationSearch();
       this.projectId.set('');
       this.selectForm('');
       this.preview.set(null);
@@ -215,6 +230,7 @@ export class AqManagement {
           this.selectCampaign('');
         }
         this.busy.set(false);
+        if (result.data && this.presentationSearch()) this.loadPresentationSearch();
       },
       error: error => {
         if (generation !== this.generation) return;
@@ -262,8 +278,39 @@ export class AqManagement {
     this.loadMore(this.forms, 'forms', { eventId: this.id });
   }
 
+  protected searchPresentations(event: Event): void {
+    event.preventDefault();
+    if (this.busy() || !this.data()) return;
+    const search = this.presentationSearchText().trim();
+    if (!search) {
+      this.clearPresentationSearch();
+      return;
+    }
+    this.presentationSearch.set(search);
+    this.loadPresentationSearch();
+  }
+
+  protected clearPresentationSearch(): void {
+    this.presentationSearchText.set('');
+    this.presentationSearch.set('');
+    this.presentationSearchResults.reset();
+  }
+
+  private loadPresentationSearch(): void {
+    this.failed.set(false);
+    this.presentationSearchResults.loadFirst(
+      this.api.read<Page<Presentation>>(this.eventPath() + '/presentations', { search: this.presentationSearch() }),
+      this.destroyRef, () => this.failed.set(true));
+  }
+
+  protected loadMorePresentationResults(): void {
+    const search = this.presentationSearch();
+    this.loadMore(this.presentationList(), this.eventPath() + '/presentations', search ? { search } : {});
+  }
+
   private resetEventLists(): void {
     this.presentations.reset();
+    this.presentationSearchResults.reset();
     this.campaigns.reset();
     this.approvals.reset();
     this.forms.reset();
@@ -279,6 +326,7 @@ export class AqManagement {
     this.projectId.set('');
     this.preview.set(null);
     this.programCode.set('');
+    this.clearPresentationSearch();
     this.selectForm('');
     this.selectCampaign('');
     this.resetEventLists();
@@ -421,6 +469,7 @@ export class AqManagement {
 
   private replacePresentation(item: Presentation): void {
     this.presentations.items.update(items => items.map(row => row.presentation.id === item.presentation.id ? item : row));
+    if (this.presentationSearch()) this.loadPresentationSearch();
   }
 
   private handlePresentationEditError(error: unknown): void {
