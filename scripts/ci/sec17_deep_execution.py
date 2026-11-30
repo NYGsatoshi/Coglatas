@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as DefusedET
 
 from sec_arch_evidence import (digest, observed_trx, read_trusted_execution_trx,
                                trusted_execution_trx, closed_sec17_execution_summary,
@@ -22,7 +23,7 @@ SOURCE = "tests/Coglatas.Tests/SecurityArchitecture/SecurityArchitectureSignalRD
 
 def observe(data: bytes, now: datetime) -> dict:
     report = observed_trx(data, now, {METHOD: 1})
-    root = ET.fromstring(data)
+    root = DefusedET.fromstring(data)
     counters = root.find("{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}ResultSummary/{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}Counters")
     if counters is None or int(counters.attrib["total"]) != 1:
         raise ValueError("The dedicated deep selection must contain exactly its one owner.")
