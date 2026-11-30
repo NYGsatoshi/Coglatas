@@ -285,8 +285,14 @@ def main(argv: list[str] | None = None) -> int:
         output = args.inventory_out
         if not output.is_absolute():
             output = root / output
+        output_resolved = output.resolve()
+        root_resolved = root.resolve()
+        try:
+            output_resolved.relative_to(root_resolved)
+        except ValueError:
+            raise Exception("Invalid file path")
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(
+        output_resolved.write_text(
             json.dumps(
                 {
                     "schemaVersion": 1,
