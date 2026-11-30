@@ -99,7 +99,8 @@ public sealed class DbAuditLogger(AppDbContext dbContext, IClock clock, ICurrent
                     "aq.target.draft.archive" or
                     "aq.form.draft.restore" or
                     "aq.target.draft.restore" or
-                    "RealtimeOutboxReplay")
+                    "RealtimeOutboxReplay" or
+                    "aq.distribution.qr.generate")
             {
                 throw;
             }

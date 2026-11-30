@@ -61,6 +61,7 @@ public sealed class DbAuditLoggerPrivacyTests
     [InlineData("aq.target.draft.archive")]
     [InlineData("aq.form.draft.restore")]
     [InlineData("aq.target.draft.restore")]
+    [InlineData("aq.distribution.qr.generate")]
     [Trait("Scope", "Issue357")]
     public async Task RequiredMutationAuditActionsFailClosedWhenAuditStagingIsUnavailable(string action)
     {

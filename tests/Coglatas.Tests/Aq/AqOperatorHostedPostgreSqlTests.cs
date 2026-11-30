@@ -551,6 +551,34 @@ public sealed class AqOperatorHostedPostgreSqlTests
             Assert.Equal(targetId, storedSelection.SurveyTargetId);
             Assert.Equal(2, await db.Set<SurveyPublicCode>().CountAsync(x => x.SurveyTargetId == targetId && x.RevokedAtUtc.HasValue));
             Assert.Equal(2, await db.Set<PresentationParticipant>().CountAsync(x => x.PresentationId == presentationId));
+
+            var generated = await db.AuditLogs.AsNoTracking()
+                .Where(row => row.Action == "aq.distribution.qr.generate").ToArrayAsync();
+            foreach (var row in generated)
+            {
+                Assert.Equal(host.Actor.Id, row.ActorUserId);
+                Assert.Equal(project.TenantId, row.TenantId);
+                Assert.Equal(project.WorkspaceId, row.WorkspaceId);
+                Assert.Equal(project.GroupId, row.GroupId);
+                Assert.Equal(project.Id, row.ProjectId);
+            }
+            var history = generated.Select(row =>
+            {
+                using var metadata = JsonDocument.Parse(row.MetadataJson!);
+                var payload = metadata.RootElement;
+                Assert.Equal(["format", "outcome"], payload.EnumerateObject().Select(property => property.Name).Order());
+                Assert.Equal("generated", payload.GetProperty("outcome").GetString());
+                return (row.EntityType, row.EntityId, Format: payload.GetProperty("format").GetString());
+            }).ToArray();
+            Assert.Equal(["pdf", "pdf", "png", "svg"], history
+                .Where(row => row.EntityType == nameof(ActivityEvent) && row.EntityId == activity.Id)
+                .Select(row => row.Format).Order());
+            Assert.Equal(["pdf", "png", "png", "preview", "preview", "preview", "preview", "svg", "svg"], history
+                .Where(row => row.EntityType == nameof(SurveyTarget) && row.EntityId == targetId)
+                .Select(row => row.Format).Order());
+            Assert.Equal((nameof(SurveyCampaign), (Guid?)campaignId, "pdf"), Assert.Single(history,
+                row => row.EntityType == nameof(SurveyCampaign)));
+            Assert.Equal(14, history.Length);
         });
 
     [PostgreSqlFact]
