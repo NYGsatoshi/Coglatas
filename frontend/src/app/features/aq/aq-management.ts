@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, distinctUntilChanged, forkJoin, map, Observable, of, switchMap } from 'rxjs';
@@ -21,8 +21,15 @@ interface EventSettings {
 }
 interface EventManagement { settings: EventSettings; versionNo: number; programCodeState: string }
 interface Presentation {
-  presentation: { id: string; title: string; venue?: string };
+  presentation: { id: string; title: string; startAt: string; endAt: string; venue?: string | null };
   versionNo: number;
+}
+interface PresentationEdit {
+  source: Presentation;
+  title: string;
+  venue: string;
+  start: string;
+  end: string;
 }
 interface Campaign { id: string; eventId: string; formDefinitionId: string; enabled: boolean; published: boolean; versionNo: number }
 interface Target { id: string; campaignId: string; presentationId: string; versionNo: number; settings: { enabled: boolean; resultsStopped: boolean } }
@@ -44,6 +51,12 @@ interface Preview {
 function isAccessLost(error: unknown): boolean {
   const { httpStatus } = normalizeApiError(error);
   return httpStatus === 401 || httpStatus === 403 || httpStatus === 404;
+}
+
+function utcDateTime(value: string): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '';
+  return date.toISOString().slice(0, -1);
 }
 
 class ManagementList<T> {
@@ -105,7 +118,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [RouterLink],
+  imports: [RouterLink, DatePipe],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })
@@ -113,6 +126,9 @@ export class AqManagement {
   protected readonly copy = AQ_WORKSPACE_COPY;
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly presentationEditTitle = viewChild<ElementRef<HTMLInputElement>>('presentationEditTitle');
+  private presentationEditTrigger: HTMLButtonElement | null = null;
   protected readonly data = signal<EventManagement | null>(null);
   protected readonly presentations = new ManagementList<Presentation>(item => item.presentation.id, () => this.clearEventAccess());
   private readonly presentationSearchResults = new ManagementList<Presentation>(item => item.presentation.id, () => this.clearEventAccess());
@@ -133,6 +149,8 @@ export class AqManagement {
   protected readonly venue = signal('');
   protected readonly start = signal('');
   protected readonly end = signal('');
+  protected readonly presentationEdit = signal<PresentationEdit | null>(null);
+  protected readonly presentationConflict = signal(false);
   protected readonly projectId = signal('');
   protected readonly formTitle = signal('');
   protected readonly forms = new ManagementList<FormSummary>(item => item.id, () => this.clearEventAccess());
@@ -166,8 +184,8 @@ export class AqManagement {
       takeUntilDestroyed(),
     ).subscribe(id => {
       this.id = id;
-      this.presentationSearchText.set('');
-      this.presentationSearch.set('');
+      this.cancelPresentationEdit();
+      this.clearPresentationSearch();
       this.projectId.set('');
       this.selectForm('');
       this.preview.set(null);
@@ -302,6 +320,7 @@ export class AqManagement {
 
   private clearEventAccess(): void {
     ++this.generation;
+    this.cancelPresentationEdit();
     this.data.set(null);
     this.busy.set(false);
     this.projectId.set('');
@@ -383,6 +402,80 @@ export class AqManagement {
       this.start.set('');
       this.end.set('');
     });
+  }
+
+  protected beginPresentationEdit(source: Presentation, trigger?: HTMLButtonElement): void {
+    if (this.busy()) return;
+    if (trigger) this.presentationEditTrigger = trigger;
+    const { title, venue, startAt, endAt } = source.presentation;
+    this.presentationConflict.set(false);
+    this.presentationEdit.set({ source, title, venue: venue ?? '', start: utcDateTime(startAt), end: utcDateTime(endAt) });
+    afterNextRender(() => this.presentationEditTitle()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  protected updatePresentationEdit(field: 'title' | 'venue' | 'start' | 'end', value: string): void {
+    this.presentationEdit.update(edit => edit && { ...edit, [field]: value });
+  }
+
+  protected cancelPresentationEdit(restoreFocus = false): void {
+    const trigger = this.presentationEditTrigger;
+    this.presentationEditTrigger = null;
+    this.presentationEdit.set(null);
+    this.presentationConflict.set(false);
+    if (restoreFocus && trigger?.isConnected) afterNextRender(() => trigger.focus(), { injector: this.injector });
+  }
+
+  protected reloadPresentationEdit(): void {
+    const edit = this.presentationEdit();
+    if (!edit) return;
+    const id = edit.source.presentation.id;
+    this.act(this.api.read<Presentation>(this.presentationPath(id)), this.copy.presentationReloaded, result => {
+      this.replacePresentation(result);
+      this.beginPresentationEdit(result);
+    }, false, error => this.handlePresentationEditError(error));
+  }
+
+  protected savePresentationEdit(event: Event): void {
+    event.preventDefault();
+    const edit = this.presentationEdit();
+    if (!edit || this.busy() || this.presentationConflict()) return;
+    const { id, startAt, endAt } = edit.source.presentation;
+    const title = edit.title.trim();
+    const venue = edit.venue.trim();
+    const unchangedStart = edit.start === utcDateTime(startAt);
+    const unchangedEnd = edit.end === utcDateTime(endAt);
+    const start = new Date(unchangedStart ? startAt : edit.start + 'Z');
+    const end = new Date(unchangedEnd ? endAt : edit.end + 'Z');
+    if (!title || title.length > 200 || venue.length > 300 || !(start < end)) {
+      this.failed.set(true);
+      return;
+    }
+    this.act(this.api.command<Presentation>('PATCH', this.presentationPath(id), {
+      expectedVersionNo: edit.source.versionNo,
+      schedule: {
+        title, venue: venue || null,
+        startAt: unchangedStart ? startAt : start.toISOString(),
+        endAt: unchangedEnd ? endAt : end.toISOString(),
+      },
+    }), this.copy.presentationSaved, result => {
+      this.replacePresentation(result);
+      this.cancelPresentationEdit(true);
+    }, false, error => this.handlePresentationEditError(error));
+  }
+
+  private presentationPath(id: string): string {
+    return this.eventPath() + '/presentations/' + aqSegment(id);
+  }
+
+  private replacePresentation(item: Presentation): void {
+    this.presentations.items.update(items => items.map(row => row.presentation.id === item.presentation.id ? item : row));
+    if (this.presentationSearch()) this.loadPresentationSearch();
+  }
+
+  private handlePresentationEditError(error: unknown): void {
+    const { httpStatus } = normalizeApiError(error);
+    if (httpStatus === 409) this.presentationConflict.set(true);
+    if (isAccessLost(error)) this.clearEventAccess();
   }
 
   protected rotateProgram(): void {
@@ -689,7 +782,8 @@ export class AqManagement {
     return 'events/' + aqSegment(this.id);
   }
 
-  private act<T>(action: Observable<T>, message: string, done?: (result: T) => void, reload = true): void {
+  private act<T>(action: Observable<T>, message: string, done?: (result: T) => void, reload = true,
+                 onError?: (error: unknown) => void): void {
     if (this.busy()) return;
     const generation = this.generation;
     this.busy.set(true);
@@ -703,10 +797,11 @@ export class AqManagement {
         done?.(result);
         if (reload) this.load();
       },
-      error: () => {
+      error: error => {
         if (generation !== this.generation) return;
         this.busy.set(false);
         this.failed.set(true);
+        onError?.(error);
       },
     });
   }
