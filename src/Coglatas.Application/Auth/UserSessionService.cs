@@ -62,12 +62,14 @@ public sealed class UserSessionService(
 
         if (!session.LastSeenAt.HasValue || now - session.LastSeenAt.Value >= LastSeenUpdateInterval)
         {
-            var tracked = await sessions.GetByIdWithUserAsync(sessionId, cancellationToken);
-            if (tracked is not null)
+            var trackedSession = await sessions.GetByIdWithUserAsync(sessionId, cancellationToken);
+            if (trackedSession is null)
             {
-                tracked.LastSeenAt = now;
-                await unitOfWork.SaveChangesAsync(cancellationToken);
+                return await FailAsync(userId, "SessionNotFound", cancellationToken);
             }
+
+            trackedSession.LastSeenAt = now;
+            await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
         return SessionValidationResult.Success(session.User.SystemRole);

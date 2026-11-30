@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Domain.Enums;
 using Coglatas.Web.Models;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -57,13 +58,20 @@ public sealed class DbSessionCookieAuthenticationEvents(
             RequiresActiveTenantMembership(context.HttpContext),
             context.HttpContext.RequestAborted);
 
-        if (!result.IsValid || result.CurrentRole is not { } role || context.Principal is null)
+        if (!result.IsValid)
         {
             await RejectAsync(context, result.FailureReason ?? "SessionInvalid");
             return;
         }
 
-        var identity = (ClaimsIdentity)context.Principal.Identity!;
+        if (context.Principal?.Identity is not ClaimsIdentity identity ||
+            result.CurrentSystemRole is not { } role ||
+            !MatchesCurrentRole(context.Principal, role))
+        {
+            await RejectAsync(context, "SessionRoleChanged");
+            return;
+        }
+
         var roleName = role.ToString();
         foreach (var claim in identity.Claims.Where(claim =>
                      claim.Type == identity.RoleClaimType || claim.Type is "system_role" or "capability").ToArray())
@@ -74,6 +82,19 @@ public sealed class DbSessionCookieAuthenticationEvents(
         identity.AddClaim(new Claim(identity.RoleClaimType, roleName));
         identity.AddClaim(new Claim("system_role", roleName));
         identity.AddClaims(AuthCapabilities.ForRole(role).Select(capability => new Claim("capability", capability)));
+    }
+
+    private static bool MatchesCurrentRole(ClaimsPrincipal principal, SystemRole currentRole)
+    {
+        var roleClaim = principal.FindFirstValue("system_role");
+        // The account service reads system_role, while ASP.NET role authorization
+        // reads ClaimTypes.Role. Require both to match the same persisted authority.
+        return roleClaim is not null &&
+               Enum.IsDefined(typeof(SystemRole), roleClaim) &&
+               Enum.TryParse<SystemRole>(roleClaim, out var role) &&
+               role == currentRole &&
+               principal.FindAll("system_role").Select(claim => claim.Value).SequenceEqual([roleClaim]) &&
+               principal.FindAll(ClaimTypes.Role).Select(claim => claim.Value).SequenceEqual([roleClaim]);
     }
 
     private static bool RequiresActiveTenantMembership(HttpContext context)

@@ -11,7 +11,7 @@ import subprocess
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,6 +21,7 @@ KINDS = {"workflow-job", "commit-status"}
 SCOPES = {"all-pr", "sensitive-only", "release"}
 PENDING = {"queued", "in_progress", "pending"}
 REJECTED = {"failure", "timed_out", "action_required", "cancelled", "skipped", "neutral", "stale", "error"}
+MAX_PREREQUISITE_ERRORS = 100
 RUN_URL = re.compile(r"/actions/runs/(?P<id>\d+)(?:/|$)")
 
 
@@ -227,7 +228,10 @@ def _indent(line: str) -> int:
 
 
 def event_state(text: str, event: str, *, activity: str | None = None) -> tuple[bool, bool]:
-    lines = _lines(text)
+    return _event_state(_lines(text), event, activity=activity)
+
+
+def _event_state(lines: list[str], event: str, *, activity: str | None = None) -> tuple[bool, bool]:
     token = re.compile(rf"(^|[\s,\[])[\"']?{re.escape(event)}[\"']?(?=$|[\s,\]])")
     for oi, line in enumerate(lines):
         m = re.match(r"^(?:on|'on'|\"on\")\s*:\s*(.*)$", line)
@@ -286,7 +290,10 @@ def has_event(text: str, event: str) -> bool:
 
 
 def has_workflow_run_source(text: str, source: str) -> bool:
-    lines = _lines(text)
+    return _has_workflow_run_source(_lines(text), source)
+
+
+def _has_workflow_run_source(lines: list[str], source: str) -> bool:
     for i, line in enumerate(lines):
         if not re.match(r"^\s*workflow_run\s*:\s*$", line):
             continue
@@ -363,48 +370,58 @@ def _needs_list(fields: dict[str, Any]) -> list[str]:
 def _prerequisite_chain_errors(
     relative: str,
     jobs: dict[str, dict[str, Any]],
-    prerequisite: str,
-    stack: tuple[str, ...] = (),
-    conditional: dict[str, str] | None = None,
+    prerequisites: list[str],
+    conditional: dict[str, str],
 ) -> list[str]:
     errors: list[str] = []
-    if prerequisite in stack:
-        cycle = " -> ".join((*stack, prerequisite))
-        return [f"{relative}: required check prerequisite dependency cycle detected: {cycle}"]
 
-    block = jobs.get(prerequisite.lower())
-    if block is None:
-        return [f"{relative}: required check prerequisite job '{prerequisite}' is missing"]
+    def report(message: str) -> None:
+        if len(errors) < MAX_PREREQUISITE_ERRORS:
+            errors.append(f"{relative}: {message}")
+        elif len(errors) == MAX_PREREQUISITE_ERRORS:
+            errors.append(f"{relative}: additional required check prerequisite errors omitted")
 
-    condition = block.get("if")
-    expected_condition = (conditional or {}).get(prerequisite)
-    if condition != expected_condition:
-        errors.append(
-            f"{relative}: required check prerequisite job '{prerequisite}' must not use job-level if"
-        )
-    if "continue-on-error" in block:
-        errors.append(
-            f"{relative}: required check prerequisite job '{prerequisite}' must not use continue-on-error"
-        )
+    # Share traversal state across this gate's roots. Each gate has its own
+    # conditional prerequisite contract, so it must validate independently.
+    conditions = {job.lower(): condition for job, condition in conditional.items()}
+    visiting: set[str] = set()
+    completed: set[str] = set()
+    stack: list[tuple[str | None, Iterator[str]]] = [(None, iter(prerequisites))]
+    while stack:
+        parent, pending = stack[-1]
+        prerequisite = next(pending, None)
+        if prerequisite is None:
+            stack.pop()
+            if parent is not None:
+                visiting.remove(parent)
+                completed.add(parent)
+            continue
+        key = prerequisite.lower()
+        if key in completed:
+            continue
+        if key in visiting:
+            report(f"required check prerequisite dependency cycle detected: {parent} -> {prerequisite}")
+            continue
 
-    try:
-        upstream_jobs = _needs_list(block)
-    except ValueError as exc:
-        errors.append(
-            f"{relative}: required check prerequisite job '{prerequisite}' has invalid needs: {exc}"
-        )
-        upstream_jobs = []
+        block = jobs.get(key)
+        if block is None:
+            report(f"required check prerequisite job '{prerequisite}' is missing")
+            completed.add(key)
+            continue
 
-    for upstream in upstream_jobs:
-        errors.extend(
-            _prerequisite_chain_errors(
-                relative,
-                jobs,
-                upstream,
-                (*stack, prerequisite),
-                conditional,
-            )
-        )
+        if block.get("if") != conditions.get(key):
+            report(f"required check prerequisite job '{prerequisite}' must not use job-level if")
+        if "continue-on-error" in block:
+            report(f"required check prerequisite job '{prerequisite}' must not use continue-on-error")
+
+        try:
+            upstream_jobs = _needs_list(block)
+        except ValueError as exc:
+            report(f"required check prerequisite job '{prerequisite}' has invalid needs: {exc}")
+            upstream_jobs = []
+
+        visiting.add(key)
+        stack.append((key, iter(upstream_jobs)))
     return errors
 
 
@@ -418,10 +435,11 @@ def required_check_errors(relative: str, text: str, registry: dict[str, Any] | N
         jobs = _jobs(text)
     except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
         return [f"{relative}: unable to validate workflow job mappings: {exc}"]
+    lines = _lines(text)
     if any(c["kind"] == "workflow-job" and c["scope"] == "all-pr" for c in entries):
-        if not has_unfiltered_event(text, "pull_request"):
+        if _event_state(lines, "pull_request") != (True, True):
             errors.append(f"{relative}: required workflow must use an unfiltered pull_request trigger")
-        if event_state(text, "merge_group", activity="checks_requested") != (True, True):
+        if _event_state(lines, "merge_group", activity="checks_requested") != (True, True):
             errors.append(f"{relative}: required workflow must run on merge_group checks_requested without filters")
     for item in entries:
         block = jobs.get(item["job"].lower())
@@ -448,10 +466,7 @@ def required_check_errors(relative: str, text: str, registry: dict[str, Any] | N
                         )
                 except ValueError as exc:
                     errors.append(f"{relative}: required check job '{item['job']}' has invalid needs: {exc}")
-                for prerequisite in expected_needs:
-                    errors.extend(
-                        _prerequisite_chain_errors(relative, jobs, prerequisite, conditional=conditional)
-                    )
+                errors.extend(_prerequisite_chain_errors(relative, jobs, expected_needs, conditional))
             elif "needs" in block:
                 errors.append(f"{relative}: required check job '{item['job']}' must not depend on another job")
         if "continue-on-error" in block:
@@ -462,9 +477,9 @@ def required_check_errors(relative: str, text: str, registry: dict[str, Any] | N
         if item["kind"] != "commit-status":
             continue
         events = item["trigger"]["events"]
-        if "workflow_run" in events and not has_workflow_run_source(text, item["trigger"]["source_workflow"]):
+        if "workflow_run" in events and not _has_workflow_run_source(lines, item["trigger"]["source_workflow"]):
             errors.append(f"{relative}: trusted commit-status producer must run on completed workflow_run from {item['trigger']['source_workflow']!r}")
-        if "workflow_dispatch" in events and not has_event(text, "workflow_dispatch"):
+        if "workflow_dispatch" in events and not _event_state(lines, "workflow_dispatch")[0]:
             errors.append(f"{relative}: trusted commit-status producer must retain workflow_dispatch recovery trigger")
     return errors
 
