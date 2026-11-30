@@ -3,15 +3,19 @@ name: LegacyNameGuard
 on:
   pull_request:
   push:
+    # Queue candidates have their own merge_group run for the exact same SHA.
+    branches-ignore: ['gh-readonly-queue/**']
+    tags: ['**']
   merge_group:
+    types: [checks_requested]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: legacy-name-guard-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: legacy-name-guard-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
 
 jobs:
   legacy-name-guard:

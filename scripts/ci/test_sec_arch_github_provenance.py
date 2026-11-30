@@ -23,14 +23,15 @@ class LiveProvenanceTests(unittest.TestCase):
     def setUp(self):
         self.run = {"id": 10, "run_attempt": 2, "head_sha": SHA, "head_branch": "main", "event": "push",
                     "path": provenance.WORKFLOW, "status": "completed", "conclusion": "success", "workflow_id": 20,
-                    "repository": {"id": 30, "full_name": provenance.REPOSITORY},
-                    "head_repository": {"id": 30, "full_name": provenance.REPOSITORY},
+                    "repository": {"id": provenance.REPOSITORY_ID, "full_name": provenance.REPOSITORY},
+                    "head_repository": {"id": provenance.REPOSITORY_ID, "full_name": provenance.REPOSITORY},
                     "created_at": "2026-10-09T00:00:00Z", "updated_at": "2026-10-09T01:00:00Z"}
         self.jobs = [{"id": 40 + i, "name": name, "run_id": 10, "run_attempt": 2, "head_sha": SHA,
                       "status": "completed", "conclusion": "success"} for i, name in enumerate(provenance.REQUIRED_JOBS)]
         self.artifacts = [{"id": 50 + i, "name": name, "size_in_bytes": 100,
                            "digest": "sha256:" + str(i + 2) * 64, "expired": False,
-                           "workflow_run": {"id": 10, "repository_id": 30, "head_repository_id": 30,
+                           "workflow_run": {"id": 10, "repository_id": provenance.REPOSITORY_ID,
+                                            "head_repository_id": provenance.REPOSITORY_ID,
                                             "head_sha": SHA, "head_branch": "main"},
                            "created_at": "2026-10-09T01:00:00Z", "expires_at": "2026-10-11T00:00:00Z"}
                           for i, name in enumerate(provenance.ARTIFACT_NAMES)]
@@ -82,6 +83,12 @@ class LiveProvenanceTests(unittest.TestCase):
                 with self.assertRaises(binding.ReconciliationError):
                     self.resolve()
                 self.run[field] = original
+
+    def test_matching_names_on_a_different_repository_id_are_rejected(self):
+        for field in ("repository", "head_repository"):
+            self.run[field]["id"] = 30
+        with self.assertRaises(binding.ReconciliationError):
+            self.resolve()
 
     def test_required_verifier_missing_disabled_skipped_deleted_and_wrong_attempt_fail(self):
         for mutation in ("missing", "duplicate", "disabled", "skipped", "failed", "candidate", "attempt"):
@@ -160,7 +167,7 @@ class LiveProvenanceTests(unittest.TestCase):
 
     def test_credential_client_rejects_nonfixed_origin_and_redirects(self):
         client = provenance.LiveGitHub("synthetic-secret")
-        for path in ("https://evil.example/", "repos/other/repo/actions", "repos/NYGsatoshi/Coglatas/../secret"):
+        for path in ("https://evil.example/", "repos/other/repo/actions", "repos/Coglatate/Coglatas/../secret"):
             with self.subTest(path=path), self.assertRaises(binding.ReconciliationError):
                 client(path)
         with self.assertRaises(binding.ReconciliationError):

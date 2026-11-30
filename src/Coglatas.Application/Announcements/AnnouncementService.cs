@@ -23,7 +23,8 @@ public sealed class AnnouncementService(
     IAuditLogger auditLogger,
     INotificationService notifications,
     IBusinessInvalidationPublisher invalidations,
-    IUnitOfWork unitOfWork) : IAnnouncementService
+    IUnitOfWork unitOfWork,
+    IAnnouncementDistributionStore distributionStore) : IAnnouncementService
 {
     private const int MaxPageSize = 100;
 
@@ -220,7 +221,7 @@ public sealed class AnnouncementService(
             return Result<AnnouncementReadStatusResponse>.Failure("Announcement not found.");
         }
 
-        if (!TryCurrentUser(out var userId) || !await CanViewReadStatusAsync(userId, announcement, cancellationToken))
+        if (!TryCurrentUser(out var userId) || !await CanManageAnnouncementAsync(userId, announcement, cancellationToken))
         {
             return Result<AnnouncementReadStatusResponse>.Failure("You are not allowed to view read status.");
         }
@@ -316,39 +317,44 @@ public sealed class AnnouncementService(
             return true;
         }
 
-        if (announcement.ChannelId.HasValue)
+        Task<bool> CanManageScope(AnnouncementDraftTargetRequest target) =>
+            CanManageScopeAsync(userId, target, cancellationToken);
+
+        return await AnnouncementScopeAuthorization.CanManageAllTargetsAsync(
+            distributionStore, announcement, CanManageScope, CanManageScope, cancellationToken);
+    }
+
+    private async Task<bool> CanManageScopeAsync(
+        Guid userId,
+        AnnouncementDraftTargetRequest target,
+        CancellationToken cancellationToken)
+    {
+        if (target.ChannelId.HasValue)
         {
-            return await channelAuthorization.CanManageChannel(userId, announcement.ChannelId.Value, cancellationToken);
+            return await channelAuthorization.CanManageChannel(userId, target.ChannelId.Value, cancellationToken);
         }
 
-        if (announcement.GroupId.HasValue)
+        if (target.GroupId.HasValue)
         {
             return await AnnouncementScopeAuthorization.CanCreateGroupAsync(
                 groupAuthorization,
                 userId,
-                announcement.GroupId.Value,
+                target.GroupId.Value,
                 IsTeacherAsync,
                 cancellationToken);
         }
 
-        if (announcement.WorkspaceId.HasValue)
+        if (target.WorkspaceId.HasValue)
         {
             return await AnnouncementScopeAuthorization.CanCreateWorkspaceAsync(
                 workspaceAuthorization,
                 userId,
-                announcement.WorkspaceId.Value,
+                target.WorkspaceId.Value,
                 IsTeacherAsync,
                 cancellationToken);
         }
 
         return false;
-    }
-
-    private async Task<bool> CanViewReadStatusAsync(Guid userId, Announcement announcement, CancellationToken cancellationToken)
-    {
-        return announcement.AuthorUserId == userId ||
-            await IsSystemAdminAsync(userId, cancellationToken) ||
-            await CanManageAnnouncementAsync(userId, announcement, cancellationToken);
     }
 
     private async Task<bool> IsSystemAdminAsync(Guid userId, CancellationToken cancellationToken)

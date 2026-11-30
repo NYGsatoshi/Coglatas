@@ -32,8 +32,15 @@ public sealed class WorkspaceSchoolAccessContextProvider(IWorkspaceRepository wo
         StudentRecord record,
         CancellationToken cancellationToken = default)
     {
-        var member = await workspaces.GetMemberAsync(record.WorkspaceId, userId, cancellationToken);
+        var member = await workspaces.GetCurrentMemberAsync(record.WorkspaceId, userId, cancellationToken);
         if (member is not { Status: MembershipStatus.Active })
+        {
+            return null;
+        }
+
+        var workspace = await workspaces.GetCurrentByIdAsync(record.WorkspaceId, cancellationToken);
+        if (workspace is not { DeletedAt: null, Status: WorkspaceStatus.Active or WorkspaceStatus.Archived } ||
+            workspace.TenantId != record.TenantId)
         {
             return null;
         }
