@@ -70,7 +70,7 @@
         }
         <button type="button" (click)="rotateProgram()">発表一覧リンクを発行または更新</button>
         @if (event.settings.programPublished) {
-          <app-aq-qr-share [eventId]="id" [programRevision]="event.versionNo" [suspended]="busy()" />
+          <app-aq-qr-share [eventId]="id" [programRevision]="event.versionNo" [projectId]="projectId()" [suspended]="busy()" />
           <button type="button" (click)="downloadProgramQr('png')">{{ copy.downloadProgramQr }} PNG</button>
           <button type="button" (click)="downloadProgramQr('svg')">{{ copy.downloadProgramQr }} SVG</button>
           <label>{{ copy.programQrPrintLayout }}

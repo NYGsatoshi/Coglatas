@@ -59,11 +59,21 @@ export class AqQrShare {
   protected readonly logoLoading = signal(false);
   protected readonly printing = signal(false);
   protected readonly projectShareOpen = signal(false);
-  protected readonly refreshProjectShareUrl = () =>
-    this.readSnapshot(this.campaignId(), this.targetId()).pipe(map(value => {
-      if (this.suspended() || !validAqQrShare(value)) throw new Error('The public link is unavailable');
+  protected readonly refreshProjectShareUrl = () => {
+    const event = this.eventId();
+    const campaign = this.campaignId();
+    const target = this.targetId();
+    const revision = this.programRevision();
+    const generation = this.generation;
+    return this.readSnapshot(event, campaign, target).pipe(map(value => {
+      if (this.suspended() || this.generation !== generation ||
+          this.eventId() !== event || this.campaignId() !== campaign || this.targetId() !== target ||
+          this.programRevision() !== revision || !validAqQrShare(value, !!event)) {
+        throw new Error('The public link is unavailable');
+      }
       return value.surveyUrl;
     }));
+  };
   protected readonly sharing = signal(false);
   private generation = 0;
   private logoGeneration = 0;
@@ -98,13 +108,7 @@ export class AqQrShare {
       const canRead = !suspended && (!!event || (!!campaign && !!target));
       this.loading.set(canRead);
       if (!canRead) return;
-      const snapshot = event
-        ? this.api.read<{ title: string; programUrl: string; pngBase64: string }>(
-          'events/' + aqSegment(event) + '/program-code/qr-share').pipe(
-          map(value => ({ title: value.title, surveyUrl: value.programUrl, pngBase64: value.pngBase64 })),
-        )
-        : this.readSnapshot(campaign, target);
-      const subscription = snapshot.subscribe({
+      const subscription = this.readSnapshot(event, campaign, target).subscribe({
         next: value => {
           if (generation !== this.generation) return;
           this.loading.set(false);
@@ -126,8 +130,13 @@ export class AqQrShare {
     });
   }
 
-  private readSnapshot(campaign: string, target: string) {
-    return this.api.read<AqQrShareData>('survey-campaigns/' + aqSegment(campaign) + '/qr-share', { targetId: target });
+  private readSnapshot(event: string, campaign: string, target: string) {
+    return event
+      ? this.api.read<{ title: string; programUrl: string; pngBase64: string }>(
+        'events/' + aqSegment(event) + '/program-code/qr-share').pipe(
+        map(value => ({ title: value.title, surveyUrl: value.programUrl, pngBase64: value.pngBase64 })),
+      )
+      : this.api.read<AqQrShareData>('survey-campaigns/' + aqSegment(campaign) + '/qr-share', { targetId: target });
   }
 
   protected refresh(): void {
