@@ -7,6 +7,7 @@ import { AqApi, ManageableEventCandidate, Page, SurveyField, aqSegment } from '.
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
+import { AqQuestionSettingChange, AqQuestionSettings, validQuestionSettings } from './aq-question-settings';
 
 interface EventSettings {
   nameMode: 'anonymous' | 'optionalName' | 'requiredName';
@@ -111,7 +112,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [RouterLink],
+  imports: [AqQuestionSettings, RouterLink],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })
@@ -145,6 +146,7 @@ export class AqManagement {
   protected readonly fields = signal<SurveyField[]>([]);
   protected readonly invalidQuestionLabels = computed(() => this.fields().some(field =>
     !field.label.trim() || field.options?.some(option => !option.label.trim())));
+  protected readonly invalidQuestionSettings = computed(() => this.fields().some(field => !validQuestionSettings(field)));
   protected readonly editingKind = signal<'common' | 'target'>('common');
   protected readonly previousFields = signal<SurveyField[]>([]);
   protected readonly correctionAvailable = computed(() => {
@@ -549,6 +551,17 @@ export class AqManagement {
     this.fields.update(items => items.map(item => item.fieldKey === key ? { ...item, label } : item));
   }
 
+  protected setQuestionSetting(fieldKey: string, change: AqQuestionSettingChange): void {
+    if (this.busy()) return;
+    this.fields.update(fields => fields.map(field => {
+      if (field.fieldKey !== fieldKey) return field;
+      if (change.key === 'required') return { ...field, required: change.value };
+
+      const constraints = { ...field.constraints, [change.key]: change.value };
+      return { ...field, constraints: Object.values(constraints).some(value => value !== undefined) ? constraints : undefined };
+    }));
+  }
+
   protected duplicateField(key: string): void {
     if (this.busy()) return;
     this.fields.update(fields => {
@@ -662,7 +675,7 @@ export class AqManagement {
     const form = this.forms.items().find(item => item.id === this.formId());
     const target = this.targets.items().find(item => item.id === this.targetId());
     const version = kind === 'common' ? form?.versionNo : target?.versionNo;
-    if (!version || this.invalidQuestionLabels()) return;
+    if (!version || this.invalidQuestionLabels() || this.invalidQuestionSettings()) return;
     const path = kind === 'common' ? 'forms/' + aqSegment(form!.id) + '/versions'
       : 'survey-targets/' + aqSegment(target!.id) + '/question-set-versions';
     if (this.invalidCorrection()) return;
