@@ -2,6 +2,8 @@ name: API Performance
 
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   workflow_dispatch:
@@ -46,6 +48,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
           PUSH_BASE_SHA: ${{ github.event.before }}
         run: |
           set -euo pipefail
@@ -53,6 +56,9 @@ jobs:
           diagnostics=false
           if [[ "$EVENT_NAME" == pull_request ]]; then
             base="$PR_BASE_SHA"
+          elif [[ "$EVENT_NAME" == merge_group ]]; then
+            base="$MERGE_GROUP_BASE_SHA"
+            git merge-base --is-ancestor "$base" "$GITHUB_SHA"
           else
             base="$PUSH_BASE_SHA"
           fi
@@ -62,7 +68,7 @@ jobs:
             diagnostics="$(python3 scripts/performance/api_k6.py diagnostic-route --base "$base")"
           fi
           modes='["regression"]'
-          if [[ "$EVENT_NAME" == pull_request ]]; then
+          if [[ "$EVENT_NAME" == pull_request || "$EVENT_NAME" == merge_group ]]; then
             modes='["fast"]'
             if [[ "$(python3 scripts/performance/api_k6.py harness-route --base "$base")" == true ]]; then
               modes='["fast","regression"]'

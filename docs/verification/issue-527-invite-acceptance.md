@@ -62,9 +62,15 @@ Acceptance does not infer or repair scope from request data. It is denied when:
 
 `ValidateInviteAsync` uses the same Tenant/Workspace lifecycle and parent-scope validation before returning Tenant or Workspace names, so a malformed cross-Tenant Invite does not become a metadata disclosure path.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3820df4c12d4e919a421815c6b21baa81d7b3cf63dfa5c9afdf1cbf7ccd6d3a1 -->
+
 ## Existing-user semantics
 
-An active existing User with the Invite email is reused. Invite acceptance does not overwrite that User's password with the registration payload. A new Tenant presence is created at least privilege; an existing Active Tenant membership is preserved; only an existing `Invited` Tenant membership may be activated. At Workspace scope, a new membership is created or a `Pending` membership may be activated, while `Suspended` is denied. This avoids duplicate users, prevents a Workspace invite from becoming a Tenant-level role escalation path, and preserves administrative suspension/removal decisions.
+Both invitation endpoints require an active existing User with the Invite email to verify their current password before accepting membership or receiving a Session. Failed password checks count toward the configured login lockout, and denial leaves the Invite unused. A new User sets their password during registration. Invite acceptance does not overwrite that User's password with the registration payload. A new Tenant presence is created at least privilege; an existing Active Tenant membership is preserved; only an existing `Invited` Tenant membership may be activated. At Workspace scope, a new membership is created or a `Pending` membership may be activated, while `Suspended` is denied. This avoids duplicate users, prevents a Workspace invite from becoming a Tenant-level role escalation path, and preserves administrative suspension/removal decisions.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Audit data
 

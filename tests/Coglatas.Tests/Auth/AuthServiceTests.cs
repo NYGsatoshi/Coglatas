@@ -173,6 +173,59 @@ public sealed class AuthServiceTests
         Assert.Single(fixture.Sessions);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExistingInviteeMustVerifyCurrentPasswordBeforeAcceptance(bool useLegacyRegistration)
+    {
+        const string email = "student@example.com";
+        const string password = "CurrentPassword123";
+        var fixture = AuthFixture.Create();
+        var user = fixture.AddUser(email, password, UserStatus.Active);
+        var originalHash = user.PasswordHash;
+        var invite = fixture.AddInvite("invite-token", email, expiresAt: fixture.Clock.UtcNow.AddDays(1));
+
+        Task<Result<LoginResponse>> AcceptAsync(string submittedPassword) => useLegacyRegistration
+            ? fixture.Service.RegisterByInviteAsync(new RegisterByInviteRequest("invite-token", "Ignored", email, submittedPassword))
+            : fixture.Service.AcceptInviteAsync(new AcceptInviteRequest("invite-token", "Ignored", submittedPassword));
+
+        var denied = await AcceptAsync("IncorrectPassword123");
+
+        Assert.False(denied.IsSuccess);
+        Assert.Null(invite.AcceptedAt);
+        Assert.Empty(fixture.Sessions);
+        Assert.DoesNotContain(fixture.TenantUsers, membership => membership.UserId == user.Id);
+        Assert.DoesNotContain(fixture.WorkspaceMembers, membership => membership.UserId == user.Id);
+
+        var accepted = await AcceptAsync(password);
+
+        Assert.True(accepted.IsSuccess);
+        Assert.Equal(user.Id, accepted.Value!.UserId);
+        Assert.Equal(user.Id, Assert.Single(fixture.Sessions).UserId);
+        Assert.Equal(originalHash, user.PasswordHash);
+        Assert.NotNull(invite.AcceptedAt);
+    }
+
+    [Fact]
+    public async Task InviteAcceptanceSharesLoginLockout()
+    {
+        const string email = "student@example.com";
+        const string password = "CurrentPassword123";
+        var fixture = AuthFixture.Create(new AuthSecurityOptions { LoginLockoutEnabled = true, MaxFailedLoginAttempts = 2 });
+        var user = fixture.AddUser(email, password, UserStatus.Active);
+        var invite = fixture.AddInvite("invite-token", email, expiresAt: fixture.Clock.UtcNow.AddDays(1));
+
+        Assert.False((await fixture.Service.LoginAsync(new LoginRequest(email, "IncorrectPassword123"))).IsSuccess);
+        Assert.False((await fixture.Service.AcceptInviteAsync(new AcceptInviteRequest("invite-token", "Ignored", "IncorrectPassword123"))).IsSuccess);
+        Assert.Equal(2, user.FailedLoginAttempts);
+        Assert.NotNull(user.LockoutEndAt);
+
+        Assert.False((await fixture.Service.AcceptInviteAsync(new AcceptInviteRequest("invite-token", "Ignored", password))).IsSuccess);
+        Assert.False((await fixture.Service.LoginAsync(new LoginRequest(email, password))).IsSuccess);
+        Assert.Null(invite.AcceptedAt);
+        Assert.Empty(fixture.Sessions);
+    }
+
     [Fact]
     public async Task ExpiredInviteCannotBeAccepted()
     {
