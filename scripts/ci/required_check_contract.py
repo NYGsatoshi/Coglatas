@@ -226,7 +226,7 @@ def _indent(line: str) -> int:
     return len(line) - len(line.lstrip())
 
 
-def event_state(text: str, event: str) -> tuple[bool, bool]:
+def event_state(text: str, event: str, *, activity: str | None = None) -> tuple[bool, bool]:
     lines = _lines(text)
     token = re.compile(rf"(^|[\s,\[])[\"']?{re.escape(event)}[\"']?(?=$|[\s,\]])")
     for oi, line in enumerate(lines):
@@ -238,7 +238,13 @@ def event_state(text: str, event: str) -> tuple[bool, bool]:
             present = bool(token.search(inline))
             return present, present
         base = _indent(line)
-        nested = [i for i in range(oi + 1, len(lines)) if lines[i].strip() and _indent(lines[i]) > base]
+        nested = []
+        for i in range(oi + 1, len(lines)):
+            if not lines[i].strip():
+                continue
+            if _indent(lines[i]) <= base:
+                break
+            nested.append(i)
         if not nested:
             return False, False
         ei = min(_indent(lines[i]) for i in nested)
@@ -252,13 +258,21 @@ def event_state(text: str, event: str) -> tuple[bool, bool]:
             value = em.group(1).strip()
             if value:
                 return True, value in {"{}", "null", "~"}
+            options = []
             for child in lines[i + 1:]:
                 if not child.strip():
                     continue
                 if _indent(child) <= ei:
                     break
-                return True, False
-            return True, True
+                options.append(child.strip())
+            if activity and options:
+                activity_token = rf"(?:{re.escape(activity)}|'{re.escape(activity)}'|\"{re.escape(activity)}\")"
+                types_list = rf"types\s*:\s*\[\s*{activity_token}\s*\]"
+                accepts = ((len(options) == 1 and re.fullmatch(types_list, options[0]) is not None)
+                           or (len(options) == 2 and options[0] == "types:"
+                               and re.fullmatch(rf"-\s+{activity_token}", options[1]) is not None))
+                return True, accepts
+            return True, not options
         return False, False
     return False, False
 
@@ -404,8 +418,11 @@ def required_check_errors(relative: str, text: str, registry: dict[str, Any] | N
         jobs = _jobs(text)
     except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
         return [f"{relative}: unable to validate workflow job mappings: {exc}"]
-    if any(c["kind"] == "workflow-job" and c["scope"] == "all-pr" for c in entries) and not has_unfiltered_event(text, "pull_request"):
-        errors.append(f"{relative}: required workflow must use an unfiltered pull_request trigger")
+    if any(c["kind"] == "workflow-job" and c["scope"] == "all-pr" for c in entries):
+        if not has_unfiltered_event(text, "pull_request"):
+            errors.append(f"{relative}: required workflow must use an unfiltered pull_request trigger")
+        if event_state(text, "merge_group", activity="checks_requested") != (True, True):
+            errors.append(f"{relative}: required workflow must run on merge_group checks_requested without filters")
     for item in entries:
         block = jobs.get(item["job"].lower())
         if block is None:

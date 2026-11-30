@@ -7,17 +7,18 @@ import sys
 import urllib.request
 from pathlib import Path
 from local_support import LocalError, invoke
+from github_repository import is_trusted_repository
 from local_evidence import require
 
 def get(path):
-    req = urllib.request.Request("https://api.github.com/repos/NYGsatoshi/Coglatas/" + path,
+    req = urllib.request.Request(f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/{path}",
         headers={"Accept": "application/vnd.github+json", "Authorization": "Bearer " + os.environ["GH_TOKEN"],
                  "X-GitHub-Api-Version": "2022-11-28"})
     with urllib.request.urlopen(req, timeout=30) as response:
         return json.load(response)
 
 def main():
-    require(os.environ["GITHUB_REPOSITORY"] == "NYGsatoshi/Coglatas" and
+    require(is_trusted_repository(os.environ) and
             os.environ["GITHUB_REF"] == "refs/heads/main", stage="trusted-workflow")
     source, base, evidence_sha = (os.environ[key] for key in ("SOURCE_SHA", "BASE_SHA", "EVIDENCE_COMMIT_SHA"))
     require(all(re.fullmatch(r"[0-9a-f]{40}", s) for s in (source, base, evidence_sha)), stage="input-sha")
@@ -27,7 +28,7 @@ def main():
     require(trusted_sha == current_main, stage="trusted-main")
     if pr:
         info = get("pulls/" + str(pr))
-        require(info["state"] == "open" and info["head"]["repo"]["full_name"] == "NYGsatoshi/Coglatas" and
+        require(info["state"] == "open" and info["head"]["repo"]["full_name"] == os.environ["GITHUB_REPOSITORY"] and
                 info["head"]["sha"] == source and info["base"]["sha"] == base == current_main, stage="live-pr-head")
     else:
         require(source == current_main, stage="live-main")

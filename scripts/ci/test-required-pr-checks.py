@@ -85,6 +85,8 @@ class StaticTopologyTests(unittest.TestCase):
         return f"""
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
 jobs:
   route:
     runs-on: ubuntu-latest
@@ -118,6 +120,26 @@ jobs:
         )
         self.assertTrue(any("prerequisite job 'benchmark'" in error for error in errors))
 
+    def test_required_provider_cannot_lose_queue_requests(self) -> None:
+        registry = registry_for_contexts("performance-fast")
+        for trigger in ("", "  merge_group:\n    types: []\n",
+                        "  merge_group:\n    types: [checks_requested]\n    branches: [release]\n"):
+            workflow = self.routed_workflow().replace("  merge_group:\n    types: [checks_requested]\n", trigger)
+            with self.subTest(trigger=trigger):
+                errors = guard.required_check_errors(".github/workflows/performance-api.yml", workflow, registry)
+                self.assertTrue(any("merge_group checks_requested" in error for error in errors), errors)
+
+    def test_queue_event_must_be_under_on(self) -> None:
+        workflow = "on:\n  pull_request:\njobs:\n  merge_group:\n    runs-on: ubuntu-latest\n"
+        self.assertEqual((False, False), guard.event_state(workflow, "merge_group", activity="checks_requested"))
+
+    def test_implicit_and_explicit_checks_requested_activity(self) -> None:
+        for declaration in ("merge_group:", "merge_group:\n    types: [checks_requested]",
+                            "merge_group:\n    types:\n      - 'checks_requested'"):
+            with self.subTest(declaration=declaration):
+                self.assertEqual((True, True), guard.event_state(
+                    f"on:\n  {declaration}\n", "merge_group", activity="checks_requested"))
+
     def test_routed_prerequisite_does_not_allow_filtered_router(self) -> None:
         registry = registry_for_contexts("performance-fast")
         text = self.routed_workflow().replace(
@@ -137,6 +159,8 @@ jobs:
 name: Publication Readiness
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
 jobs:
   publication-readiness:
     name: publication-readiness
@@ -198,6 +222,8 @@ jobs:
         text = """
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
 jobs:
   dotnet-build:
     name: .NET build producer
@@ -215,6 +241,8 @@ jobs:
         text = """
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
 jobs:
   changes:
     name: CI preflight + route
@@ -1224,9 +1252,10 @@ class BackendDatabaseBootstrapTests(unittest.TestCase):
         for step in ("Restore .NET tools", "Apply PostgreSQL migrations"):
             with self.subTest(step=step):
                 condition = self.condition(workflow, step)
-                self.assertIn("github.event_name != 'pull_request'", condition)
-                self.assertIn("needs.dotnet-build.outputs.backend_ef == 'true'", condition)
-                self.assertIn("needs.dotnet-build.outputs.backend_tests == 'true'", condition)
+                self.assertEqual(
+                    "if: needs.dotnet-build.outputs.backend_ef == 'true' || needs.dotnet-build.outputs.backend_tests == 'true'",
+                    condition,
+                )
 
     def test_migration_model_drift_validation_still_uses_ef_scope(self) -> None:
         workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
