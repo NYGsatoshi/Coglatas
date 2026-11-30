@@ -191,6 +191,13 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             var unlinked = await db.Set<FormFieldDefinition>().SingleAsync(field => field.FormVersionId == newCommonId);
             Assert.Null(unlinked.CompatiblePreviousFieldId);
             Assert.Null(unlinked.CompatibilityRootFieldId);
+            Assert.Equal(host.Actor.Id, (await db.AuditLogs.SingleAsync(row =>
+                row.EntityId == newCommonId && row.Action == "aq.form.version.publish-unlinked")).ActorUserId);
+            var replacementAudit = await db.AuditLogs.SingleAsync(row =>
+                row.EntityId == survey.Target.Id && row.Action == "aq.target.common-version.publish-unlinked");
+            using var recordedBinding = JsonDocument.Parse(Assert.IsType<string>(replacementAudit.MetadataJson));
+            Assert.Equal(survey.Common.Id, recordedBinding.RootElement.GetProperty("previousCommonVersionId").GetGuid());
+            Assert.Equal(newCommonId, recordedBinding.RootElement.GetProperty("commonVersionId").GetGuid());
             Assert.Equal(2, await db.Set<PublishedSurveySchema>().CountAsync(schema => schema.SurveyTargetId == survey.Target.Id));
             Assert.Equal(2, await db.Set<FormSubmission>().CountAsync(submission => submission.SurveyTargetId == survey.Target.Id));
         });
@@ -243,6 +250,8 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             var oldBinding = await db.Set<PublishedSurveySchema>().SingleAsync(row => row.SurveyTargetId == survey.Target.Id &&
                 row.VersionRef == original.GetProperty("versionRef").GetString());
             Assert.Equal(1, await db.Set<FormSubmission>().CountAsync(row => row.PublishedSurveySchemaId == oldBinding.Id));
+            Assert.Equal(host.Actor.Id, (await db.AuditLogs.SingleAsync(row =>
+                row.EntityId == versionId && row.Action == "aq.target.questions.publish-unlinked")).ActorUserId);
         });
 
     [PostgreSqlFact]

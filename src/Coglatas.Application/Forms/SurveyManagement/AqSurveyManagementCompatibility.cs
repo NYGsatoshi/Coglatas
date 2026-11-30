@@ -47,7 +47,8 @@ public sealed partial class AqSurveyManagementService
         store.Add(composition);
         await store.FlushAsync(token);
         target.Publish(request.ExpectedVersionNo, composition);
-        await AuditAsync(scope.Actor, "aq.target.common-version.publish", target.Id, token, compatible ? null :
+        var action = compatible ? "aq.target.common-version.publish" : "aq.target.common-version.publish-unlinked";
+        await AuditAsync(scope.Actor, action, target.Id, token, compatible ? null :
             new Dictionary<string, object?> { ["previousCommonVersionId"] = previous.Id, ["commonVersionId"] = next.Id });
         return Success(ToTarget(target, composition, settings));
     }
