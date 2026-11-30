@@ -467,13 +467,20 @@
         }
         <label>{{ copy.versionReason }}
           <input type="text" data-testid="aq-version-reason" [value]="versionReason()"
-            (input)="versionReason.set($any($event.target).value)">
+            (input)="versionReason.set($any($event.target).value); incompatibleTargetPublication.set(false)">
         </label>
         @if (previousFields().length) {
           <label>
             <input type="checkbox" data-testid="aq-compatible-correction" [checked]="compatibleCorrection()"
-              [disabled]="busy()" (change)="compatibleCorrection.set($any($event.target).checked)">
+              [disabled]="busy()" (change)="compatibleCorrection.set($any($event.target).checked); incompatibleTargetPublication.set(false)">
             {{ copy.compatibleCorrection }}
+          </label>
+        }
+        @if (targetPublicationConfirmationAvailable()) {
+          <label>
+            <input type="checkbox" data-testid="aq-confirm-target-replacement" [checked]="incompatibleTargetPublication()"
+              [disabled]="busy()" (change)="incompatibleTargetPublication.set($any($event.target).checked)">
+            {{ copy.confirmTargetPublicationReplacement }}
           </label>
         }
         @if (compatibleCorrection()) {
@@ -531,7 +538,7 @@
             <button type="button" data-testid="aq-publish-common"
               [disabled]="busy() || !fields().length || invalidQuestionLabels() || invalidQuestionSettings() || invalidCorrection() || draftReviewPending()" (click)="publishQuestions('common')">共通設問を公開</button>
           } @else {
-            <button type="button" [disabled]="busy() || !targetId() || invalidQuestionLabels() || invalidQuestionSettings() || invalidCorrection() || draftReviewPending()" (click)="publishQuestions('target')">この発表の追加設問を公開</button>
+            <button type="button" data-testid="aq-publish-target" [disabled]="busy() || !targetId() || invalidQuestionLabels() || invalidQuestionSettings() || invalidCorrection() || draftReviewPending()" (click)="publishQuestions('target')">この発表の追加設問を公開</button>
           }
           @if (editingKind() === 'common' && formId()) {
             <button type="button" [disabled]="busy()" (click)="createCampaign()">このフォームでアンケートを作る</button>
@@ -671,7 +678,7 @@
           }
           <div class="aq-panel aq-grid">
             <p>追加設問を使わない場合は、空の版を公開してください。</p>
-            <button type="button" [disabled]="busy()" (click)="editQuestions('target'); focusSection(questionsHeading)">この発表の追加設問を編集</button>
+            <button type="button" data-testid="aq-edit-target-questions" [disabled]="busy()" (click)="editQuestions('target'); focusSection(questionsHeading)">この発表の追加設問を編集</button>
             <button type="button" data-testid="aq-rotate-target" [disabled]="busy()" (click)="rotateTarget()">回答リンクを発行または更新</button>
             @if (programHasTarget()) {
               <button type="button" data-testid="aq-remove-program-target" [disabled]="busy()"

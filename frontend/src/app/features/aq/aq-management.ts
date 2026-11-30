@@ -338,6 +338,7 @@ export class AqManagement {
       && previous.every((field, index) => sameAnswerContract(field, current[index]));
   });
   protected readonly compatibleCorrection = signal(false);
+  protected readonly incompatibleTargetPublication = signal(false);
   protected readonly invalidCorrection = computed(() =>
     this.compatibleCorrection() && (!this.versionReason().trim() || !this.correctionAvailable()));
   protected readonly questionLabel = signal('');
@@ -833,6 +834,7 @@ export class AqManagement {
   }
 
   private reloadTargets(id: string): void {
+    this.incompatibleTargetPublication.set(false);
     const generation = ++this.targetGeneration;
     const selected = this.targetId();
     this.targets.reset();
@@ -1206,6 +1208,7 @@ export class AqManagement {
   }
 
   private markDraftEdited(autosave = true): void {
+    this.incompatibleTargetPublication.set(false);
     const status = this.questionDraftStatus();
     if (status === 'conflict' || status === 'failed') return;
     this.questionDraftStatus.set('unsaved');
@@ -1355,6 +1358,7 @@ export class AqManagement {
         return;
       }
 
+      this.incompatibleTargetPublication.set(false);
       this.questionDraftRevision = draft.revision;
       this.draftQuestions = draft.questions;
       this.resetQuestionHistory(draft.questions.map(question => question.field));
@@ -1409,6 +1413,7 @@ export class AqManagement {
       && targetGeneration === this.targetGeneration && path === this.currentQuestionDraftPath();
 
     this.cancelQuestionAutosave();
+    this.incompatibleTargetPublication.set(false);
     this.conflictReview.set(null);
     this.conflictReviewFailed.set(false);
     this.busy.set(true);
@@ -1440,6 +1445,7 @@ export class AqManagement {
   }
 
   private clearQuestionDraft(): void {
+    this.incompatibleTargetPublication.set(false);
     ++this.questionDraftGeneration;
     this.questionDraftRefreshing.set(false);
     this.cancelQuestionAutosave();
@@ -1457,6 +1463,11 @@ export class AqManagement {
       (this.questionDraftRevision > 0 && status !== 'saved' && status !== 'loaded');
   }
 
+  protected targetPublicationConfirmationAvailable(): boolean {
+    return this.editingKind() === 'target' && this.questionDraftRevision > 0 &&
+      this.questionDraftPath === this.currentQuestionDraftPath() && !this.draftReviewPending() && !this.compatibleCorrection() && this.versionReason().trim().length > 0;
+  }
+
   protected publishQuestions(kind: 'common' | 'target'): void {
     if (kind !== this.editingKind() || this.draftReviewPending()) return;
     const form = this.forms.items().find(item => item.id === this.formId());
@@ -1467,6 +1478,8 @@ export class AqManagement {
       : 'survey-targets/' + aqSegment(target!.id) + '/question-set-versions';
     if (this.invalidCorrection()) return;
     const reason = this.versionReason().trim();
+    const confirmReplacement = this.targetPublicationConfirmationAvailable() && this.incompatibleTargetPublication();
+    this.incompatibleTargetPublication.set(false);
     const compatibility = this.previousFields().map(({ fieldKey }) => ({ previousFieldKey: fieldKey, fieldKey }));
     this.act(this.api.command('POST', path, {
       expectedVersionNo: version, action: 'publish',
@@ -1475,6 +1488,7 @@ export class AqManagement {
         : { fields: this.fields() }),
       ...(reason ? { changeReason: reason } : {}),
       ...(this.compatibleCorrection() ? { compatibility } : {}),
+      ...(confirmReplacement ? { acceptIncompatiblePublication: true } : {}),
     }), '設問の版を公開しました。', () => {
       if (kind === 'common') this.selectForm(this.formId());
       else {
