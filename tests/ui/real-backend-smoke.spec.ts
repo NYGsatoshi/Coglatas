@@ -24,6 +24,7 @@ const smokeTaskTitle = 'Browser smoke task';
 const smokeRecipientName = 'Browser Smoke Recipient';
 const smokeTaskLabelName = 'Browser smoke label';
 const smokeTaskFileName = 'browser-smoke-task.txt';
+const redactedTaskFileName = '[redacted:file]';
 const pr05ManagerEmail = 'browser-smoke-pr05-manager@example.test';
 const pr06ViewerEmail = 'browser-smoke-recipient@example.test';
 const groupNewcomerEmail = 'browser-smoke-group-newcomer@example.test';
@@ -4099,7 +4100,9 @@ test.describe('MVP0 real backend browser smoke', () => {
       await expect(page.getByRole('heading', { exact: true, level: 2, name: 'Task files' })).toBeVisible();
       await expect(page.getByText(smokeTaskLabelName, { exact: true }).first()).toBeVisible();
       await expect(page.getByText('Not watching', { exact: true })).toBeVisible();
-      await expect(page.getByText(smokeTaskFileName, { exact: true })).toBeVisible();
+      const taskFiles = page.locator('section[aria-labelledby="files-heading"]');
+      await expect(taskFiles.getByText(redactedTaskFileName, { exact: true })).toBeVisible();
+      await expect(taskFiles.getByText(smokeTaskFileName, { exact: true })).toHaveCount(0);
       await expect(page.getByText('Access: Available', { exact: true })).toBeVisible();
 
       const grant = await requestWithCsrf(page, 'POST', `/api/attachments/${attachmentId}/download-grants`, { purpose: 'pr03c-acceptance' });
@@ -4170,6 +4173,7 @@ test.describe('MVP0 real backend browser smoke', () => {
       await expect(page.getByRole('heading', { name: smokeTaskTitle })).toHaveCount(0);
       await expect(page.getByText(smokeTaskLabelName, { exact: true })).toHaveCount(0);
       await expect(page.getByText(smokeTaskFileName, { exact: true })).toHaveCount(0);
+      await expect(taskFiles.getByText(redactedTaskFileName, { exact: true })).toHaveCount(0);
 
       await page.goto(`/app/projects/${projectId}/tasks/${taskId}`);
       await expect(page.getByRole('heading', { name: smokeTaskTitle })).toBeVisible();
@@ -4182,6 +4186,7 @@ test.describe('MVP0 real backend browser smoke', () => {
       await expect(page.getByRole('heading', { name: smokeTaskTitle })).toHaveCount(0);
       await expect(page.getByText(smokeTaskLabelName, { exact: true })).toHaveCount(0);
       await expect(page.getByText(smokeTaskFileName, { exact: true })).toHaveCount(0);
+      await expect(taskFiles.getByText(redactedTaskFileName, { exact: true })).toHaveCount(0);
       await expect(page.locator('#task-comment-body')).toHaveCount(0);
 
       const revokedProjects = await fetchJsonFromPage(page, '/api/projects?page=1&pageSize=100');
@@ -5731,7 +5736,8 @@ function isPr03cTaskDetail(body: unknown, taskId: string, projectId: string): bo
     detail.watchState && typeof detail.watchState === 'object' &&
     isPagedResponse(detail.subtasks) && isPagedResponse(detail.comments) && isPagedResponse(detail.files) &&
     detail.files.items.length > 0 &&
-    hasStringValue(detail.files.items[0], 'fileName', smokeTaskFileName) &&
+    hasString(detail.files.items[0], 'fileObjectId') &&
+    hasStringValue(detail.files.items[0], 'fileName', redactedTaskFileName) &&
     typeof detail.files.items[0].scanStatus === 'string' &&
     typeof detail.files.items[0].canOpen === 'boolean' &&
     typeof detail.files.items[0].canRequestDownloadGrant === 'boolean';

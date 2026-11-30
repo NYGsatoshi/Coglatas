@@ -47,9 +47,9 @@ class FindingPolicyTests(unittest.TestCase):
                 'fingerprint': POLICY.normalize_document(self.report, self.operations)['findings'][0]['fingerprint'],
                 'rationale': 'Synthetic matcher control; accepts no real finding.', 'owner': 'synthetic-owner',
                 'createdAtUtc': '2026-10-20T00:00:00Z', 'expiresAtUtc': '2026-10-24T00:00:00Z',
-                'trackingIssue': 'https://github.com/NYGsatoshi/Coglatas/issues/582',
+                'trackingIssue': 'https://github.com/Coglatate/Coglatas/issues/582',
                 'approval': {'approvedBy': 'synthetic-reviewer', 'approvedAtUtc': '2026-10-21T00:00:00Z',
-                             'reference': 'https://github.com/NYGsatoshi/Coglatas/pull/1'}}
+                             'reference': 'https://github.com/Coglatate/Coglatas/pull/1'}}
 
     def native(self):
         return {'schemaVersion': 1, 'control': 'SEC-06', 'role': 'alpha-owner',
@@ -437,9 +437,9 @@ class FindingPolicyTests(unittest.TestCase):
             POLICY.route_scope(instance, 'alpha-owner', self.operations)
 
     def test_future_or_missing_approval_metadata_and_inventory_shortcuts_fail(self):
-        for approval in ({}, {'approvedBy': '', 'approvedAtUtc': NOW, 'reference': 'https://github.com/NYGsatoshi/Coglatas/pull/1'},
+        for approval in ({}, {'approvedBy': '', 'approvedAtUtc': NOW, 'reference': 'https://github.com/Coglatate/Coglatas/pull/1'},
                          {'approvedBy': 'synthetic', 'approvedAtUtc': '2026-10-24T00:00:00Z',
-                          'reference': 'https://github.com/NYGsatoshi/Coglatas/pull/1'}):
+                          'reference': 'https://github.com/Coglatate/Coglatas/pull/1'}):
             entry = self.exception()
             entry['approval'] = approval
             self.policy['exceptions'] = [entry]

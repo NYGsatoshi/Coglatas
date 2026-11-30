@@ -7,15 +7,13 @@ stage="${1:-all}"
 : "${COGLATAS_SECURITY_RUNTIME_IMAGE:?COGLATAS_SECURITY_RUNTIME_IMAGE is required for the security runtime stack}"
 project="${COGLATAS_SECURITY_CI_PROJECT:-coglatas-security-runtime-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-0}}"
 
-if [[ -n "${COGLATAS_SECURITY_RUNTIME_STATE_DIR:-}" ]]; then
-  runtime_state_dir="$COGLATAS_SECURITY_RUNTIME_STATE_DIR"
-elif [[ "${GITHUB_ACTIONS:-}" == "true" && -n "${RUNNER_TEMP:-}" ]]; then
-  runtime_state_dir="${RUNNER_TEMP}/coglatas-security-runtime-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-0}"
-else
-  runtime_state_dir="$(mktemp -d)"
+runtime_state_dir="${COGLATAS_SECURITY_RUNTIME_STATE_DIR:-}"
+# Staged callers share a private directory created for their invocation.
+if [[ -z "$runtime_state_dir" && "$stage" == all ]]; then
+  runtime_state_dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/coglatas-security-runtime.XXXXXXXX")"
 fi
-
-runtime_state_file="${runtime_state_dir}/runtime-state.env"
+runtime_state_file="${runtime_state_dir}/runtime-state"
+runtime_preparation_started=false
 network="${project}_default"
 zap_network="${project}_sec06_zap"
 curl_image="curlimages/curl:8.21.0"
@@ -177,39 +175,65 @@ assert_fresh_start() {
   fi
 }
 
-persist_runtime_state() {
-  local temp_file
-  mkdir -p "$runtime_state_dir"
-  umask 077
-  temp_file="${runtime_state_file}.tmp"
-  {
-    printf 'AUD02_STAGE=%q\n' "${AUD02_STAGE:-init}"
-    printf 'AUD02_FIXTURE_IDENTITY_BEFORE=%q\n' "${AUD02_FIXTURE_IDENTITY_BEFORE:-}"
-    printf 'SECURITY_SCAN_STATE_DIR=%q\n' "${SECURITY_SCAN_STATE_DIR:-}"
-    printf 'SECURITY_SCAN_HTTP_STATE_DIR=%q\n' "${SECURITY_SCAN_HTTP_STATE_DIR:-}"
-    printf 'SECURITY_SCAN_STATE_OWNED=%q\n' "${SECURITY_SCAN_STATE_OWNED:-}"
-    printf 'SECURITY_SCAN_TARGET=%q\n' "${SECURITY_SCAN_TARGET:-}"
-  } > "$temp_file"
-  mv "$temp_file" "$runtime_state_file"
+require_private_runtime_dir() {
+  [[ "$runtime_state_dir" == /* ]] && python3 -c '
+import os
+import stat
+import sys
+
+try:
+    info = os.lstat(sys.argv[1])
+except OSError:
+    sys.exit(1)
+sys.exit(not (stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
+              and stat.S_IMODE(info.st_mode) == 0o700))
+' "${runtime_state_dir%/}" ||
+    fail "set COGLATAS_SECURITY_RUNTIME_STATE_DIR to a private, operator-owned directory (mode 700)"
 }
 
+persist_runtime_state() (
+  local temp_file scanner_dir="${SECURITY_SCAN_STATE_DIR:-}"
+  temp_file="$(mktemp "${runtime_state_file}.XXXXXXXX")"
+  {
+    printf '%s\n' "$AUD02_STAGE" "$AUD02_FIXTURE_IDENTITY_BEFORE" "${scanner_dir##*/}"
+  } > "$temp_file"
+  mv -f -- "$temp_file" "$runtime_state_file"
+)
+
 load_runtime_state() {
-  if [[ -f "$runtime_state_file" ]]; then
-    # The file is generated only by persist_runtime_state(), contains no
-    # credential material, and uses shell-escaped values.
-    # shellcheck disable=SC1090
-    source "$runtime_state_file"
+  local LC_ALL=C record='' next_stage fingerprint scanner_name
+  local nl=$'\n'
+  local pattern="^(ready|warm-up|restart-identity)${nl}(sha256:[0-9a-f]{64}|)${nl}(coglatas-security-scanner\.[a-zA-Z0-9]{6}|)${nl}$"
+
+  # A complete record is short, newline delimited, and contains no NUL bytes.
+  [[ -f "$runtime_state_file" && ! -L "$runtime_state_file" && -O "$runtime_state_file" ]] ||
+    { fail "runtime state file is missing or unsafe"; return 1; }
+  if IFS= read -r -d '' -n 256 record < "$runtime_state_file" || [[ ! "$record" =~ $pattern ]]; then
+    fail "invalid runtime state record"
+    return 1
   fi
-  export AUD02_STAGE AUD02_FIXTURE_IDENTITY_BEFORE
-  export SECURITY_SCAN_STATE_DIR SECURITY_SCAN_HTTP_STATE_DIR SECURITY_SCAN_STATE_OWNED SECURITY_SCAN_TARGET
+  next_stage="${BASH_REMATCH[1]}"
+  fingerprint="${BASH_REMATCH[2]}"
+  scanner_name="${BASH_REMATCH[3]}"
+  case "$next_stage" in
+    ready) [[ -z "$fingerprint" ]] ;;
+    warm-up) [[ -z "$fingerprint" && -n "$scanner_name" ]] ;;
+    restart-identity) [[ -n "$fingerprint" && -z "$scanner_name" ]] ;;
+  esac || { fail "inconsistent runtime state record"; return 1; }
+
+  export AUD02_STAGE="$next_stage" AUD02_FIXTURE_IDENTITY_BEFORE="$fingerprint"
+  unset SECURITY_SCAN_STATE_DIR SECURITY_SCAN_HTTP_STATE_DIR SECURITY_SCAN_STATE_OWNED SECURITY_SCAN_TARGET
+  if [[ -n "$scanner_name" ]]; then
+    export SECURITY_SCAN_STATE_DIR="${runtime_state_dir}/$scanner_name"
+    export SECURITY_SCAN_HTTP_STATE_DIR="/state/$scanner_name"
+    export SECURITY_SCAN_STATE_OWNED=1 SECURITY_SCAN_TARGET="$base_url"
+  fi
 }
 
 require_scanner_state() {
   load_runtime_state
-  [[ -n "${SECURITY_SCAN_STATE_DIR:-}" && -d "${SECURITY_SCAN_STATE_DIR:-}" ]] ||
+  [[ "$AUD02_STAGE" == warm-up && -d "${SECURITY_SCAN_STATE_DIR:-}" && ! -L "${SECURITY_SCAN_STATE_DIR:-}" ]] ||
     fail "SEC-03 scanner state is unavailable; the preparation/preflight stage did not complete"
-  [[ "${SECURITY_SCAN_TARGET:-}" == "$base_url" ]] ||
-    fail "SEC-03 scanner target state is missing or unexpected"
 }
 
 dump_failure_state() {
@@ -229,7 +253,10 @@ dump_failure_state() {
 }
 
 cleanup_runtime() {
-  load_runtime_state || true
+  if [[ -e "$runtime_state_file" || -L "$runtime_state_file" ]] && load_runtime_state; then
+    security_scan_cleanup >/dev/null 2>&1 || true
+    rm -f -- "$runtime_state_file"
+  fi
 
   if docker network inspect "$zap_network" >/dev/null 2>&1; then
     local current_app_container
@@ -240,18 +267,18 @@ cleanup_runtime() {
     docker network rm "$zap_network" >/dev/null 2>&1 || true
   fi
 
-  security_scan_cleanup >/dev/null 2>&1 || true
   "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
 
-  rm -f -- "$runtime_state_file" "$runtime_state_dir/health-ready.json"
+  rm -f -- "$runtime_state_dir/health-ready.json"
   rmdir -- "$runtime_state_dir" >/dev/null 2>&1 || true
 }
 
 stage_prepare() {
-  mkdir -p "$runtime_state_dir"
-  chmod 700 "$runtime_state_dir"
-  [[ ! -e "$runtime_state_file" ]] ||
-    fail "residual runtime state file exists before preparation: $runtime_state_file"
+  if ! (shopt -s nullglob dotglob; entries=("$runtime_state_dir"/*); (( ${#entries[@]} == 0 ))); then
+    fail "runtime state directory must be empty before preparation"
+    return 1
+  fi
+  runtime_preparation_started=true
 
   "${compose[@]}" config --quiet
   "${compose[@]}" config --format json | python3 -c '
@@ -297,8 +324,8 @@ if str(environment.get("ASPNETCORE_ENVIRONMENT", "")).lower() != "test":
 
 stage_sec03() {
   load_runtime_state
-  [[ "${AUD02_STAGE:-}" == "ready" ]] ||
-    fail "AUD-02 lifecycle must be at ready before SEC-03, got '${AUD02_STAGE:-<unset>}'"
+  [[ "$AUD02_STAGE" == ready && -z "${SECURITY_SCAN_STATE_DIR:-}" ]] ||
+    fail "SEC-03 requires a prepared runtime without scanner state"
 
   export ASPNETCORE_ENVIRONMENT=Test
   export COGLATAS_SECURITY_CI_FIXTURE_ENABLED=true
@@ -308,6 +335,8 @@ stage_sec03() {
 
   unset SECURITY_SCAN_STATE_DIR SECURITY_SCAN_HTTP_STATE_DIR SECURITY_SCAN_STATE_OWNED SECURITY_SCAN_TARGET || true
   security_scan_init "$base_url"
+  # Record the scanner directory before preflight so a failed stage can clean it up.
+  persist_runtime_state
   security_scan_preflight
   aud02_advance ready login
   warm_up_sessions
@@ -430,7 +459,7 @@ stage_cleanup() {
 
 run_all() {
   local status=0
-  trap 'status=$?; if (( status != 0 )); then dump_failure_state; fi; cleanup_runtime; exit "$status"' EXIT
+  trap 'status=$?; if [[ "$runtime_preparation_started" == true ]]; then if (( status != 0 )); then dump_failure_state; fi; cleanup_runtime; fi; exit "$status"' EXIT
 
   stage_prepare
   stage_sec03
@@ -443,6 +472,10 @@ run_all() {
   cleanup_runtime
   echo "SEC-03 scanner boundary, SEC-05 authorization negative matrix, SEC-04 Schemathesis contract fuzzing, SEC-06 authenticated ZAP API DAST, and AUD-02 restart identity verified on disposable PostgreSQL."
 }
+
+case "$stage" in
+  prepare|sec03|sec05|sec04|sec06|aud02|cleanup|all) require_private_runtime_dir ;;
+esac
 
 case "$stage" in
   prepare) stage_prepare ;;
