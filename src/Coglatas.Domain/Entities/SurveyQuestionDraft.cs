@@ -26,6 +26,7 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
     public Guid? FormDefinitionId { get; private set; }
     public Guid? SurveyTargetId { get; private set; }
     public long Revision { get; private set; }
+    public DateTimeOffset? ArchivedAtUtc { get; private set; }
     public string QuestionsJson { get; private set; } = "[]";
 
     public static SurveyQuestionDraft Create(FormDefinition form) =>
@@ -106,6 +107,26 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
     }
 
     public void AdvancePublicationRevision() => Revision = checked(Revision + 1);
+
+    public void Archive(DateTimeOffset archivedAt)
+    {
+        if (ArchivedAtUtc is not null)
+            throw new InvalidOperationException("The question draft is already archived.");
+
+        ArchivedAtUtc = archivedAt.ToUniversalTime();
+    }
+
+    public void AdvanceInitialRevisionPast(long previousRevision)
+    {
+        if (Revision != 1 || ArchivedAtUtc is not null || previousRevision < 0)
+            throw new InvalidOperationException("Only a new question draft can start after an archived revision.");
+        if (previousRevision == 0)
+            return;
+
+        var revision = checked(previousRevision + 1);
+        QuestionsJson = JsonSerializer.Serialize(ReadQuestions().Select(question => question with { VersionNo = revision }));
+        Revision = revision;
+    }
 
     private void Store(SurveyDraftQuestion[] questions)
     {

@@ -281,6 +281,7 @@ export class AqManagement {
   protected readonly versions = new ManagementList<QuestionVersion>(item => item.id, () => this.selectForm(''));
   protected readonly targetVersions = new ManagementList<QuestionVersion>(item => item.id, () => this.editQuestions('common'));
   protected readonly restorationVersionId = signal('');
+  protected readonly draftArchiveRevision = signal<number | null>(null);
   protected readonly restorationVersions = computed(() =>
     this.editingKind() === 'common' ? this.versions : this.targetVersions);
   protected readonly fields = signal<SurveyField[]>([]);
@@ -305,7 +306,7 @@ export class AqManagement {
   });
   protected readonly questionUndo = signal<SurveyField[][]>([]);
   protected readonly questionRedo = signal<SurveyField[][]>([]);
-  protected readonly questionDraftStatus = signal<'saving' | 'loading' | 'saved' | 'loaded' | 'missing' | 'unsaved' | 'conflict' | 'restore-conflict' | 'failed' | null>(null);
+  protected readonly questionDraftStatus = signal<'saving' | 'loading' | 'saved' | 'loaded' | 'missing' | 'unsaved' | 'conflict' | 'restore-conflict' | 'archived' | 'failed' | null>(null);
   protected readonly conflictReview = signal<QuestionDraft | null>(null);
   protected readonly conflictReviewFailed = signal(false);
   protected readonly conflictChanges = computed(() => {
@@ -1341,6 +1342,29 @@ export class AqManagement {
     }, 'restore-conflict');
   }
 
+  protected canArchiveQuestionDraft(): boolean {
+    return this.questionDraftRevision > 0 && this.questionDraftPath === this.currentQuestionDraftPath() &&
+      this.questionDraftStatus() !== 'unsaved';
+  }
+
+  protected toggleQuestionDraftArchiveConfirmation(): void {
+    if (this.busy() || !this.canArchiveQuestionDraft()) return;
+    this.draftArchiveRevision.update(pending => pending === null ? this.questionDraftRevision : null);
+  }
+
+  protected archiveQuestionDraft(): void {
+    const path = this.currentQuestionDraftPath();
+    const expectedVersionNo = this.draftArchiveRevision();
+    if (this.busy() || expectedVersionNo === null || !this.canArchiveQuestionDraft()) return;
+    this.writeQuestionDraftStatus(path, 'saving', this.api.command<QuestionDraft>('PUT', path, {
+      expectedVersionNo, archive: true,
+    }), () => {
+      this.resetQuestionHistory([]);
+      this.compatibleCorrection.set(false);
+      this.questionDraftStatus.set('archived');
+    });
+  }
+
   protected loadQuestionDraft(): void {
     const path = this.currentQuestionDraftPath();
     if (!path || this.busy()) return;
@@ -1435,6 +1459,7 @@ export class AqManagement {
     const formGeneration = this.formGeneration;
     const targetGeneration = this.targetGeneration;
     ++this.questionDraftWriteGeneration;
+    this.draftArchiveRevision.set(null);
     const current = () => generation === this.generation && formGeneration === this.formGeneration
       && targetGeneration === this.targetGeneration && path === this.currentQuestionDraftPath();
 
@@ -1475,6 +1500,7 @@ export class AqManagement {
     this.cancelQuestionAutosave();
     this.questionDraftPath = '';
     this.restorationVersionId.set('');
+    this.draftArchiveRevision.set(null);
     this.questionDraftRevision = 0;
     this.draftQuestions = [];
     this.conflictReview.set(null);

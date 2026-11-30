@@ -387,10 +387,12 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
-  it('restores a selected publication as a draft and keeps the editor unchanged on a restore conflict', async () => {
+  it('preserves a conflicting draft until explicit archival and restores the selected publication', async () => {
     const restored = { ...fields[0], label: 'Restored question' };
     command.mockReturnValueOnce(of({ revision: 1, questions: [{ field: restored, versionNo: 1 }] }))
-      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })));
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })))
+      .mockReturnValueOnce(of({ revision: 0, questions: [] }))
+      .mockReturnValueOnce(of({ revision: 2, questions: [{ field: restored, versionNo: 2 }] }));
     const harness = await RouterTestingHarness.create('/manage/event');
     const root = harness.routeNativeElement!;
     select(harness, 'aq-common-form', 'form');
@@ -410,6 +412,19 @@ describe('AqManagement workspace navigation', () => {
 
     expect(root.querySelector('[role="alert"]')?.textContent).toContain('既存の下書きは変更されていません');
     expect(question.value).toBe('Restored question');
+
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-archive-question-draft"]')!.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledTimes(2);
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-confirm-archive-question-draft"]')!.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenLastCalledWith('PUT', 'forms/form/question-draft', { expectedVersionNo: 1, archive: true });
+    expect(root.querySelector('[data-testid="aq-question-duplicate"]')).toBeNull();
+
+    restore.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenLastCalledWith('PUT', 'forms/form/question-draft', { expectedVersionNo: 0, restoreFromVersionId: 'version' });
+    expect(root.querySelectorAll('[data-testid="aq-question-duplicate"]')).toHaveLength(1);
   });
 
   it('saves a revisioned server draft and retains local fields when a save conflicts', async () => {

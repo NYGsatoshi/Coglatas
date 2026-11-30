@@ -708,6 +708,8 @@ dotnet ef database update \
   --startup-project src/Coglatas.Web
 ```
 
+The AQ draft archival migration keeps archived rows and enforces one active draft per owner. Retire earlier application instances that read drafts before enabling archival. The down migration refuses to run when archived rows exist, since earlier instances cannot distinguish them from active drafts.
+
 Before merging a migration:
 
 1. Review generated SQL.

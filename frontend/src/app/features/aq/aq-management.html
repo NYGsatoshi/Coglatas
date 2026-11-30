@@ -359,7 +359,22 @@
             (click)="saveQuestionDraft()">{{ copy.saveQuestionDraft }}</button>
           <button type="button" data-testid="aq-load-question-draft" [disabled]="busy()"
             (click)="loadQuestionDraft()">{{ copy.loadQuestionDraft }}</button>
+          @if (canArchiveQuestionDraft()) {
+            <button type="button" data-testid="aq-archive-question-draft" [disabled]="busy()"
+              [attr.aria-expanded]="draftArchiveRevision() !== null"
+              (click)="toggleQuestionDraftArchiveConfirmation()">{{ copy.archiveQuestionDraft }}</button>
+          }
         </div>
+        @if (draftArchiveRevision() !== null && canArchiveQuestionDraft()) {
+          <div class="aq-panel" data-testid="aq-confirm-draft-archive">
+            <p>{{ copy.confirmArchiveQuestionDraft }}</p>
+            <p>{{ copy.archiveDraftRevision }} {{ draftArchiveRevision() }}</p>
+            <button type="button" data-testid="aq-confirm-archive-question-draft" [disabled]="busy()"
+              (click)="archiveQuestionDraft()">{{ copy.archiveQuestionDraft }}</button>
+            <button type="button" [disabled]="busy()"
+              (click)="draftArchiveRevision.set(null)">{{ copy.duplicateFormCancel }}</button>
+          </div>
+        }
         @if (questionDraftStatus(); as status) {
           <p [attr.role]="status === 'conflict' || status === 'restore-conflict' || status === 'failed' ? 'alert' : 'status'">
             {{ copy.questionDraftStatus[status] }}
