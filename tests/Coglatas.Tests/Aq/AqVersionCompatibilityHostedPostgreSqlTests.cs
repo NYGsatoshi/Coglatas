@@ -14,7 +14,7 @@ namespace Coglatas.Tests.Aq;
 
 [Trait("Feature", "AQ")]
 [Trait("Category", "PostgreSQLIntegration")]
-public sealed partial class AqVersionCompatibilityHostedPostgreSqlTests
+public sealed class AqVersionCompatibilityHostedPostgreSqlTests
 {
     private const string Core = "/api/v1/core";
 
