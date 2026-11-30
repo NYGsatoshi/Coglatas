@@ -306,6 +306,9 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 startAt = activity.StartsAt.ToOffset(TimeSpan.FromHours(8))
             }))
                 Assert.Equal(HttpStatusCode.BadRequest, invalidOffset.StatusCode);
+            var programSharePath = eventRoute + "/program-code/qr-share";
+            using (var unissuedShare = await host.Client.GetAsync(programSharePath))
+                Assert.Equal(HttpStatusCode.NotFound, unissuedShare.StatusCode);
             var programQrPath = eventRoute + "/program-code/qr-export";
             var programPdfPath = programQrPath + "?format=pdf";
             using (var unissuedQr = await host.Client.GetAsync(programQrPath))
@@ -318,6 +321,19 @@ public sealed class AqOperatorHostedPostgreSqlTests
             });
             var publicProgramPath = "/api/v1/public/events/" + program.GetProperty("entryRef").GetString() + "/presentations";
             using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            using (var guestProgramShare = await guest.GetAsync(programSharePath))
+                Assert.Equal(HttpStatusCode.Unauthorized, guestProgramShare.StatusCode);
+            using (var programShare = await host.Client.GetAsync(programSharePath))
+            {
+                Assert.Equal(HttpStatusCode.OK, programShare.StatusCode);
+                Assert.True(programShare.Headers.CacheControl?.NoStore is true);
+                using var document = JsonDocument.Parse(await programShare.Content.ReadAsStringAsync());
+                var data = document.RootElement.GetProperty("data");
+                var expectedUrl = new Uri(host.Client.BaseAddress!,
+                    "/app/aq/events/" + program.GetProperty("entryRef").GetString()).AbsoluteUri;
+                Assert.Equal(expectedUrl, data.GetProperty("programUrl").GetString());
+                Assert.Equal(AqQrDocuments.Png(expectedUrl), Convert.FromBase64String(data.GetProperty("pngBase64").GetString()!));
+            }
             using (var guestQr = await guest.GetAsync(programQrPath))
                 Assert.Equal(HttpStatusCode.Unauthorized, guestQr.StatusCode);
             using (var programQr = await host.Client.GetAsync(programQrPath))
@@ -537,6 +553,8 @@ public sealed class AqOperatorHostedPostgreSqlTests
             {
                 expectedVersionNo = currentProgramSettings.GetProperty("versionNo").GetInt64()
             });
+            using (var revokedProgramShare = await host.Client.GetAsync(programSharePath))
+                Assert.Equal(HttpStatusCode.NotFound, revokedProgramShare.StatusCode);
             using (var revokedQr = await host.Client.GetAsync(programQrPath))
                 Assert.Equal(HttpStatusCode.NotFound, revokedQr.StatusCode);
             using (var revokedSvgQr = await host.Client.GetAsync(programQrPath + "?format=svg"))
@@ -570,7 +588,7 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 Assert.Equal("generated", payload.GetProperty("outcome").GetString());
                 return (row.EntityType, row.EntityId, Format: payload.GetProperty("format").GetString());
             }).ToArray();
-            Assert.Equal(["pdf", "pdf", "png", "svg"], history
+            Assert.Equal(["pdf", "pdf", "png", "preview", "svg"], history
                 .Where(row => row.EntityType == nameof(ActivityEvent) && row.EntityId == activity.Id)
                 .Select(row => row.Format).Order());
             Assert.Equal(["pdf", "png", "png", "preview", "preview", "preview", "preview", "svg", "svg"], history
@@ -578,7 +596,7 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 .Select(row => row.Format).Order());
             Assert.Equal((nameof(SurveyCampaign), (Guid?)campaignId, "pdf"), Assert.Single(history,
                 row => row.EntityType == nameof(SurveyCampaign)));
-            Assert.Equal(14, history.Length);
+            Assert.Equal(15, history.Length);
 
             var historyRoute = campaignRoute + "/qr-history";
             var targetHistory = await GetAsync(host.Client, historyRoute + $"?targetId={targetId:D}&pageSize=2");
@@ -867,7 +885,7 @@ public sealed class AqOperatorHostedPostgreSqlTests
             }
             cursor = page.TryGetProperty("nextCursor", out var next) ? next.GetString() : null;
         }
-        Assert.Equal([null, "pdf", "pdf", "png", "svg"], formats.Order());
+        Assert.Equal([null, "pdf", "pdf", "png", "preview", "svg"], formats.Order());
         Assert.Null(cursor);
 
         var grant = await db.Set<CapabilityGrant>().SingleAsync(row => row.SubjectUserId == host.Actor.Id &&

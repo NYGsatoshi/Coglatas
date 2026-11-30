@@ -69,6 +69,43 @@ describe('AqQrShare', () => {
     expect(button(root, 'A4ポスター PDFを保存')).toBeTruthy();
   });
 
+  it('loads Event program links and discards stale snapshots after a revision or Event change', async () => {
+    const first = new Subject<{ title: string; programUrl: string; pngBase64: string }>();
+    const second = new Subject<{ title: string; programUrl: string; pngBase64: string }>();
+    const nextEvent = new Subject<{ title: string; programUrl: string; pngBase64: string }>();
+    const program = (code: string) => ({ title: 'Event program', pngBase64: png,
+      programUrl: 'https://example.test/app/aq/events/' + code.repeat(64) });
+    read.mockReturnValueOnce(first).mockReturnValueOnce(second).mockReturnValueOnce(nextEvent);
+    fixture = TestBed.createComponent(AqQrShare);
+    fixture.componentRef.setInput('eventId', 'event-a');
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith('events/event-a/program-code/qr-share');
+    const root = fixture.nativeElement as HTMLElement;
+    const url = () => root.querySelector<HTMLInputElement>('input[type=url]')?.value;
+    first.next(program('a'));
+    fixture.detectChanges();
+    expect(url()).toBe(program('a').programUrl);
+    expect(root.querySelector('fieldset.qr-poster')).toBeNull();
+
+    fixture.componentRef.setInput('programRevision', 2);
+    fixture.detectChanges();
+    first.next(program('a'));
+    expect(url()).toBeUndefined();
+    second.next(program('b'));
+    fixture.detectChanges();
+    expect(url()).toBe(program('b').programUrl);
+
+    fixture.componentRef.setInput('eventId', 'event-b');
+    fixture.detectChanges();
+    second.next(program('b'));
+    expect(url()).toBeUndefined();
+    expect(read).toHaveBeenLastCalledWith('events/event-b/program-code/qr-share');
+    nextEvent.next({ ...program('a'), programUrl: share('a').surveyUrl });
+    fixture.detectChanges();
+    expect(url()).toBeUndefined();
+    expect(root.querySelector('[role=alert]')).not.toBeNull();
+  });
+
   it('rechecks the selected survey through its protected share route before posting to Coglatas', async () => {
     const channel = { id: 'channel', workspaceId: 'workspace', projectId: 'project', type: 1,
       title: 'Project channel', isArchived: false };

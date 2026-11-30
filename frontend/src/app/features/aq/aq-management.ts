@@ -51,6 +51,14 @@ interface Presentation {
   presentation: { id: string; title: string; startAt: string; endAt: string; venue?: string | null };
   versionNo: number;
 }
+interface PresentationResults {
+  resultsStopped: boolean;
+  effectiveResultsStopped: boolean;
+  versionNo: number;
+}
+type PresentationResultsState =
+  | { state: 'idle' | 'loading' | 'failed' }
+  | { state: 'ready'; settings: PresentationResults };
 interface ResponseCapacity { limit: number | null; historyReconciled: boolean; cumulativeAcceptedCount?: string }
 interface PresentationEdit {
   source: Presentation;
@@ -259,6 +267,8 @@ export class AqManagement {
   ] as const;
   protected readonly campaignId = signal('');
   protected readonly targetId = signal('');
+  protected readonly resultPresentationId = signal('');
+  protected readonly presentationResults = signal<PresentationResultsState>({ state: 'idle' });
   protected readonly selectedTarget = computed(() => this.targets.items().find(target => target.id === this.targetId()));
   protected readonly busy = signal(false);
   protected readonly failed = signal(false);
@@ -358,9 +368,10 @@ export class AqManagement {
   protected readonly invitesEnabled = signal(false);
   protected readonly decisionDays = signal('7');
   protected readonly durationDays = signal('30');
-  private id = '';
+  protected id = '';
   private generation = 0;
   private targetGeneration = 0;
+  private presentationResultsGeneration = 0;
   private formGeneration = 0;
   private previewKey = '';
 
@@ -385,6 +396,7 @@ export class AqManagement {
       this.programCode.set('');
       this.programFields.set(null);
       this.selectCampaign('');
+      this.loadPresentationResults('');
       this.receptionWindowError.set(null);
       this.load();
     });
@@ -421,6 +433,11 @@ export class AqManagement {
         this.decisionDays.set(invitations ? String(invitations.decisionWindowSeconds / 86400) : '7');
         this.durationDays.set(invitations ? String(invitations.maximumActiveSeconds / 86400) : '30');
         this.presentations.replace(result.presentations);
+        const resultPresentation = this.resultPresentationId();
+        if (resultPresentation) {
+          this.loadPresentationResults(result.presentations.items.some(row => row.presentation.id === resultPresentation)
+            ? resultPresentation : '');
+        }
         this.campaigns.replace(result.campaigns);
         if (selectedCampaign && result.campaigns.items.some(item => item.id === selectedCampaign)) {
           this.reloadTargets(selectedCampaign);
@@ -541,6 +558,7 @@ export class AqManagement {
     this.programReadiness.set(null);
     this.selectForm('');
     this.selectCampaign('');
+    this.loadPresentationResults('');
     this.resetEventLists();
   }
 
@@ -667,6 +685,48 @@ export class AqManagement {
       this.data.set(saved);
       this.programFields.set(null);
     }, false, error => this.handleProgramError(error));
+  }
+
+  protected loadPresentationResults(presentationId: string): void {
+    const generation = ++this.presentationResultsGeneration;
+    this.resultPresentationId.set(presentationId);
+    this.presentationResults.set({ state: presentationId ? 'loading' : 'idle' });
+    if (!presentationId) return;
+
+    this.api.read<PresentationResults>(this.presentationResultsPath(presentationId))
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: settings => {
+          if (generation === this.presentationResultsGeneration) this.presentationResults.set({ state: 'ready', settings });
+        },
+        error: () => {
+          if (generation === this.presentationResultsGeneration) this.presentationResults.set({ state: 'failed' });
+        },
+      });
+  }
+
+  protected updatePresentationResults(): void {
+    const id = this.resultPresentationId();
+    const current = this.presentationResults();
+    if (!id || current.state !== 'ready') return;
+
+    const generation = this.presentationResultsGeneration;
+    this.act(this.api.command<PresentationResults>('PATCH', this.presentationResultsPath(id), {
+      expectedVersionNo: current.settings.versionNo,
+      resultsStopped: !current.settings.resultsStopped,
+    }), this.copy.presentationResultsSaved, settings => {
+      if (generation === this.presentationResultsGeneration) this.presentationResults.set({ state: 'ready', settings });
+    }, false, error => {
+      if (generation !== this.presentationResultsGeneration) return;
+      if (isAccessLost(error)) {
+        this.presentationResults.set({ state: 'failed' });
+      } else {
+        this.loadPresentationResults(id);
+      }
+    });
+  }
+
+  private presentationResultsPath(presentationId: string): string {
+    return 'presentations/' + aqSegment(presentationId) + '/feedback-settings';
   }
 
   protected createPresentation(event: Event): void {
