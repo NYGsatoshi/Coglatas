@@ -1,4 +1,5 @@
 using System.Net;
+using Coglatas.Application.Admin;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.TenantAdministration;
 using Coglatas.Domain.Enums;
@@ -83,6 +84,71 @@ public sealed class TenantAdministrationHostedHttpTests
                 });
             });
 
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
+    public Task CookieRequiresTheCurrentPersistedSystemRole() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+            {
+                await using var host = await AdmissionHost.CreateAsync(database);
+                await WithDbAsync(host, async db =>
+                {
+                    (await db.Users.SingleAsync(row => row.Id == host.Actor.Id)).SystemRole = SystemRole.PlatformAdmin;
+                    await db.SaveChangesAsync();
+                });
+                await host.LoginAsync();
+                using (var current = await host.Client.GetAsync("/api/auth/me"))
+                {
+                    Assert.Equal(HttpStatusCode.OK, current.StatusCode);
+                }
+
+                await WithDbAsync(host, async db =>
+                {
+                    (await db.Users.SingleAsync(row => row.Id == host.Actor.Id)).SystemRole = SystemRole.User;
+                    await db.SaveChangesAsync();
+                });
+                using (var obsolete = await host.Client.GetAsync("/api/auth/me"))
+                {
+                    Assert.Equal(HttpStatusCode.Unauthorized, obsolete.StatusCode);
+                }
+
+                await host.LoginAsync();
+                using var renewed = await host.Client.GetAsync("/api/auth/me");
+                Assert.Equal(HttpStatusCode.OK, renewed.StatusCode);
+            });
+
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
+    public Task SystemRoleChangeRevokesThePreviousSessionAndAllowsFreshLogin() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+            {
+                await using var host = await AdmissionHost.CreateAsync(database);
+                await WithDbAsync(host, async db =>
+                {
+                    (await db.Users.SingleAsync(row => row.Id == host.Actor.Id)).SystemRole = SystemRole.PlatformAdmin;
+                    (await db.Users.SingleAsync(row => row.Id == host.ForeignRecipient.Id)).SystemRole = SystemRole.PlatformAdmin;
+                    await db.SaveChangesAsync();
+                });
+                await host.LoginAsync();
+
+                using var request = new HttpRequestMessage(HttpMethod.Patch, $"/api/admin/users/{host.Actor.Id}/system-role");
+                request.Content = JsonContent.Create(new ChangeSystemRoleRequest(SystemRole.User));
+                using var changed = await SendWithCsrfAsync(host.Client, request);
+                Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+                await WithDbAsync(host, async db =>
+                {
+                    var account = await db.Users.SingleAsync(row => row.Id == host.Actor.Id);
+                    var session = await db.Sessions.SingleAsync(row => row.UserId == account.Id);
+                    Assert.Equal(SystemRole.User, account.SystemRole);
+                    Assert.NotNull(session.RevokedAt);
+                });
+
+                await host.LoginAsync();
+                using var current = await host.Client.GetAsync("/api/auth/me");
+                Assert.Equal(HttpStatusCode.OK, current.StatusCode);
+            });
+
     private static async Task WithDbAsync(AdmissionHost host, Func<AppDbContext, Task> action)
     {
         await using var scope = host.Services.CreateAsyncScope();
@@ -94,6 +160,11 @@ public sealed class TenantAdministrationHostedHttpTests
     {
         using var request = new HttpRequestMessage(HttpMethod.Patch, "/api/tenant/settings");
         request.Content = JsonContent.Create(settings);
+        return await SendWithCsrfAsync(client, request);
+    }
+
+    private static async Task<HttpResponseMessage> SendWithCsrfAsync(HttpClient client, HttpRequestMessage request)
+    {
         using var csrf = await client.GetAsync("/api/security/csrf-token");
         csrf.EnsureSuccessStatusCode();
         var token = await csrf.Content.ReadFromJsonAsync<CsrfTokenResponse>();

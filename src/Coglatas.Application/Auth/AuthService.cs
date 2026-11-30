@@ -35,19 +35,35 @@ public sealed class AuthService(
             return Result<LoginResponse>.Failure(GenericLoginError);
         }
 
+        return await unitOfWork.ExecuteInTransactionAsync(
+            token => LoginAccountAsync(request, token), cancellationToken);
+    }
+
+    private async Task<Result<LoginResponse>> LoginAccountAsync(LoginRequest request, CancellationToken cancellationToken)
+    {
         var normalizedEmail = NormalizeEmail(request.Email);
         var user = await users.GetByNormalizedEmailAsync(normalizedEmail, cancellationToken);
-
-        if (user is not null && CanUserLogin(user) && IsLockedOut(user))
+        if (user is not null &&
+            (!await unitOfWork.LockCurrentAccountForSessionIssuanceAsync(user, cancellationToken) ||
+             !string.Equals(user.NormalizedEmail, normalizedEmail, StringComparison.Ordinal)))
         {
-            await auditLogger.LogSecurityAsync(
-                "LoginLockout",
-                "Login attempt rejected because the account is locked.",
-                LoginSecurityMetadata(user, request.Email),
-                SecurityEventSeverity.Warning,
-                cancellationToken);
-            await LogAndSaveAsync(user.Id, "LoginLockout", "User", user.Id, "Login attempt rejected because the account is locked.", cancellationToken);
-            return Result<LoginResponse>.Failure(GenericLoginError);
+            user = null;
+        }
+
+        if (user is not null && CanUserLogin(user))
+        {
+            NormalizeExpiredLockout(user);
+            if (IsLockedOut(user))
+            {
+                await auditLogger.LogSecurityAsync(
+                    "LoginLockout",
+                    "Login attempt rejected because the account is locked.",
+                    LoginSecurityMetadata(user, request.Email),
+                    SecurityEventSeverity.Warning,
+                    cancellationToken);
+                await LogAndSaveAsync(user.Id, "LoginLockout", "User", user.Id, "Login attempt rejected because the account is locked.", cancellationToken);
+                return Result<LoginResponse>.Failure(GenericLoginError);
+            }
         }
 
         if (user is null || !CanUserLogin(user))
@@ -59,7 +75,6 @@ public sealed class AuthService(
 
         if (!passwordHasher.VerifyPassword(user.PasswordHash, request.Password))
         {
-            NormalizeExpiredLockout(user);
             ApplyFailedLogin(user);
             await auditLogger.LogSecurityAsync("LoginFailure", "Invalid login attempt.", LoginSecurityMetadata(user, request.Email), SecurityEventSeverity.Warning, cancellationToken);
             if (IsLockedOut(user))
@@ -77,25 +92,15 @@ public sealed class AuthService(
             return Result<LoginResponse>.Failure(GenericLoginError);
         }
 
-        return await unitOfWork.ExecuteInTransactionAsync(async transactionToken =>
-        {
-            if (!await users.IsCurrentForSessionIssuanceAsync(user, transactionToken))
-            {
-                await auditLogger.LogSecurityAsync("LoginFailure", "Invalid login attempt.", LoginSecurityMetadata(user, request.Email), SecurityEventSeverity.Warning, transactionToken);
-                await LogAndSaveAsync(user.Id, "LoginFailure", "User", user.Id, "Invalid login attempt.", transactionToken);
-                return Result<LoginResponse>.Failure(GenericLoginError);
-            }
+        ResetFailedLoginState(user);
+        user.LastLoginAt = clock.UtcNow;
+        var session = CreateSession(user);
+        await sessions.AddAsync(session, cancellationToken);
+        await auditLogger.LogAsync(new AuditLogEntry(user.Id, "LoginSuccess", "User", user.Id, "User logged in."), cancellationToken);
+        await auditLogger.LogSecurityAsync("LoginSuccess", "User logged in.", LoginSecurityMetadata(user, request.Email), cancellationToken: cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
 
-            ResetFailedLoginState(user);
-            user.LastLoginAt = clock.UtcNow;
-            var session = CreateSession(user);
-            await sessions.AddAsync(session, transactionToken);
-            await auditLogger.LogAsync(new AuditLogEntry(user.Id, "LoginSuccess", "User", user.Id, "User logged in."), transactionToken);
-            await auditLogger.LogSecurityAsync("LoginSuccess", "User logged in.", LoginSecurityMetadata(user, request.Email), cancellationToken: transactionToken);
-            await unitOfWork.SaveChangesAsync(transactionToken);
-
-            return Result<LoginResponse>.Success(await ToLoginResponseAsync(user, session, transactionToken));
-        }, cancellationToken);
+        return Result<LoginResponse>.Success(await ToLoginResponseAsync(user, session, cancellationToken));
     }
 
     public async Task<Result<LoginResponse>> RegisterByInviteAsync(RegisterByInviteRequest request, CancellationToken cancellationToken = default)
@@ -218,7 +223,14 @@ public sealed class AuthService(
         }
 
         var existingUser = await users.GetByNormalizedEmailAsync(invite.NormalizedEmail, cancellationToken);
-        if (existingUser is not null && !CanUserLogin(existingUser))
+        if (existingUser is not null && !await unitOfWork.LockCurrentAccountForSessionIssuanceAsync(existingUser, cancellationToken))
+        {
+            return await RejectInviteAcceptanceAsync(GenericInviteError, "AccountChanged", invite, cancellationToken);
+        }
+
+        if (existingUser is not null &&
+            (!string.Equals(existingUser.NormalizedEmail, invite.NormalizedEmail, StringComparison.Ordinal) ||
+             !CanUserLogin(existingUser)))
         {
             return await RejectInviteAcceptanceAsync(
                 "Invite cannot be accepted for this account.",
@@ -263,11 +275,6 @@ public sealed class AuthService(
             if (existingWorkspaceMembership is { Status: MembershipStatus.Suspended })
             {
                 return await RejectInviteAcceptanceAsync(GenericInviteError, "WorkspaceMembershipUnavailable", invite, cancellationToken);
-            }
-
-            if (!await users.IsCurrentForSessionIssuanceAsync(existingUser, cancellationToken))
-            {
-                return await RejectInviteAcceptanceAsync(GenericInviteError, "AccountChanged", invite, cancellationToken);
             }
 
             ResetFailedLoginState(existingUser);

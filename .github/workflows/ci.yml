@@ -1066,6 +1066,11 @@ jobs:
           SYNCFUSION_LICENSE: compose-config-validation-placeholder
         run: bash scripts/security/test-scanner-harness.sh
 
+      - name: Test security runtime state contract
+        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.security_compose == 'true'
+        shell: bash
+        run: bash scripts/security/test-runtime-state.sh
+
       - name: Test SEC-04 Schemathesis contract
         if: needs.dotnet-build.outputs.security_compose == 'true'
         shell: bash

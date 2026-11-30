@@ -36,28 +36,6 @@ public sealed class UserRepository(AppDbContext dbContext) : IUserRepository
         return await dbContext.Users.AsNoTracking().Where(user => ids.Contains(user.Id) && user.DeletedAt == null && user.Status == UserStatus.Active).ToListAsync(cancellationToken);
     }
 
-    public async Task<bool> IsCurrentForSessionIssuanceAsync(User user, CancellationToken cancellationToken = default)
-    {
-        if (dbContext.Database.IsRelational())
-        {
-            if (dbContext.Database.CurrentTransaction is null)
-            {
-                throw new InvalidOperationException("Session issuance requires a transaction.");
-            }
-
-            await dbContext.Database.ExecuteSqlAsync(
-                $"SELECT 1 FROM users WHERE \"Id\" = {user.Id} FOR NO KEY UPDATE",
-                cancellationToken);
-        }
-
-        var current = await dbContext.Users.AsNoTracking().FirstOrDefaultAsync(
-            account => account.Id == user.Id && account.Status == UserStatus.Active && account.DeletedAt == null,
-            cancellationToken);
-        return current is not null && current.SessionGeneration == user.SessionGeneration &&
-            current.PasswordHash == user.PasswordHash && current.SystemRole == user.SystemRole &&
-            current.NormalizedEmail == user.NormalizedEmail;
-    }
-
     public async Task AddAsync(User user, CancellationToken cancellationToken = default)
     {
         await dbContext.Users.AddAsync(user, cancellationToken);
@@ -389,6 +367,56 @@ public sealed class EfUnitOfWork(
             ClearTaskCommandTracking();
             throw;
         }
+    }
+
+    public async Task<bool> LockCurrentAccountForSessionIssuanceAsync(User user, CancellationToken cancellationToken = default)
+    {
+        if (dbContext.Database.IsRelational())
+        {
+            await LockAccountRowAsync(user.Id, cancellationToken);
+        }
+
+        // Compare before refreshing: an already tracked account may predate a committed security change.
+        var entry = dbContext.Entry(user);
+        var persisted = await entry.GetDatabaseValuesAsync(cancellationToken);
+        if (persisted is null || persisted.GetValue<Guid>(nameof(User.SessionGeneration)) != user.SessionGeneration ||
+            persisted.GetValue<SystemRole>(nameof(User.SystemRole)) != user.SystemRole ||
+            persisted.GetValue<string>(nameof(User.PasswordHash)) != user.PasswordHash ||
+            persisted.GetValue<string>(nameof(User.NormalizedEmail)) != user.NormalizedEmail)
+        {
+            return false;
+        }
+
+        // Use current lockout and lifecycle fields as well as the validated credential snapshot.
+        entry.CurrentValues.SetValues(persisted);
+        entry.OriginalValues.SetValues(persisted);
+        entry.State = EntityState.Unchanged;
+        return true;
+    }
+
+    public async Task<bool> LockAndReloadAccountAsync(User user, CancellationToken cancellationToken = default)
+    {
+        if (!dbContext.Database.IsRelational())
+        {
+            return true;
+        }
+
+        await LockAccountRowAsync(user.Id, cancellationToken);
+        var entry = dbContext.Entry(user);
+        await entry.ReloadAsync(cancellationToken);
+        return entry.State != EntityState.Detached;
+    }
+
+    private async Task LockAccountRowAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("Account locking requires an active transaction.");
+        }
+
+        await dbContext.Database.ExecuteSqlAsync(
+            $"SELECT 1 FROM users WHERE \"Id\" = {userId} FOR NO KEY UPDATE",
+            cancellationToken);
     }
 
     public async Task LockInviteAcceptanceMembershipsAsync(

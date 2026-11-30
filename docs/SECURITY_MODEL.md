@@ -32,7 +32,24 @@ completed queue work; it is not proof of browser receipt or access. Pending,
 processing, retry, dead-lettered and cancelled work do not qualify the handoff.
 No production authorization, cancellation or outbox behavior changes.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5d441cc6c0793cde8d7fd09682e168c36806ac3d99e1ededceedcad88c258d5c -->
+
+### Security runtime scanner state
+
+The security runtime launcher creates a private temporary directory for each
+scanner lane. Stages read validated lifecycle data from that directory and
+derive scanner paths and the target from the runtime configuration.
+
+For manual staged runs, set `COGLATAS_SECURITY_RUNTIME_STATE_DIR` to a fresh
+absolute directory created with `mktemp -d` under a trusted temporary parent.
+Pass the same directory to preparation, scanner stages, and cleanup. A single
+`all` invocation can allocate its own directory.
+
 ## Security Foundation boundary (#1117-#1121 completed; #1122 exit candidate)
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 The ProjectIDE Domain now defines immutable security subject/resource/policy/
 compiler references, separate execution/outcome types and non-authoritative
@@ -104,7 +121,7 @@ qualification record; an unqualified implementation candidate is not completion.
 <!-- coderabbit-ai-generated-section:v1:8f78efb5d75f76dc5c9d3e9d87a0a289d7be73ea81b022aeba91472fba42d65e -->
 
 - Logout revokes the current session. Password changes keep the session that made the change and revoke the others.
-- Login and existing-account invite acceptance lock and recheck the account snapshot before issuing a session. Bulk revocation advances the account generation in the same database save as the security change. A session with an earlier generation cannot authenticate, even if the revocation query did not see it. After both cookie role claims match the persisted account role, the request identity receives the current role and its derived capabilities.
+- Login and existing-account invite acceptance take the same PostgreSQL account row lock as system role changes. They check the observed credentials and account generation against the stored account before issuing a session. A role change revokes previously issued sessions, and subsequent successful sign-ins receive the current role. Bulk revocation advances the account generation in the same database save as the security change. A session with an earlier generation cannot authenticate, even if the revocation query did not see it. After both cookie role claims match the persisted account role, the request identity receives the current role and its derived capabilities.
 - Apply migration `20261129000000_BindSessionsToAccountGeneration` with old app instances stopped. The migration revokes active sessions issued before the change, so existing users must sign in again.
 
 <!-- /coderabbit-ai-generated:v1 -->

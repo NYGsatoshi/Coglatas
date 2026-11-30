@@ -12,10 +12,6 @@ public interface IUserRepository
 
     Task<IReadOnlyList<User>> GetActiveByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<User>>([]);
 
-    /// <summary>Checks the credential and authority snapshot under a lock held through session issuance.</summary>
-    Task<bool> IsCurrentForSessionIssuanceAsync(User user, CancellationToken cancellationToken = default) =>
-        Task.FromResult(true);
-
     Task AddAsync(User user, CancellationToken cancellationToken = default);
 }
 
@@ -76,6 +72,14 @@ public interface IUnitOfWork
         Func<CancellationToken, Task<T>> operation,
         CancellationToken cancellationToken = default) =>
         operation(cancellationToken);
+
+    /// <summary>Checks the observed account under lock before refreshing it for session issuance.</summary>
+    Task<bool> LockCurrentAccountForSessionIssuanceAsync(User user, CancellationToken cancellationToken = default) =>
+        LockAndReloadAccountAsync(user, cancellationToken);
+
+    /// <summary>Locks and refreshes the account inside a role change transaction.</summary>
+    Task<bool> LockAndReloadAccountAsync(User user, CancellationToken cancellationToken = default) =>
+        Task.FromResult(true);
 
     /// <summary>
     /// Serializes Invite acceptance against concurrent administrative Tenant and
