@@ -141,6 +141,12 @@
               (click)="loadMore(versions, versionsPath(formId()))">{{ copy.moreVersions }}</button>
           }
         }
+        <div class="aq-question-order">
+          <button type="button" data-testid="aq-undo-question-edit" [disabled]="busy() || !questionUndo().length"
+            (click)="undoQuestionEdit()">{{ copy.undoQuestionEdit }}</button>
+          <button type="button" data-testid="aq-redo-question-edit" [disabled]="busy() || !questionRedo().length"
+            (click)="redoQuestionEdit()">{{ copy.redoQuestionEdit }}</button>
+        </div>
         <ul class="aq-list">
           @for (field of fields(); track field.fieldKey; let i = $index) {
             <li>

@@ -19,6 +19,8 @@ export const AQ_WORKSPACE_COPY = {
   incompatibleCorrection: '回答条件が変わっています。新しい版として公開するには、表記の訂正を選択解除してください。',
   correctionReasonRequired: '表記を訂正するときは理由を入力してください。',
   duplicateQuestion: '設問を複製',
+  undoQuestionEdit: '設問の変更を元に戻す',
+  redoQuestionEdit: '設問の変更をやり直す',
   optionLabel: '選択肢',
   addOption: '選択肢を追加',
   removeOption: '選択肢を削除',
