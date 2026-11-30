@@ -42,8 +42,8 @@ class MainNativeSecurityEvidenceTests(unittest.TestCase):
                         (provenance.WORKFLOW, observation.PRODUCER_WORKFLOW, observation.PLAN, observation.POLICY)}
         self.run = {'id': 10, 'run_attempt': 2, 'head_sha': SHA, 'head_branch': 'main', 'event': 'push',
                     'path': provenance.WORKFLOW, 'status': 'completed', 'conclusion': 'success', 'workflow_id': 20,
-                    'repository': {'id': 30, 'full_name': provenance.REPOSITORY},
-                    'head_repository': {'id': 30, 'full_name': provenance.REPOSITORY},
+                    'repository': {'id': provenance.REPOSITORY_ID, 'full_name': provenance.REPOSITORY},
+                    'head_repository': {'id': provenance.REPOSITORY_ID, 'full_name': provenance.REPOSITORY},
                     'created_at': '2026-10-09T00:00:00Z', 'updated_at': '2026-10-09T00:20:00Z'}
         self.jobs = [{'id': 40 + index, 'name': name, 'run_id': 10, 'run_attempt': 2, 'head_sha': SHA,
                       'status': 'completed', 'conclusion': 'success',
@@ -54,7 +54,7 @@ class MainNativeSecurityEvidenceTests(unittest.TestCase):
         self.artifact = {'id': 50, 'name': observation.ARTIFACT, 'expired': False,
                          'created_at': '2026-10-09T00:09:30Z', 'updated_at': '2026-10-09T00:09:30Z',
                          'expires_at': '2026-10-11T00:00:00Z',
-                         'workflow_run': {'id': 10, 'repository_id': 30, 'head_repository_id': 30,
+                         'workflow_run': {'id': 10, 'repository_id': provenance.REPOSITORY_ID, 'head_repository_id': provenance.REPOSITORY_ID,
                                           'head_sha': SHA, 'head_branch': 'main'}}
         self.members = self.fixture_members()
         self.write_archive()
@@ -159,6 +159,15 @@ class MainNativeSecurityEvidenceTests(unittest.TestCase):
             self.run[key] = value
             with self.subTest(key=key, value=value), self.assertRaises(ValueError): self.resolve()
             self.run = original
+
+    def test_matching_repository_names_with_wrong_ids_are_rejected(self):
+        for key in ('repository', 'head_repository'):
+            for identity in (30, True, str(provenance.REPOSITORY_ID)):
+                original = deepcopy(self.run)
+                self.run[key]['id'] = identity
+                with self.subTest(key=key, identity=identity), self.assertRaises(ValueError):
+                    self.resolve()
+                self.run = original
 
     def test_required_jobs_and_exact_upload_step_must_succeed_in_one_attempt(self):
         for mutation in ('missing-job', 'wrong-attempt', 'wrong-sha', 'failed', 'no-upload', 'duplicate-upload',

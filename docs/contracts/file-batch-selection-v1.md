@@ -11,7 +11,13 @@ Issue #348 defines a Files-page selection surface without treating browser row I
 
 ## Batch actions
 
-`POST /api/files/selection-snapshots/{selectionSnapshotId}/delete` consumes a snapshot once. It reuses the existing single-file delete command for every captured identity, which reloads and reauthorizes each FileObject at execution. The response reports attempted, succeeded, and failed counts; deletion is explicitly best-effort and non-atomic.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e48b29f0d2130e56c5d10bcd6cbd6f1d079b9da404cab044325866d37c9584af -->
+
+`POST /api/files/selection-snapshots/{selectionSnapshotId}/delete` consumes a snapshot once and rechecks current File inventory visibility. It reuses the existing single-file delete command for each still-visible identity; the command reloads and reauthorizes the FileObject. An unavailable selection gets a generic failure without a FileObject ID and is skipped by the delete command. Counts still account for the full selection, and deletion is best-effort and non-atomic.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Deletion remains a soft delete. The dialog states the exact count and that recovery follows the organization's policy. It must not promise a browser restore action.
 

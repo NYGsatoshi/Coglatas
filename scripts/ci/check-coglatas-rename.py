@@ -13,11 +13,13 @@ import subprocess
 import sys
 import unicodedata
 import zipfile
+from bisect import bisect_left
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
 PATENT_DIRECTORY: str | None = None
+MAX_REPORTED_FINDINGS = 100
 
 # Explicit ASCII case classes implement case-insensitive policy without storing
 # retired names as product prose. These are ordinary, reviewable regex patterns;
@@ -322,6 +324,16 @@ def external_spans(path: str, text: str) -> list[tuple[int, int]]:
 def inspect_text(relative: str, text: str) -> tuple[list[Finding], int]:
     findings = []
     external_matches = 0
+    newlines: list[int] | None = None
+
+    def report_content(offset: int) -> None:
+        nonlocal newlines
+        if newlines is None:
+            newlines = [match.start() for match in re.finditer("\n", text)]
+        preceding = bisect_left(newlines, offset)
+        previous_newline = newlines[preceding - 1] if preceding else -1
+        findings.append(Finding(relative, "content", preceding + 1, offset - previous_newline))
+
     approved = external_spans(relative, text)
     normalized, origins = policy_text(text)
     for match in RETIRED_NAMES.finditer(normalized):
@@ -330,9 +342,7 @@ def inspect_text(relative: str, text: str) -> tuple[list[Finding], int]:
         if any(start <= original_start and original_end <= end for start, end in approved):
             external_matches += 1
             continue
-        line = text.count("\n", 0, original_start) + 1
-        column = original_start - text.rfind("\n", 0, original_start)
-        findings.append(Finding(relative, "content", line, column))
+        report_content(original_start)
     # Valid JSON can spell letters with escapes. Inspect decoded string atoms
     # too, but report only matches crossing an escape to avoid duplicate raw
     # findings. Exception spans and diagnostics remain anchored to raw text.
@@ -359,9 +369,7 @@ def inspect_text(relative: str, text: str) -> tuple[list[Finding], int]:
             if any(left <= start and end <= right for left, right in approved):
                 external_matches += 1
                 continue
-            line = text.count("\n", 0, start) + 1
-            column = start - text.rfind("\n", 0, start)
-            findings.append(Finding(relative, "content", line, column))
+            report_content(start)
     return findings, external_matches
 
 
@@ -469,9 +477,11 @@ def main() -> int:
           f"patent-files={result.patent_files}, classified-external-matches={result.external_matches}, "
           f"archive-members={result.archive_members}")
     if result.findings:
-        for finding in result.findings:
+        for finding in result.findings[:MAX_REPORTED_FINDINGS]:
             location = f"{finding.path}:{finding.line}:{finding.column}" if finding.line else finding.path
             print(f"FAIL {finding.kind}: {location}")
+        if len(result.findings) > MAX_REPORTED_FINDINGS:
+            print(f"LegacyNameGuard: {len(result.findings) - MAX_REPORTED_FINDINGS} additional finding(s) omitted")
         print(f"LegacyNameGuard FAIL: {len(result.findings)} finding(s)")
         return 1
     print("LegacyNameGuard PASS: no retired product names in checkout paths or text")

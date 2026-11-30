@@ -14,6 +14,7 @@ from io import BytesIO
 from pathlib import Path
 from common import PerformanceContractError
 from diagnostic_json import decode_json, load_json
+from github_repository import REPOSITORY
 
 ROOT = Path(__file__).resolve().parents[2]
 RULE_PATH = ROOT / 'performance/diagnostic-zero-measurement-recovery.json'
@@ -91,8 +92,10 @@ def validate(rule, proof, replacement, archive_bytes, log_bytes, phase='before-d
     require(re.fullmatch(r'[0-9a-f]{40}', replacement['fixedCollectorCommit']), 'fixed collector commit')
     require(replacement['branch'] == 'diagnostics/' + replacement['diagnosticId']
             and replacement['branch'] != predecessor['branch'], 'replacement branch')
-    require(replacement['declarationReference'].startswith('https://github.com/NYGsatoshi/Coglatas/pull/1046#issuecomment-'), 'new declaration reference')
-    require(replacement['declarationReference'] != 'https://github.com/NYGsatoshi/Coglatas/pull/1046#issuecomment-6047988386', 'reused declaration reference')
+    comment = re.fullmatch(rf'https://github\.com/{re.escape(REPOSITORY)}/pull/1046#issuecomment-([1-9][0-9]*)',
+                           replacement['declarationReference'])
+    require(comment is not None, 'new declaration reference')
+    require(comment[1] != '6047988386', 'reused declaration reference')
     require(replacement['immutableDigest'] == declaration_digest(replacement), 'declaration digest')
     require(phase in {'before-dispatch', 'in-run'}, 'validation phase')
     recovery_runs = proof['replacementDispatchRuns']
