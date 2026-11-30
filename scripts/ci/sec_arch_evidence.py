@@ -16,6 +16,7 @@ import stat
 import subprocess
 import xml.etree.ElementTree as ET
 
+from ci_safe_xml import parse_xml_bytes
 from sec_arch_assembly_binding import capture_assemblies, SIX_ASSEMBLY_SCOPE
 from sec_arch_http_theory_cases import THEORY_CASES, case_id
 
@@ -386,7 +387,7 @@ def observed_trx(data: bytes, now: datetime, expected_methods: dict[str, int] | 
         raise ValueError("Expected verifier catalogue invalid.")
     if len(data) > MAX_TRX_BYTES or re.search(br"<!\s*(?:DOCTYPE|ENTITY)\b", data, re.I):
         raise ValueError("Unbounded or unsupported XML input.")
-    root = ET.fromstring(data)
+    root = parse_xml_bytes(data)
     if root.tag != "{" + NS["t"] + "}TestRun":
         raise ValueError("Unsupported TRX namespace.")
     times = root.find("t:Times", NS)
