@@ -17,6 +17,8 @@ public sealed record AqQrArtifact<T>(T Value, AqQrArtifactFormat Format);
 
 public sealed partial class AqSurveyManagementService
 {
+    private const string QrGenerationAction = "aq.distribution.qr.generate";
+
     public Task<Result<AqChangedCode>> ChangeProgramCodeAsync(
         Guid eventId, AqChangeCodeRequest request, bool rotate, CancellationToken cancellationToken) =>
         WriteEventAsync(eventId, Manage, async (scope, token) =>
@@ -100,7 +102,7 @@ public sealed partial class AqSurveyManagementService
             return Failure<T>(result.ErrorDetail!);
 
         var artifact = result.Value!;
-        await audit.LogAsync(new AuditLogEntry(scope.Actor, "aq.distribution.qr.generate", entityType, entityId,
+        await audit.LogAsync(new AuditLogEntry(scope.Actor, QrGenerationAction, entityType, entityId,
             WorkspaceId: scope.Project.WorkspaceId, GroupId: scope.Project.GroupId, ProjectId: scope.Project.Id,
             Metadata: new Dictionary<string, object?>
             {

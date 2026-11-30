@@ -16,6 +16,7 @@ import { AQ_PRESENTATION_COPY } from './aq-presentation-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqDesignPreview } from './aq-design-preview';
 import { currentSurveyOrderAlgorithmVersion } from './aq-attempt-order';
+import { AqQrHistory } from './aq-qr-history';
 import { AqQrShare } from './aq-qr-share';
 import { formatReceptionTime, receptionInstant } from './aq-reception-time';
 import { AqQuestionSettingChange, AqQuestionSettings, validQuestionSettings } from './aq-question-settings';
@@ -215,7 +216,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AqDesignPreview, AqParticipantEditor, AqQrShare, AqQuestionSettings, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, RouterLink],
+  imports: [AqDesignPreview, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, RouterLink],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })
@@ -1623,6 +1624,10 @@ export class AqManagement {
 
   protected presentationTitle(id: string): string {
     return this.presentations.items().find(row => row.presentation.id === id)?.presentation.title ?? '発表';
+  }
+
+  protected campaignQrHistoryPath(): string {
+    return 'survey-campaigns/' + aqSegment(this.campaignId()) + '/qr-history';
   }
 
   protected eventPath(): string {
