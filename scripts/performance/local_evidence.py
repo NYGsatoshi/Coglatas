@@ -11,6 +11,7 @@ from compare import compare_documents
 from db_gate import validate_capture
 from environment_class import environment_class, digest as class_digest
 from diagnostic_json import load_json
+from github_repository import REPOSITORY
 from local_support import ROOT, SHA, DIGEST, LocalError, digest, identities, invoke, sha256, utc
 
 spec = importlib.util.spec_from_file_location("local_db_compare", ROOT / "scripts/performance/db-compare.py")
@@ -47,14 +48,14 @@ def approval(value):
             stage="policy")
     approver = value["approver"]
     require(approver == "NYGsatoshi" and
-            re.fullmatch(r"https://github.com/NYGsatoshi/Coglatas/(?:pull|issues)/[0-9]+(?:#[a-z0-9-]+)?",
+            re.fullmatch(rf"https://github\.com/{re.escape(REPOSITORY)}/(?:pull|issues)/[0-9]+(?:#[a-z0-9-]+)?",
                          value["reference"]) is not None, stage="policy")
     utc(value["approvedAtUtc"])
 
 def policy(root=ROOT):
     value = load_json(root / "performance/local-policy.json")
     require(set(value) == POLICY_FIELDS and value["schemaVersion"] == 1 and
-            value["phase"] == "staged" and value["repository"] == "NYGsatoshi/Coglatas" and
+            value["phase"] == "staged" and value["repository"] == REPOSITORY and
             value["signatureNamespace"] == "coglatas-local-performance-v1" and
             type(value["maximumBundleBytes"]) is int and 0 < value["maximumBundleBytes"] <= 134217728,
             stage="policy")

@@ -18,7 +18,7 @@ public sealed record AttachmentResponse(
     string OriginalFileName,
     string ContentType,
     long FileSize,
-    Guid UploadedByUserId,
+    Guid? UploadedByUserId,
     DateTimeOffset CreatedAt,
     DateTimeOffset? DeletedAt);
 
