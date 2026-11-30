@@ -8,6 +8,8 @@ namespace Coglatas.Application.Forms.SurveyManagement;
 public sealed record AqChangeCodeRequest(long ExpectedVersionNo, string? Reason);
 public sealed record AqChangedCode(long VersionNo, string State,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EntryRef);
+public sealed record AqProgramQrEntry(string EntryRef, string? Title);
+
 public sealed record AqPresentationQrEntry(string Title, string EntryRef);
 
 public sealed partial class AqSurveyManagementService
@@ -60,11 +62,11 @@ public sealed partial class AqSurveyManagementService
             return Success(new AqChangedCode(target.VersionNo, rotate ? "active" : "revoked", replacement));
         }, cancellationToken);
 
-    public async Task<Result<string>> ReadProgramQrEntryAsync(Guid eventId, CancellationToken cancellationToken)
+    public async Task<Result<AqProgramQrEntry>> ReadProgramQrEntryAsync(Guid eventId, CancellationToken cancellationToken)
     {
         var scope = await RequireEventAsync(eventId, Manage, cancellationToken);
         if (!scope.IsSuccess)
-            return Failure<string>(scope.ErrorDetail!);
+            return Failure<AqProgramQrEntry>(scope.ErrorDetail!);
 
         var binding = await store.FindAsync<SurveyPublicCode>(
             row => row.EventId == eventId && row.RevokedAtUtc == null, cancellationToken);
@@ -73,13 +75,14 @@ public sealed partial class AqSurveyManagementService
             code.Any(character => character is not (>= '0' and <= '9' or >= 'a' and <= 'f')) ||
             !string.Equals(AqPublicSurveyService.Hash(code), binding.CodeDigest, StringComparison.Ordinal))
         {
-            return NotFound<string>();
+            return NotFound<AqProgramQrEntry>();
         }
 
         // Use the public program's current eligibility, including publication and revocation.
-        return await publicSurveys.ReadProgramAsync(code, cursor: null, pageSize: 1, cancellationToken) is null
-            ? NotFound<string>()
-            : Success(code);
+        var program = await publicSurveys.ReadProgramAsync(code, cursor: null, pageSize: 1, cancellationToken);
+        return program is null
+            ? NotFound<AqProgramQrEntry>()
+            : Success(new AqProgramQrEntry(code, program.Title));
     }
 
     public async Task<Result<IReadOnlyList<AqPresentationQrEntry>>> ListQrEntriesAsync(

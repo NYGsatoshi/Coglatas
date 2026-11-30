@@ -872,9 +872,11 @@ export class AqManagement {
     }));
   }
 
-  protected downloadProgramQr(format: 'png' | 'svg'): void {
+  protected downloadProgramQr(format: 'png' | 'svg' | 'pdf', layout?: string): void {
     if (!this.data()?.settings.programPublished) return;
-    this.act(this.api.download(this.eventPath() + '/program-code/qr-export', { format }),
+    const params: Record<string, string> = { format };
+    if (format === 'pdf' && layout === 'poster') params['layout'] = layout;
+    this.act(this.api.download(this.eventPath() + '/program-code/qr-export', params),
       this.copy.programQrSaved, blob => this.saveQrBlob(blob, 'event-program-qr.' + format), false);
   }
 
