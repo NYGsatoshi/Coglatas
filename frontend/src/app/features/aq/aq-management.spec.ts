@@ -1,9 +1,10 @@
+import { signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { Observable, of, Subject, throwError } from 'rxjs';
+import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade, type RealtimeCatchUpCallback } from '../../core/realtime/realtime.facade';
 import { AqApi, SurveyField } from './aq-api';
@@ -20,6 +21,7 @@ describe('AqManagement workspace navigation', () => {
   const memberReader = vi.fn(() => of([]));
   const download = vi.fn();
   let catchUp: RealtimeCatchUpCallback;
+  let clearReportCount: () => void;
   let programPublished = false;
   let shareCode = 'a';
   const surveyUrl = () => 'https://example.test/app/aq/surveys/' + shareCode.repeat(64);
@@ -69,10 +71,18 @@ describe('AqManagement workspace navigation', () => {
       providers: [
         provideRouter([{ path: 'manage/:eventId', component: AqManagement }]),
         { provide: AqApi, useValue: { read, command, download, eventScope: () => of({ projectId: 'project' }), projectWorkspaceMembers: memberReader } },
-        { provide: RealtimeFacade, useValue: { registerCatchUp: (_owner: string, callback: RealtimeCatchUpCallback) => {
-          catchUp = callback;
-          return () => {};
-        } } },
+        { provide: RealtimeFacade, useValue: {
+          registerCatchUp: (owner: string, callback: RealtimeCatchUpCallback) => {
+            if (owner.startsWith('aq-draft')) catchUp = callback;
+            return () => {};
+          },
+          registerProtectedStateClearer: (_owner: string, callback: () => void) => {
+            clearReportCount = callback;
+            return () => {};
+          },
+          initialSynchronizationSettled: signal(false),
+          durableEvents$: EMPTY,
+        } },
       ],
     });
   });
@@ -1334,6 +1344,49 @@ describe('AqManagement workspace navigation', () => {
     harness.detectChanges();
     expect(harness.routeNativeElement!.querySelector('[data-testid="aq-presentation-results"]')!.textContent)
       .not.toContain('発表全体の結果閲覧を再開');
+  });
+
+  it('displays only the authorized report count for the selected target and clears protected state', async () => {
+    const firstTarget = { id: 'first-target', campaignId: 'campaign', presentationId: 'presentation', versionNo: 3,
+      settings: { enabled: true, resultsStopped: false } };
+    const secondTarget = { ...firstTarget, id: 'second-target' };
+    const stoppedTarget = { ...firstTarget, id: 'stopped-target', settings: { ...firstTarget.settings, resultsStopped: true } };
+    const first = new Subject<{ unresolvedReportCount: number }>();
+    const second = new Subject<{ unresolvedReportCount: number }>();
+    const denied = { ...firstTarget, id: 'denied-target' };
+    const countPath = (id: string) => 'presentations/presentation/survey-targets/' + id + '/feedback-report-count';
+    read.mockImplementation(path => {
+      if (path === 'survey-campaigns/campaign/targets') return of({ items: [firstTarget, secondTarget, denied, stoppedTarget] });
+      if (path === countPath(firstTarget.id)) return first;
+      if (path === countPath(secondTarget.id)) return second;
+      if (path === countPath(denied.id)) return throwError(() => new HttpErrorResponse({ status: 404 }));
+      return readDefault(path);
+    });
+
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const count = () => harness.routeNativeElement!.querySelector('[data-testid="aq-target-report-count"]')?.textContent?.trim();
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', firstTarget.id);
+    first.next({ unresolvedReportCount: 2 });
+    harness.detectChanges();
+    expect(count()).toMatch(/2$/);
+    clearReportCount();
+    harness.detectChanges();
+    expect(count()).toBeUndefined();
+
+    select(harness, 'aq-target', secondTarget.id);
+    first.next({ unresolvedReportCount: 99 });
+    harness.detectChanges();
+    expect(count()).toBeUndefined();
+    second.next({ unresolvedReportCount: 0 });
+    harness.detectChanges();
+    expect(count()).toMatch(/0$/);
+
+    select(harness, 'aq-target', denied.id);
+    expect(count()).toBeUndefined();
+    select(harness, 'aq-target', stoppedTarget.id);
+    expect(count()).toBeUndefined();
+    expect(read).not.toHaveBeenCalledWith(countPath(stoppedTarget.id));
   });
 
   it('edits reception in the Event time zone and saves an inherited target boundary', async () => {

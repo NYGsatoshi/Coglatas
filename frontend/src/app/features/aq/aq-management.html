@@ -667,6 +667,9 @@
               </form>
             }
             @if (target.id === targetId()) {
+              @if (!event.settings.resultsStopped && !target.settings.resultsStopped) {
+                <app-aq-target-report-count [presentationId]="target.presentationId" [targetId]="target.id" />
+              }
               <div class="aq-panel aq-actions">
                 @if (target.settings.receptionStopped !== undefined) {
                   <button type="button" [disabled]="busy()" (click)="updateTargetSettings(target, {receptionStopped: !target.settings.receptionStopped})">
