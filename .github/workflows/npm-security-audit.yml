@@ -105,31 +105,28 @@ jobs:
           NPM_CONFIG_ALLOW_GIT: none
           NPM_CONFIG_ALLOW_REMOTE: none
         run: |
-          set -uo pipefail
-          report_dir="$GITHUB_WORKSPACE/artifacts/npm-audit"
-          mkdir -p "$report_dir"
+          set -euo pipefail
+          evidence_dir="$(mktemp -d "$RUNNER_TEMP/npm-audit.XXXXXXXX")"
+          report_dir="$evidence_dir/reports"
+          mkdir "$report_dir"
+          echo "evidence_dir=$evidence_dir" >> "$GITHUB_OUTPUT"
 
-          mapfile -d '' lockfiles < <(
-            find . -name package-lock.json \
-              -not -path '*/node_modules/*' \
-              -print0 | sort -z
-          )
+          # The zero-based position in this inventory identifies each report.
+          find . -name package-lock.json \
+            -not -path '*/node_modules/*' \
+            -printf '%h\0' | sort -z > "$evidence_dir/scopes"
+          mapfile -d '' package_dirs < "$evidence_dir/scopes"
+          test "${#package_dirs[@]}" -gt 0
 
           audit_failed=0
-          for lockfile in "${lockfiles[@]}"; do
-            package_dir="$(dirname "$lockfile")"
+          for index in "${!package_dirs[@]}"; do
+            package_dir="${package_dirs[index]}"
             relative_dir="${package_dir#./}"
-            if [ "$relative_dir" = "." ] || [ -z "$relative_dir" ]; then
-              relative_dir="root"
-            fi
-            report_name="$(printf '%s' "$relative_dir" | tr '/ ' '__')"
-            report_path="$report_dir/${report_name}.json"
+            report_path="$report_dir/$index.json"
 
             echo "::group::npm audit: $relative_dir"
-            set +e
-            npm --prefix "$package_dir" audit --package-lock-only --json > "$report_path"
-            status=$?
-            set -e
+            status=0
+            npm --prefix "$package_dir" audit --package-lock-only --json > "$report_path" || status=$?
 
             node - "$relative_dir" "$report_path" <<'NODE'
           const fs = require('node:fs');
@@ -161,22 +158,25 @@ jobs:
           echo "vulnerabilities_found=$audit_failed" >> "$GITHUB_OUTPUT"
 
       - name: Upload npm audit reports
-        if: always()
+        if: always() && steps.audit.outputs.evidence_dir != ''
         # The baseline check below remains authoritative if artifact storage
         # is unavailable or its quota is exhausted.
         continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: npm-audit-reports
-          path: artifacts/npm-audit/*.json
+          path: ${{ steps.audit.outputs.evidence_dir }}
           if-no-files-found: warn
 
       - name: Enforce npm High/Critical baseline
         shell: bash
+        env:
+          EVIDENCE_DIR: ${{ steps.audit.outputs.evidence_dir }}
         run: |
           node scripts/ci/check-npm-audit-baseline.mjs \
-            artifacts/npm-audit \
-            scripts/ci/npm-audit-baseline.json
+            "$EVIDENCE_DIR/reports" \
+            scripts/ci/npm-audit-baseline.json \
+            "$EVIDENCE_DIR/scopes"
 
       - name: Report accepted npm audit debt
         if: steps.audit.outputs.vulnerabilities_found == '1'

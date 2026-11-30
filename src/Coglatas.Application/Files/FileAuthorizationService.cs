@@ -14,34 +14,13 @@ public sealed class FileAuthorizationService(
     IConversationAuthorizationService conversations,
     IChannelAuthorizationService channels,
     IWorkspaceAuthorizationService workspaces,
-    IFileAccessGrantRepository? accessGrants = null) : IFileAuthorizationService
+    IFileAccessGrantRepository? accessGrants = null,
+    ConversationAdmission? conversationAdmission = null) : IFileAuthorizationService
 {
     public async Task<bool> CanUploadAttachment(Guid userId, AttachmentOwnerType ownerType, Guid ownerId, CancellationToken cancellationToken = default)
     {
         var owner = await files.ResolveOwnerAsync(ownerType, ownerId, cancellationToken);
-        if (owner is null)
-        {
-            return false;
-        }
-
-        if (owner.ProjectId.HasValue)
-        {
-            // Project visibility is a read/discovery input. File mutation must
-            // use the explicit Project contribution boundary.
-            return await projects.CanContributeProject(userId, owner.ProjectId.Value, cancellationToken);
-        }
-
-        if (owner.ConversationId.HasValue)
-        {
-            return await conversations.CanSendMessage(userId, owner.ConversationId.Value, cancellationToken);
-        }
-
-        if (owner.ChannelId.HasValue)
-        {
-            return await channels.CanPostToChannel(userId, owner.ChannelId.Value, cancellationToken);
-        }
-
-        return await workspaces.CanContributeWorkspace(userId, owner.WorkspaceId, cancellationToken);
+        return owner is not null && await CanMutateOwnerAsync(userId, owner, cancellationToken);
     }
 
     public Task<bool> CanViewWorkspaceFiles(Guid userId, Guid workspaceId, CancellationToken cancellationToken = default)
@@ -178,12 +157,17 @@ public sealed class FileAuthorizationService(
     {
         if (owner.ProjectId.HasValue)
         {
+            // File mutations require Project contribution, not just visibility.
             return await projects.CanContributeProject(userId, owner.ProjectId.Value, cancellationToken);
         }
 
         if (owner.ConversationId.HasValue)
         {
-            return await conversations.CanSendMessage(userId, owner.ConversationId.Value, cancellationToken);
+            return await conversations.CanSendMessage(userId, owner.ConversationId.Value, cancellationToken) &&
+                   (owner.ConversationType != ConversationType.WorkspaceChannel ||
+                    conversationAdmission is not null &&
+                    await conversationAdmission.CanPostWorkspaceChannelAsync(
+                        userId, owner.ConversationId.Value, owner.WorkspaceId, threadRootMessageId: null, cancellationToken));
         }
 
         if (owner.ChannelId.HasValue)

@@ -238,6 +238,10 @@ jobs:
                     'scan_log_opts="${merge_base}..${PR_HEAD_SHA}"',
                     workflow,
                 )
+                self.assertTrue(guard.workflow_triggers(workflow, "merge_group"))
+                self.assertIn("MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}", workflow)
+                self.assertIn('git merge-base --is-ancestor "$MERGE_GROUP_BASE_SHA" "$GITHUB_SHA"', workflow)
+                self.assertIn('scan_log_opts="${MERGE_GROUP_BASE_SHA}..${GITHUB_SHA}"', workflow)
                 self.assertIn('--log-opts="$scan_log_opts"', workflow)
 
 
