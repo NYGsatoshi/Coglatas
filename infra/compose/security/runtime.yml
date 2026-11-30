@@ -13,7 +13,8 @@ services:
     working_dir: /src
     volumes: !reset []
     environment:
-      NUGET_PACKAGES: /root/.nuget/packages
+      # Let the selected image use the same package store as its build-time tool restore.
+      NUGET_PACKAGES: !reset null
     command: >
       bash -lc "dotnet ef database update
       --project src/Coglatas.Infrastructure
@@ -25,8 +26,6 @@ services:
     build: !reset null
     image: ${COGLATAS_SECURITY_RUNTIME_IMAGE:?COGLATAS_SECURITY_RUNTIME_IMAGE is required}
     working_dir: /src/src/Coglatas.Web
-    environment:
-      NUGET_PACKAGES: /root/.nuget/packages
     volumes: !reset []
     healthcheck: !reset null
     command: >
