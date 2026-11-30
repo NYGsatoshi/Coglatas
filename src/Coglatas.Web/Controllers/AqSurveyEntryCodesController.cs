@@ -47,38 +47,44 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
     public async Task<IActionResult> ShareProgramQr(Guid eventId, CancellationToken ct)
     {
-        var artifact = await GenerateProgramQrAsync(eventId, AqQrArtifactFormat.Preview, entry => WithQrOrigin(origin =>
+        if (!configuration.GetValue<bool>("AQ:EnablePublicSurveys"))
+            return Respond(Result<AqProgramQrShare>.Failure(new ApplicationErrorDetail("NotFound", "The resource was not found.")));
+
+        var artifact = await service.GenerateProgramQrArtifactAsync(eventId, entry =>
         {
-            var url = ProgramUrl(origin, entry.EntryRef);
-            return Ok(ApiEnvelope.Success(HttpContext,
-                new AqProgramQrShare(entry.Title, url, Convert.ToBase64String(AqQrDocuments.Png(url)))));
-        }), ct);
-        return RespondQr(artifact);
+            if (!TryGetOrigin(out var origin))
+                return InvalidQr("InvalidStateTransition", "A trusted public application origin is required.");
+
+            var url = new Uri(origin, "/app/aq/events/" + entry.EntryRef).AbsoluteUri;
+            var response = Ok(ApiEnvelope.Success(HttpContext,
+                new AqProgramQrShare(entry.Title ?? string.Empty, url, Convert.ToBase64String(AqQrDocuments.Png(url)))));
+            return GeneratedQr(response, AqQrArtifactFormat.Preview);
+        }, ct);
+        return RespondArtifact(artifact);
     }
 
     [HttpGet("events/{eventId:guid}/program-code/qr-export")]
     [ProducesResponseType<Stream>(StatusCodes.Status200OK, "image/png", "image/svg+xml", "application/pdf")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
-    public async Task<IActionResult> ExportProgramQr(Guid eventId, string format, CancellationToken ct, string? layout = null)
+    public async Task<IActionResult> ExportProgramQr(Guid eventId, CancellationToken ct, string format = "png", string? layout = null)
     {
-        if (ExportFormat(format) is not { } export || PrintLayout(layout, export) is not { } printLayout)
-            return Respond(Result<byte[]>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select a QR format and a supported PDF layout.")));
-        var artifact = await GenerateProgramQrAsync(eventId, export, entry => WithQrOrigin(origin =>
+        if (!configuration.GetValue<bool>("AQ:EnablePublicSurveys"))
+            return Respond(Result<byte[]>.Failure(new ApplicationErrorDetail("NotFound", "The resource was not found.")));
+
+        var artifact = await service.GenerateProgramQrArtifactAsync(eventId, entry =>
         {
-            var title = entry.Title.Length == 0 ? "Event program" : $"Event program: {entry.Title}";
-            return RenderQrExport(export, [(title, ProgramUrl(origin, entry.EntryRef))], "event-program-qr", printLayout);
-        }), ct);
-        return RespondQr(artifact);
+            var exportFormat = ParseExportFormat(format);
+            if (exportFormat is null || !SupportsLayout(exportFormat.Value, layout))
+                return InvalidQr("ValidationFailed", "Select a QR format and a supported PDF layout.");
+            if (!TryGetOrigin(out var origin))
+                return InvalidQr("InvalidStateTransition", "A trusted public application origin is required.");
+
+            var url = new Uri(origin, "/app/aq/events/" + entry.EntryRef).AbsoluteUri;
+            var title = string.IsNullOrWhiteSpace(entry.Title) ? "Event program" : $"Event program: {entry.Title}";
+            return ExportArtifact(exportFormat.Value, [(title, url)], "event-program-qr", layout);
+        }, ct);
+        return RespondArtifact(artifact);
     }
-
-    private Task<Result<IActionResult>> GenerateProgramQrAsync(Guid eventId, AqQrArtifactFormat format,
-        Func<AqProgramQrEntry, Result<IActionResult>> generate, CancellationToken ct) =>
-        configuration.GetValue<bool>("AQ:EnablePublicSurveys")
-            ? service.GenerateProgramQrArtifactAsync(eventId, format, generate, ct)
-            : Task.FromResult(Result<IActionResult>.Failure(new ApplicationErrorDetail("NotFound", "The resource was not found.")));
-
-    private static string ProgramUrl(Uri origin, string entryRef) =>
-        new Uri(origin, "/app/aq/events/" + entryRef).AbsoluteUri;
 
     [HttpPost("survey-targets/{targetId:guid}/public-code/rotate")]
     [ProducesResponseType<ApiSuccessEnvelope<AqChangedCode>>(StatusCodes.Status200OK, "application/json")]
@@ -110,15 +116,18 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
         if (targetId == Guid.Empty)
             return Respond(Result<AqQrShare>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select a survey target.")));
 
-        var artifact = await service.GenerateSurveyQrArtifactAsync(campaignId, targetId, AqQrArtifactFormat.Preview,
-            entries => WithQrOrigin(origin =>
-            {
-                var entry = entries.Single();
-                var url = SurveyUrl(origin, entry.EntryRef);
-                return Ok(ApiEnvelope.Success(HttpContext,
-                    new AqQrShare(entry.Title, url, Convert.ToBase64String(AqQrDocuments.Png(url)))));
-            }), ct);
-        return RespondQr(artifact);
+        var artifact = await service.GenerateSurveyQrArtifactAsync(campaignId, targetId, entries =>
+        {
+            if (!TryGetOrigin(out var origin))
+                return InvalidQr("InvalidStateTransition", "A trusted public application origin is required.");
+
+            var entry = entries.Single();
+            var url = SurveyUrl(origin, entry.EntryRef);
+            var response = Ok(ApiEnvelope.Success(HttpContext,
+                new AqQrShare(entry.Title, url, Convert.ToBase64String(AqQrDocuments.Png(url)))));
+            return GeneratedQr(response, AqQrArtifactFormat.Preview);
+        }, ct);
+        return RespondArtifact(artifact);
     }
 
     [HttpGet("survey-campaigns/{campaignId:guid}/qr-export")]
@@ -127,33 +136,36 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status413PayloadTooLarge, "application/json")]
     public async Task<IActionResult> ExportQr(Guid campaignId, string format, Guid? targetId, CancellationToken ct, string? layout = null)
     {
-        if (ExportFormat(format) is not { } export || (export != AqQrArtifactFormat.Pdf && !targetId.HasValue) ||
-            PrintLayout(layout, export) is not { } printLayout)
+        var exportFormat = ParseExportFormat(format);
+        if (exportFormat is null || (exportFormat != AqQrArtifactFormat.Pdf && !targetId.HasValue) ||
+            !SupportsLayout(exportFormat.Value, layout))
             return Respond(Result<byte[]>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select a QR format, a supported PDF layout and any required target.")));
-        var artifact = await service.GenerateSurveyQrArtifactAsync(campaignId, targetId, export,
-            entries => WithQrOrigin(origin => RenderQrExport(export,
-                entries.Select(row => (row.Title, SurveyUrl(origin, row.EntryRef))).ToArray(), "survey-qr", printLayout)), ct);
-        return RespondQr(artifact);
+
+        var artifact = await service.GenerateSurveyQrArtifactAsync(campaignId, targetId, rows =>
+        {
+            if (!TryGetOrigin(out var origin))
+                return InvalidQr("InvalidStateTransition", "A trusted public application origin is required.");
+
+            var entries = rows.Select(row => (row.Title, SurveyUrl(origin, row.EntryRef))).ToArray();
+            return ExportArtifact(exportFormat.Value, entries, "survey-qr", layout);
+        }, ct);
+        return RespondArtifact(artifact);
     }
 
-    private FileContentResult RenderQrExport(AqQrArtifactFormat format, IReadOnlyList<(string Title, string SurveyUrl)> entries,
-        string name, AqQrPrintLayout printLayout) =>
-        format switch
-        {
-            AqQrArtifactFormat.Png => File(AqQrDocuments.Png(entries[0].SurveyUrl), "image/png", name + ".png"),
-            AqQrArtifactFormat.Svg => File(AqQrDocuments.Svg(entries[0].SurveyUrl), "image/svg+xml", name + ".svg"),
-            _ => File(AqQrDocuments.Pdf(entries, printLayout), "application/pdf", name + ".pdf")
-        };
-
-    private static AqQrPrintLayout? PrintLayout(string? layout, AqQrArtifactFormat format) => layout switch
+    private Result<AqQrArtifact<IActionResult>> ExportArtifact(AqQrArtifactFormat format,
+        IReadOnlyList<(string Title, string Url)> entries, string fileName, string? layout)
     {
-        null => AqQrPrintLayout.Compact,
-        "compact" when format == AqQrArtifactFormat.Pdf => AqQrPrintLayout.Compact,
-        "poster" when format == AqQrArtifactFormat.Pdf => AqQrPrintLayout.Poster,
-        _ => null
-    };
+        var response = format switch
+        {
+            AqQrArtifactFormat.Png => File(AqQrDocuments.Png(entries[0].Url), "image/png", fileName + ".png"),
+            AqQrArtifactFormat.Svg => File(AqQrDocuments.Svg(entries[0].Url), "image/svg+xml", fileName + ".svg"),
+            _ => File(AqQrDocuments.Pdf(entries, layout == "poster" ? AqQrPrintLayout.Poster : AqQrPrintLayout.Compact),
+                "application/pdf", fileName + ".pdf")
+        };
+        return GeneratedQr(response, format);
+    }
 
-    private static AqQrArtifactFormat? ExportFormat(string format) => format switch
+    private static AqQrArtifactFormat? ParseExportFormat(string format) => format switch
     {
         "png" => AqQrArtifactFormat.Png,
         "svg" => AqQrArtifactFormat.Svg,
@@ -161,11 +173,16 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
         _ => null
     };
 
-    private Result<IActionResult> WithQrOrigin(Func<Uri, IActionResult> generate) => TryGetOrigin(out var origin)
-        ? Result<IActionResult>.Success(generate(origin))
-        : Result<IActionResult>.Failure(new ApplicationErrorDetail("InvalidStateTransition", "A trusted public application origin is required."));
+    private static bool SupportsLayout(AqQrArtifactFormat format, string? layout) =>
+        layout is null || (format == AqQrArtifactFormat.Pdf && layout is "compact" or "poster");
 
-    private IActionResult RespondQr(Result<IActionResult> artifact) => artifact.IsSuccess ? artifact.Value! : Respond(artifact);
+    private static Result<AqQrArtifact<IActionResult>> GeneratedQr(IActionResult response, AqQrArtifactFormat format) =>
+        Result<AqQrArtifact<IActionResult>>.Success(new(response, format));
+
+    private static Result<AqQrArtifact<IActionResult>> InvalidQr(string code, string message) =>
+        Result<AqQrArtifact<IActionResult>>.Failure(new ApplicationErrorDetail(code, message));
+
+    private IActionResult RespondArtifact(Result<IActionResult> result) => result.IsSuccess ? result.Value! : Respond(result);
 
     private static string SurveyUrl(Uri origin, string entryRef) =>
         new Uri(origin, "/app/aq/surveys/" + entryRef).AbsoluteUri;

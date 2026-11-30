@@ -15,12 +15,16 @@ public sealed class FormSubmissionConfiguration : IEntityTypeConfiguration<FormS
                 ("SurveyTargetId" IS NOT NULL AND "PublishedSurveySchemaId" IS NOT NULL AND "RespondentUserId" IS NULL)
                 """);
             table.HasCheckConstraint("CK_form_submissions_lock", """jsonb_typeof("FieldLockSnapshotJson") = 'object'""");
+            table.HasCheckConstraint("CK_form_submissions_response_capacity_scope", """
+                "SurveyTargetId" IS NOT NULL OR NOT "ResponseCapacityAccounted"
+                """);
         });
         builder.ConfigureEntity();
         builder.Property(submission => submission.Status).HasEnumStringConversion().IsRequired();
         builder.Property(submission => submission.VersionNo).IsConcurrencyToken();
         builder.Property(submission => submission.FieldLockSnapshotJson).HasColumnType("jsonb").IsRequired();
         builder.Property<bool>("LegacyMaskRespondent").HasDefaultValue(false);
+        builder.Property(submission => submission.ResponseCapacityAccounted).HasDefaultValue(false);
         builder.HasAlternateKey(submission => new { submission.Id, submission.TenantId });
         builder.HasIndex(submission => new { submission.Id, submission.TenantId, submission.PublishedSurveySchemaId }).IsUnique()
             .HasDatabaseName("IX_form_submissions_schema_identity");

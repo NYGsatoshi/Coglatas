@@ -13,11 +13,15 @@ import subprocess
 import sys
 import unicodedata
 import zipfile
+from bisect import bisect_left
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
 PATENT_DIRECTORY: str | None = None
+MAX_REPORTED_FINDINGS = 100
+MAX_ARCHIVE_BYTES = 128 * 1024 * 1024
+MAX_ARCHIVE_ENTRIES = 10_000
 
 # Explicit ASCII case classes implement case-insensitive policy without storing
 # retired names as product prose. These are ordinary, reviewable regex patterns;
@@ -322,6 +326,16 @@ def external_spans(path: str, text: str) -> list[tuple[int, int]]:
 def inspect_text(relative: str, text: str) -> tuple[list[Finding], int]:
     findings = []
     external_matches = 0
+    newlines: list[int] | None = None
+
+    def report_content(offset: int) -> None:
+        nonlocal newlines
+        if newlines is None:
+            newlines = [match.start() for match in re.finditer("\n", text)]
+        preceding = bisect_left(newlines, offset)
+        previous_newline = newlines[preceding - 1] if preceding else -1
+        findings.append(Finding(relative, "content", preceding + 1, offset - previous_newline))
+
     approved = external_spans(relative, text)
     normalized, origins = policy_text(text)
     for match in RETIRED_NAMES.finditer(normalized):
@@ -330,9 +344,7 @@ def inspect_text(relative: str, text: str) -> tuple[list[Finding], int]:
         if any(start <= original_start and original_end <= end for start, end in approved):
             external_matches += 1
             continue
-        line = text.count("\n", 0, original_start) + 1
-        column = original_start - text.rfind("\n", 0, original_start)
-        findings.append(Finding(relative, "content", line, column))
+        report_content(original_start)
     # Valid JSON can spell letters with escapes. Inspect decoded string atoms
     # too, but report only matches crossing an escape to avoid duplicate raw
     # findings. Exception spans and diagnostics remain anchored to raw text.
@@ -359,13 +371,34 @@ def inspect_text(relative: str, text: str) -> tuple[list[Finding], int]:
             if any(left <= start and end <= right for left, right in approved):
                 external_matches += 1
                 continue
-            line = text.count("\n", 0, start) + 1
-            column = start - text.rfind("\n", 0, start)
-            findings.append(Finding(relative, "content", line, column))
+            report_content(start)
     return findings, external_matches
 
 
-def inspect_archive(data: bytes, relative: str, depth: int = 0) -> tuple[list[Finding], int, int, int]:
+class ArchiveLimitExceeded(Exception):
+    def __init__(self, finding: Finding):
+        super().__init__(finding)
+        self.finding = finding
+
+
+class ArchiveBudget:
+    def __init__(self):
+        self.bytes_left = MAX_ARCHIVE_BYTES
+        self.entries_left = MAX_ARCHIVE_ENTRIES
+
+    def reserve(self, entries: list[zipfile.ZipInfo], relative: str) -> None:
+        if len(entries) > self.entries_left:
+            raise ArchiveLimitExceeded(Finding(relative, "archive-entry-count"))
+        size = sum(entry.file_size for entry in entries)
+        if size > self.bytes_left:
+            raise ArchiveLimitExceeded(Finding(relative, "archive-size"))
+        self.entries_left -= len(entries)
+        self.bytes_left -= size
+
+
+def inspect_archive(
+    data: bytes, relative: str, budget: ArchiveBudget, depth: int = 0,
+) -> tuple[list[Finding], int, int, int]:
     """Inspect archive members without extraction or member-directory exclusions."""
     findings: list[Finding] = []
     members = binary_files = external_matches = 0
@@ -374,8 +407,9 @@ def inspect_archive(data: bytes, relative: str, depth: int = 0) -> tuple[list[Fi
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             entries = archive.infolist()
-            if sum(entry.file_size for entry in entries) > 128 * 1024 * 1024:
-                return [Finding(relative, "archive-size")], 0, 0, 0
+            # Reserve declared sizes and all entries before inspecting any member.
+            # A nested ZIP costs both its member bytes here and its own entries.
+            budget.reserve(entries, relative)
             for entry in entries:
                 member = entry.filename
                 member_path = PurePosixPath(member)
@@ -394,7 +428,7 @@ def inspect_archive(data: bytes, relative: str, depth: int = 0) -> tuple[list[Fi
                     continue
                 content = archive.read(entry)
                 if member_path.suffix.lower() == ".zip":
-                    nested, count, binaries, external = inspect_archive(content, display, depth + 1)
+                    nested, count, binaries, external = inspect_archive(content, display, budget, depth + 1)
                     findings.extend(nested)
                     members += count
                     binary_files += binaries
@@ -433,7 +467,12 @@ def audit(root: Path) -> Audit:
             findings.append(Finding(relative, "path"))
         if path.suffix.lower() == ".zip" and not path.is_symlink():
             try:
-                matches, count, binaries, external = inspect_archive(path.read_bytes(), relative)
+                matches, count, binaries, external = inspect_archive(
+                    path.read_bytes(), relative, ArchiveBudget(),
+                )
+            except ArchiveLimitExceeded as error:
+                findings.append(error.finding)
+                break
             except OSError:
                 findings.append(Finding(relative, "unreadable-archive"))
                 continue
@@ -469,9 +508,11 @@ def main() -> int:
           f"patent-files={result.patent_files}, classified-external-matches={result.external_matches}, "
           f"archive-members={result.archive_members}")
     if result.findings:
-        for finding in result.findings:
+        for finding in result.findings[:MAX_REPORTED_FINDINGS]:
             location = f"{finding.path}:{finding.line}:{finding.column}" if finding.line else finding.path
             print(f"FAIL {finding.kind}: {location}")
+        if len(result.findings) > MAX_REPORTED_FINDINGS:
+            print(f"LegacyNameGuard: {len(result.findings) - MAX_REPORTED_FINDINGS} additional finding(s) omitted")
         print(f"LegacyNameGuard FAIL: {len(result.findings)} finding(s)")
         return 1
     print("LegacyNameGuard PASS: no retired product names in checkout paths or text")

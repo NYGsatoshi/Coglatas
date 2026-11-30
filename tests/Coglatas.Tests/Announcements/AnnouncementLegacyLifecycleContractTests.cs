@@ -49,7 +49,7 @@ public sealed class AnnouncementLegacyLifecycleContractTests
         var ordinary = new User { Id = fixture.ActorId, Status = UserStatus.Active, SystemRole = SystemRole.User };
         fixture.ExpectAnnouncement();
         fixture.ExpectUser(ordinary);
-        if (operation is "status" or "remind") fixture.ExpectUser(ordinary);
+        fixture.ExpectTargets([]);
 
         var result = await fixture.InvokeAsync(operation);
 
@@ -62,6 +62,72 @@ public sealed class AnnouncementLegacyLifecycleContractTests
         }, result.Error);
         Assert.Equal(("Original", "Original body", (DateTimeOffset?)null),
             (fixture.Announcement.Title, fixture.Announcement.Body, fixture.Announcement.DeletedAt));
+        fixture.Dependencies.VerifyComplete();
+    }
+
+    [Theory]
+    [InlineData("update")]
+    [InlineData("delete")]
+    [InlineData("status")]
+    [InlineData("remind")]
+    public async Task PrimaryAudienceManagerCannotManageAnAnnouncementSharedWithAnotherAudience(string operation)
+    {
+        using var fixture = new Fixture
+        {
+            Announcement = { AuthorUserId = Guid.NewGuid(), TenantId = Guid.NewGuid(), WorkspaceId = Guid.NewGuid() }
+        };
+        var primary = new AnnouncementDraftTargetRequest(fixture.Announcement.WorkspaceId, null, null);
+        var secondary = new AnnouncementDraftTargetRequest(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        fixture.ExpectAnnouncement();
+        fixture.ExpectUser(new User { Id = fixture.ActorId, Status = UserStatus.Active, SystemRole = SystemRole.User });
+        fixture.ExpectTargets([primary, secondary]);
+        fixture.Dependencies.Expect("workspaceAuthority.CanManageWorkspace", Task.FromResult(true),
+            [fixture.ActorId, primary.WorkspaceId!.Value, fixture.Token]);
+        fixture.Dependencies.Expect("channelAuthority.CanManageChannel", Task.FromResult(false),
+            [fixture.ActorId, secondary.ChannelId!.Value, fixture.Token]);
+
+        var result = await fixture.InvokeAsync(operation);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(operation switch
+        {
+            "update" => "You are not allowed to update this announcement.",
+            "delete" => "You are not allowed to delete this announcement.",
+            _ => "You are not allowed to view read status."
+        }, result.Error);
+        Assert.Equal("Original", fixture.Announcement.Title);
+        Assert.Null(fixture.Announcement.DeletedAt);
+        fixture.Dependencies.VerifyComplete();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ManagerOfEveryEffectiveAudienceCanReadRecipientStatus(bool hasPublishedTargets)
+    {
+        using var fixture = new Fixture
+        {
+            Announcement = { AuthorUserId = Guid.NewGuid(), TenantId = Guid.NewGuid(), WorkspaceId = Guid.NewGuid() }
+        };
+        var primary = new AnnouncementDraftTargetRequest(fixture.Announcement.WorkspaceId, null, null);
+        var secondary = new AnnouncementDraftTargetRequest(Guid.NewGuid(), Guid.NewGuid(), null);
+        var unreadUser = new AnnouncementTargetUser(Guid.NewGuid(), "Synthetic", "recipient@example.test", false);
+        fixture.ExpectAnnouncement();
+        fixture.ExpectUser(new User { Id = fixture.ActorId, Status = UserStatus.Active, SystemRole = SystemRole.User });
+        fixture.ExpectTargets(hasPublishedTargets ? [primary, secondary] : []);
+        fixture.Dependencies.Expect("workspaceAuthority.CanManageWorkspace", Task.FromResult(true),
+            [fixture.ActorId, primary.WorkspaceId!.Value, fixture.Token]);
+        if (hasPublishedTargets)
+        {
+            fixture.Dependencies.Expect("groupAuthority.CanManageGroup", Task.FromResult(true),
+                [fixture.ActorId, secondary.GroupId!.Value, fixture.Token]);
+        }
+        fixture.ExpectAudience([unreadUser]);
+
+        var result = await fixture.Service.GetReadStatusAsync(fixture.Announcement.Id, fixture.Token);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(unreadUser.UserId, Assert.Single(result.Value!.UnreadUsers).UserId);
         fixture.Dependencies.VerifyComplete();
     }
 
@@ -547,7 +613,8 @@ public sealed class AnnouncementLegacyLifecycleContractTests
                 Dependencies.Create<IGroupAuthorizationService>("groupAuthority"),
                 Dependencies.Create<IChannelAuthorizationService>("channelAuthority"), actor, new Clock(),
                 Dependencies.Create<IAuditLogger>("audit"), Dependencies.Create<INotificationService>("notifications"),
-                Dependencies.Create<IBusinessInvalidationPublisher>("invalidations"), Dependencies.Create<IUnitOfWork>("persistence"));
+                Dependencies.Create<IBusinessInvalidationPublisher>("invalidations"), Dependencies.Create<IUnitOfWork>("persistence"),
+                Dependencies.Create<IAnnouncementDistributionStore>("distribution"));
         }
 
         /// <summary>Requires the actor lookup and forwards its configured persisted account result.</summary>
@@ -559,6 +626,10 @@ public sealed class AnnouncementLegacyLifecycleContractTests
             if (state == "deleted") Announcement.MarkDeleted(Now.AddDays(-1));
             Dependencies.Expect("announcements.GetAsync", Task.FromResult(state == "missing" ? null : Announcement), [Announcement.Id, Token]);
         }
+
+        public void ExpectTargets(IReadOnlyList<AnnouncementDraftTargetRequest> targets) =>
+            Dependencies.Expect("distribution.GetAnnouncementTargetsAsync", Task.FromResult(targets),
+                [Announcement.TenantId, Announcement.Id, Token]);
 
         /// <summary>Requires the original resource and cancellation token for the audience read.</summary>
         public void ExpectAudience(IReadOnlyList<AnnouncementTargetUser> targets) =>

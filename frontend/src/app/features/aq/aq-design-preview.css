@@ -1,0 +1,17 @@
+:host { display: block; margin-block: 1rem; }
+button, select, input { font: inherit; min-block-size: var(--coglatas-touch-target); }
+button { padding-inline: 1rem; }
+.preview-controls { display: flex; flex-wrap: wrap; gap: var(--coglatas-space-4); margin-block: 1rem; }
+.preview-controls label { display: grid; gap: var(--coglatas-space-1); }
+.preview-surface {
+  display: grid;
+  border-radius: var(--aq-preview-radius);
+  padding: var(--coglatas-space-4);
+  box-sizing: border-box;
+  background: var(--coglatas-color-bg-surface);
+  border: 1px solid var(--coglatas-color-border-default);
+  margin-inline: auto;
+}
+.preview-surface h4 { margin: 0; border-block-end: 2px solid var(--coglatas-color-action-primary); }
+.preview-submit { background: var(--coglatas-color-action-primary); color: var(--preview-action-text); border-radius: var(--aq-preview-radius); }
+.preview-phone { max-inline-size: 24rem; }

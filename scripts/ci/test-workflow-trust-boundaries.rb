@@ -151,4 +151,15 @@ class WorkflowTrustBoundaryTests < Minitest::Test
     assert_includes text, 'references repository/environment secrets'
     assert_includes text, 'must not bind a protected environment'
   end
+
+  def test_nested_reusable_workflow_inherits_untrusted_boundary
+    result = validate('nested-reusable-pr.yml', 'nested-reusable-bridge.yml', 'nested-reusable-leaf.yml')
+    leaf_findings = result.select { |finding| finding.path == '.github/workflows/nested-reusable-leaf.yml' }
+    assert_equal [CONTROL_RUNNER, CONTROL_PERMISSION].sort, leaf_findings.map(&:control_id).sort
+    assert_includes messages(leaf_findings), 'persist-credentials: false'
+  end
+
+  def test_nested_reusable_workflow_without_untrusted_caller
+    assert_empty validate('nested-reusable-bridge.yml', 'nested-reusable-leaf.yml')
+  end
 end

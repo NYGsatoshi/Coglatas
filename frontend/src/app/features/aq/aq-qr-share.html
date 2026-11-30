@@ -43,21 +43,7 @@
         </div>
       </div>
     </dialog>
-    @if (program) {
-      <div class="qr-actions">
-        <button type="button" [disabled]="downloading()" (click)="downloadProgram('png')">発表一覧QR画像 PNG</button>
-        <button type="button" [disabled]="downloading()" (click)="downloadProgram('svg')">発表一覧QR画像 SVG</button>
-      </div>
-      <div class="qr-actions">
-        <label>発表一覧QRの印刷レイアウト
-          <select #programPrintLayout [disabled]="downloading()">
-            <option value="compact">A4 コンパクト</option>
-            <option value="poster">A4 大判QR</option>
-          </select>
-        </label>
-        <button type="button" [disabled]="downloading()" (click)="downloadProgram('pdf', programPrintLayout.value)">発表一覧QR 印刷用PDF</button>
-      </div>
-    } @else {
+    @if (!program) {
       <fieldset class="qr-poster">
         <legend>印刷用ポスター（A4・この発表）</legend>
         <p>発表タイトルとQRコードを配置したPDFを作成します。イベントロゴは任意です。</p>
