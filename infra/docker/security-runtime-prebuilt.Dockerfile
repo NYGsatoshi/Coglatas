@@ -14,4 +14,6 @@ RUN mkdir -p \
       --disable-parallel \
       /p:RestoreFallbackFolders=
 
+RUN chown -R 1000:1000 /src /app
+USER 1000
 CMD ["dotnet", "src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll"]
