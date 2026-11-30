@@ -70,6 +70,7 @@
         }
         <button type="button" (click)="rotateProgram()">発表一覧リンクを発行または更新</button>
         @if (event.settings.programPublished) {
+          <app-aq-qr-share [eventId]="id" [programRevision]="event.versionNo" [suspended]="busy()" />
           <button type="button" (click)="downloadProgramQr('png')">{{ copy.downloadProgramQr }} PNG</button>
           <button type="button" (click)="downloadProgramQr('svg')">{{ copy.downloadProgramQr }} SVG</button>
           <label>{{ copy.programQrPrintLayout }}
@@ -82,7 +83,7 @@
             {{ copy.programQrPrint }}
           </button>
         }
-        @if (programCode()) { <p><a [routerLink]="['/aq/events', programCode()]">発表一覧の公開リンク</a></p> }
+        @if (!event.settings.programPublished && programCode()) { <p><a [routerLink]="['/aq/events', programCode()]">発表一覧の公開リンク</a></p> }
         <app-aq-qr-history [path]="eventPath() + '/program-code/qr-history'" label="発表一覧のQR作成履歴" />
       </fieldset>
       <form class="aq-panel aq-grid" data-testid="aq-event-reception-window"

@@ -18,7 +18,7 @@ export interface AqQrShareData {
   pngBase64: string;
 }
 
-export function validAqQrShare(value: AqQrShareData): boolean {
+export function validAqQrShare(value: AqQrShareData, program = false): boolean {
   if (typeof value?.title !== 'string' || typeof value.surveyUrl !== 'string' ||
       typeof value.pngBase64 !== 'string' || value.pngBase64.length > 512 * 1024 || value.pngBase64.length % 4 !== 0 ||
       !value.pngBase64.startsWith('iVBORw0KGgo') || !/^[A-Za-z0-9+/]+={0,2}$/u.test(value.pngBase64)) return false;
@@ -27,7 +27,7 @@ export function validAqQrShare(value: AqQrShareData): boolean {
     const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
     return (url.protocol === 'https:' || (url.protocol === 'http:' && loopback)) &&
       !url.username && !url.password && !url.search && !url.hash &&
-      /^\/app\/aq\/surveys\/[0-9a-f]{64}$/u.test(url.pathname);
+      (program ? /^\/app\/aq\/events\/[0-9a-f]{64}$/u : /^\/app\/aq\/surveys\/[0-9a-f]{64}$/u).test(url.pathname);
   } catch {
     return false;
   }
@@ -40,8 +40,10 @@ export function validAqQrShare(value: AqQrShareData): boolean {
   styleUrl: './aq-qr-share.css',
 })
 export class AqQrShare {
-  readonly campaignId = input.required<string>();
-  readonly targetId = input.required<string>();
+  readonly campaignId = input('');
+  readonly targetId = input('');
+  readonly eventId = input('');
+  readonly programRevision = input(0);
   readonly projectId = input('');
   readonly suspended = input(false);
   private readonly api = inject(AqApi);
@@ -67,17 +69,21 @@ export class AqQrShare {
   private logoGeneration = 0;
   private lastCampaign = '';
   private lastTarget = '';
+  private lastEvent = '';
   private projection: { dialog: HTMLDialogElement; surface: HTMLElement } | null = null;
 
   constructor() {
     effect(onCleanup => {
       const campaign = this.campaignId();
       const target = this.targetId();
+      const event = this.eventId();
+      this.programRevision();
       this.refreshVersion();
       const suspended = this.suspended();
-      const changed = this.lastCampaign !== campaign || this.lastTarget !== target;
+      const changed = this.lastCampaign !== campaign || this.lastTarget !== target || this.lastEvent !== event;
       this.lastCampaign = campaign;
       this.lastTarget = target;
+      this.lastEvent = event;
       const generation = ++this.generation;
       this.share.set(null);
       this.projectShareOpen.set(false);
@@ -89,13 +95,20 @@ export class AqQrShare {
       this.notice.set('');
       this.error.set('');
       this.unavailable.set(false);
-      this.loading.set(!suspended);
-      if (suspended) return;
-      const subscription = this.readSnapshot(campaign, target).subscribe({
+      const canRead = !suspended && (!!event || (!!campaign && !!target));
+      this.loading.set(canRead);
+      if (!canRead) return;
+      const snapshot = event
+        ? this.api.read<{ title: string; programUrl: string; pngBase64: string }>(
+          'events/' + aqSegment(event) + '/program-code/qr-share').pipe(
+          map(value => ({ title: value.title, surveyUrl: value.programUrl, pngBase64: value.pngBase64 })),
+        )
+        : this.readSnapshot(campaign, target);
+      const subscription = snapshot.subscribe({
         next: value => {
           if (generation !== this.generation) return;
           this.loading.set(false);
-          if (validAqQrShare(value)) this.share.set(value);
+          if (validAqQrShare(value, !!event)) this.share.set(value);
           else this.unavailable.set(true);
         },
         error: () => {
@@ -128,7 +141,7 @@ export class AqQrShare {
     this.clearMessages();
     try {
       await navigator.clipboard.writeText(share.surveyUrl);
-      if (generation === this.generation) this.notice.set('回答URLをコピーしました。');
+      if (generation === this.generation) this.notice.set(this.eventId() ? '発表一覧URLをコピーしました。' : '回答URLをコピーしました。');
     } catch {
       if (generation === this.generation) this.error.set('コピーできませんでした。URL欄から手動でコピーしてください。');
     }

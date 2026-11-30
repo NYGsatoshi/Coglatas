@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Coglatas.Web.Controllers;
 
 public sealed record AqQrShare(string Title, string SurveyUrl, string PngBase64);
+public sealed record AqProgramQrShare(string Title, string ProgramUrl, string PngBase64);
 
 [AqProtectedEndpoint]
 [ApiController]
@@ -40,6 +41,27 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqQrGenerationHistoryItem>>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> ListProgramQrHistory(Guid eventId, string? cursor, CancellationToken ct, int pageSize = 25) =>
         Respond(await service.ReadProgramQrHistoryAsync(eventId, cursor, pageSize, ct));
+
+    [HttpGet("events/{eventId:guid}/program-code/qr-share")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqProgramQrShare>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> ShareProgramQr(Guid eventId, CancellationToken ct)
+    {
+        if (!configuration.GetValue<bool>("AQ:EnablePublicSurveys"))
+            return Respond(Result<AqProgramQrShare>.Failure(new ApplicationErrorDetail("NotFound", "The resource was not found.")));
+
+        var artifact = await service.GenerateProgramQrArtifactAsync(eventId, entry =>
+        {
+            if (!TryGetOrigin(out var origin))
+                return InvalidQr("InvalidStateTransition", "A trusted public application origin is required.");
+
+            var url = new Uri(origin, "/app/aq/events/" + entry.EntryRef).AbsoluteUri;
+            var response = Ok(ApiEnvelope.Success(HttpContext,
+                new AqProgramQrShare(entry.Title ?? string.Empty, url, Convert.ToBase64String(AqQrDocuments.Png(url)))));
+            return GeneratedQr(response, AqQrArtifactFormat.Preview);
+        }, ct);
+        return RespondArtifact(artifact);
+    }
 
     [HttpGet("events/{eventId:guid}/program-code/qr-export")]
     [ProducesResponseType<Stream>(StatusCodes.Status200OK, "image/png", "image/svg+xml", "application/pdf")]
