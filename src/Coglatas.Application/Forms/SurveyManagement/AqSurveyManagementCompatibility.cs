@@ -27,7 +27,7 @@ public sealed partial class AqSurveyManagementService
         if (next is null)
             return NotFound<AqTargetSummary>();
         var previous = await store.FindCommonVersionAsync(target.FormDefinitionId, current.FormVersionId, token);
-        var additional = await store.FindAdditionalVersionAsync(target.Id, current.TargetQuestionSetVersionId, token);
+        var additional = await store.FindPublishedAdditionalVersionAsync(target.Id, current.TargetQuestionSetVersionId, token);
         if (previous is null || additional is null || !IsForwardCompatible(previous, next))
             return Conflict<AqTargetSummary>("The replacement must be a later, explicitly compatible publication of the same common version lineage.");
 
