@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
@@ -329,12 +330,19 @@ public sealed class InviteAcceptancePostgreSqlTests
             }
 
             var service = CreateService(acceptance.Context, acceptance.CurrentTenant);
-            var login = await service.LoginAsync(new LoginRequest(InviteEmail, "ExistingPassword123"));
-            var acceptanceResult = await service.AcceptInviteAsync(new AcceptInviteRequest(Token, "Invitee", InvitePassword));
+            var login = await service.LoginAsync(new LoginRequest(InviteEmail, ExistingPassword));
+            var acceptanceResult = await service.AcceptInviteAsync(new AcceptInviteRequest(Token, "Invitee", ExistingPassword));
 
             Assert.False(login.IsSuccess);
             Assert.False(acceptanceResult.IsSuccess);
             await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var denialMetadata = await verify.AuditLogs.IgnoreQueryFilters()
+                .Where(item => item.Action == "InviteAcceptanceDenied" && item.EntityType == "Invite" && item.EntityId == graph.Invite.Id)
+                .Select(item => item.MetadataJson)
+                .SingleAsync();
+            Assert.NotNull(denialMetadata);
+            using var denial = JsonDocument.Parse(denialMetadata);
+            Assert.Equal("AccountChanged", denial.RootElement.GetProperty("reason").GetString());
             Assert.False(await verify.Sessions.AnyAsync(session => session.UserId == userId));
             Assert.Null((await verify.Invites.SingleAsync(invite => invite.Id == graph.Invite.Id)).AcceptedAt);
         });
