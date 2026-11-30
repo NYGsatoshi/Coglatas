@@ -21,11 +21,13 @@ internal static class PostgreSqlMigrationTestDatabase
     {
         foreach (var user in users)
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            var status = user.Status.ToString();
+            var systemRole = user.SystemRole.ToString();
+            await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO users ("Id", "DisplayName", "Email", "NormalizedEmail", "PasswordHash",
                                    "Status", "SystemRole", "FailedLoginAttempts", "CreatedAt")
                 VALUES ({user.Id}, {user.DisplayName}, {user.Email}, {user.NormalizedEmail}, {user.PasswordHash},
-                        {user.Status.ToString()}, {user.SystemRole.ToString()}, {user.FailedLoginAttempts}, CURRENT_TIMESTAMP)
+                        {status}, {systemRole}, {user.FailedLoginAttempts}, CURRENT_TIMESTAMP)
                 """);
         }
     }

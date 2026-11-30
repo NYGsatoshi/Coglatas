@@ -229,6 +229,18 @@ public sealed class AuthService(
 
         if (existingUser is not null)
         {
+            NormalizeExpiredLockout(existingUser);
+            if (IsLockedOut(existingUser))
+            {
+                return await RejectInviteAcceptanceAsync(GenericInviteError, "AccountLocked", invite, cancellationToken);
+            }
+
+            if (!passwordHasher.VerifyPassword(existingUser.PasswordHash, password))
+            {
+                ApplyFailedLogin(existingUser);
+                return await RejectInviteAcceptanceAsync(GenericInviteError, "InvalidCredentials", invite, cancellationToken);
+            }
+
             await unitOfWork.LockInviteAcceptanceMembershipsAsync(
                 invite.TenantId,
                 invite.WorkspaceId,
@@ -252,11 +264,13 @@ public sealed class AuthService(
             {
                 return await RejectInviteAcceptanceAsync(GenericInviteError, "WorkspaceMembershipUnavailable", invite, cancellationToken);
             }
-        }
 
-        if (existingUser is not null && !await users.IsCurrentForSessionIssuanceAsync(existingUser, cancellationToken))
-        {
-            return await RejectInviteAcceptanceAsync(GenericInviteError, "AccountChanged", invite, cancellationToken);
+            if (!await users.IsCurrentForSessionIssuanceAsync(existingUser, cancellationToken))
+            {
+                return await RejectInviteAcceptanceAsync(GenericInviteError, "AccountChanged", invite, cancellationToken);
+            }
+
+            ResetFailedLoginState(existingUser);
         }
 
         return await AcceptInviteCoreAsync(invite, existingUser, displayName, password, cancellationToken);

@@ -45,7 +45,7 @@ public sealed class UserRepository(AppDbContext dbContext) : IUserRepository
                 throw new InvalidOperationException("Session issuance requires a transaction.");
             }
 
-            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            await dbContext.Database.ExecuteSqlAsync(
                 $"SELECT 1 FROM users WHERE \"Id\" = {user.Id} FOR NO KEY UPDATE",
                 cancellationToken);
         }
