@@ -9,6 +9,7 @@ import shutil
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as DefusedET
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("check-nuget-lock-policy.py")
@@ -55,7 +56,7 @@ class NugetLockPolicyTests(unittest.TestCase):
 
     def manifest_reference(self, project, name):
         """Locate the current version instead of pinning a patch number in negative tests."""
-        xml = ET.parse(self.root / project).getroot()
+        xml = DefusedET.parse(self.root / project).getroot()
         matches = [
             ref for ref in xml.findall(".//PackageReference")
             if ref.get("Include") == name
