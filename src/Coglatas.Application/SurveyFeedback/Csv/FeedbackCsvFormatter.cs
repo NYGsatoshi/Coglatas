@@ -18,7 +18,8 @@ public static class FeedbackCsvFormatter
     private static readonly FrozenSet<string> AggregateColumns = FrozenSet.ToFrozenSet(
         ["questionKey", "questionLabel", "responseCount", "eligibleDenominator",
             "choiceKey", "choiceLabel", "choiceCount", "numericMean", "numericMedian",
-            "numericLowerQuartile", "numericUpperQuartile", "numericPopulationStandardDeviation"],
+            "numericLowerQuartile", "numericUpperQuartile", "numericPopulationStandardDeviation",
+            "numericModes", "numericFrequencies"],
         StringComparer.Ordinal);
     private static readonly FrozenSet<string> DetailColumns = FrozenSet.ToFrozenSet(
         ["submittedAtUtc", "questionKey", "questionLabel", "answerValue", "respondentName"],
@@ -169,6 +170,9 @@ public static class FeedbackCsvFormatter
                     "numericUpperQuartile" => question.Statistics is { } upper ? Numeric(upper.UpperQuartile) : Missing,
                     "numericPopulationStandardDeviation" => question.Statistics is { } deviation
                         ? Numeric(deviation.PopulationStandardDeviation.ToString("R", CultureInfo.InvariantCulture)) : Missing,
+                    "numericModes" => question.Statistics is { } modes ? Collection(modes.Modes) : Missing,
+                    "numericFrequencies" => question.Statistics is { } frequencies
+                        ? Collection(frequencies.Frequencies) : Missing,
                     _ => Missing
                 });
             }
@@ -215,6 +219,9 @@ public static class FeedbackCsvFormatter
 
     private static FeedbackExportCell Text(string value) => new(value, JsonValueKind.String);
     private static FeedbackExportCell Numeric(string value) => new(value, JsonValueKind.Number);
+
+    private static FeedbackExportCell Collection<T>(IReadOnlyList<T> items) =>
+        new(JsonSerializer.Serialize(items, SnapshotOptions), JsonValueKind.Array);
 
     private static string ToCsv(FeedbackExportCell cell, string safeValue) =>
         cell.Kind is JsonValueKind.String or JsonValueKind.Array ? ProtectText(safeValue) : safeValue;

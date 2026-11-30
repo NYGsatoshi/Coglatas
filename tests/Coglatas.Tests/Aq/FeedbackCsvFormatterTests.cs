@@ -219,6 +219,43 @@ public sealed class FeedbackCsvFormatterTests
             cell.Attribute("r")?.Value == "C2" && cell.Element(workbookNamespace + "v")?.Value == "3.25");
     }
 
+    [Fact]
+    public void AggregateNumericCollectionsPreserveTiesAndFrequencyCountsAcrossFormats()
+    {
+        int[] values = [1, 1, 1, 1, 3, 5, 5, 5, 5, 999];
+        var submissions = values.Select(_ => Submission()).ToArray();
+        var fieldId = Guid.NewGuid();
+        var answers = values.Select((value, index) => new FeedbackCsvAnswer(Guid.NewGuid(), submissions[index].Id,
+            fieldId, "score", "Score", SurveyFieldType.Number, "[]", JsonSerializer.Serialize(value), 1, index == 9)).ToArray();
+        var source = Snapshot(submissions, answers);
+        var request = new FeedbackCsvRequest("aggregate", ["numericModes", "numericFrequencies"]);
+        const string modes = "[\"1\",\"5\"]";
+        const string frequencies = "[{\"value\":\"1\",\"responses\":4},{\"value\":\"3\",\"responses\":1},{\"value\":\"5\",\"responses\":4}]";
+
+        var csv = Format(request, source);
+        var json = Format(request, source, FeedbackExportFormat.Json);
+        var xlsx = Format(request, source, FeedbackExportFormat.Xlsx);
+
+        Assert.True(csv.IsSuccess);
+        Assert.True(json.IsSuccess);
+        Assert.True(xlsx.IsSuccess);
+        Assert.Contains(modes.Replace("\"", "\"\"", StringComparison.Ordinal), Encoding.UTF8.GetString(csv.Value!.Content));
+        Assert.Contains(frequencies.Replace("\"", "\"\"", StringComparison.Ordinal), Encoding.UTF8.GetString(csv.Value.Content));
+        using var document = JsonDocument.Parse(json.Value!.Content);
+        var row = Assert.Single(document.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal(modes, row.GetProperty("numericModes").GetRawText());
+        Assert.Equal(frequencies, row.GetProperty("numericFrequencies").GetRawText());
+        using var workbook = new ZipArchive(new MemoryStream(xlsx.Value!.Content));
+        using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        XNamespace workbookNamespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var worksheet = XDocument.Load(sheet);
+        var cells = worksheet.Descendants(workbookNamespace + "c").ToDictionary(cell => cell.Attribute("r")!.Value);
+        Assert.Equal("inlineStr", cells["A2"].Attribute("t")?.Value);
+        Assert.Equal(modes, cells["A2"].Value);
+        Assert.Equal("inlineStr", cells["B2"].Attribute("t")?.Value);
+        Assert.Equal(frequencies, cells["B2"].Value);
+    }
+
     public static TheoryData<int[], decimal, decimal, decimal, decimal, double> ScalarExportSamples => new()
     {
         { [1, 1, 1, 1, 3, 5, 5, 5, 5], 3m, 3m, 1m, 5m, Math.Sqrt(32d / 9) },
@@ -259,7 +296,7 @@ public sealed class FeedbackCsvFormatterTests
         var answer = new FeedbackCsvAnswer(Guid.NewGuid(), submission.Id, Guid.NewGuid(), "text", "Text",
             SurveyFieldType.Text, "[]", "\"Synthetic text\"", 1, false);
         var columns = new[] { "numericMedian", "numericLowerQuartile", "numericUpperQuartile",
-            "numericPopulationStandardDeviation" };
+            "numericPopulationStandardDeviation", "numericModes", "numericFrequencies" };
 
         foreach (var source in new[] { Snapshot([submission], [answer]), Snapshot([], []) })
         {
