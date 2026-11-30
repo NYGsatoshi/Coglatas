@@ -1,9 +1,9 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const [reportDir, baselinePath] = process.argv.slice(2);
-if (!reportDir || !baselinePath) {
-  console.error('Usage: node check-npm-audit-baseline.mjs <report-dir> <baseline.json>');
+const [reportDir, baselinePath, inventoryPath] = process.argv.slice(2);
+if (!reportDir || !baselinePath || !inventoryPath) {
+  console.error('Usage: node check-npm-audit-baseline.mjs <report-dir> <baseline.json> <scope-inventory>');
   process.exit(2);
 }
 
@@ -12,18 +12,25 @@ if (baselineDocument.version !== 1 || !Array.isArray(baselineDocument.findings))
   throw new Error('npm audit baseline must have version=1 and a findings array.');
 }
 
-const reportFiles = (await readdir(reportDir))
-  .filter(file => file.endsWith('.json'))
-  .sort();
-if (reportFiles.length === 0) {
-  throw new Error(`No npm audit JSON reports found in ${reportDir}.`);
+const inventory = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+  .decode(await readFile(inventoryPath));
+const scopes = inventory.slice(0, -1).split('\0').map(scope => scope.replace(/^\.\//u, ''));
+if (!inventory.endsWith('\0') || scopes.includes('') || new Set(scopes).size !== scopes.length) {
+  throw new Error('npm audit scope inventory must contain unique, nonempty NUL-terminated scopes.');
+}
+
+const expectedFiles = scopes.map((_, index) => `${index}.json`);
+const reports = await readdir(reportDir, { withFileTypes: true });
+const regularFiles = new Set(reports.filter(entry => entry.isFile()).map(entry => entry.name));
+if (reports.length !== expectedFiles.length || expectedFiles.some(file => !regularFiles.has(file))) {
+  throw new Error('npm audit reports must match the scope inventory exactly.');
 }
 
 const actual = [];
-for (const file of reportFiles) {
+for (const [index, file] of expectedFiles.entries()) {
   const report = JSON.parse(await readFile(path.join(reportDir, file), 'utf8'));
-  validateAuditReport(report, file);
-  const reportKey = path.basename(file, '.json');
+  const reportKey = scopes[index];
+  validateAuditReport(report, `${file} (scope: ${reportKey})`);
   for (const [packageName, entry] of Object.entries(report.vulnerabilities)) {
     if (!['high', 'critical'].includes(entry.severity)) {
       continue;
