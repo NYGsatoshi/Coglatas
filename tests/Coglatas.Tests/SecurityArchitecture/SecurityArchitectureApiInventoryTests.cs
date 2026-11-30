@@ -14,7 +14,7 @@ public sealed class SecurityArchitectureApiInventoryTests
     private static readonly (Type Controller, int EndpointCount)[] AqProtectedControllers =
     [
         (typeof(AqRosterImportController), 2),
-        (typeof(AqSurveyEntryCodesController), 7),
+        (typeof(AqSurveyEntryCodesController), 9),
         (typeof(AqSurveyManagementController), 33),
         (typeof(FeedbackCsvController), 4),
         (typeof(FeedbackInvitationsController), 8),
