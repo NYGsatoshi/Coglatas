@@ -8,7 +8,7 @@ class WorkflowTrustBoundaryTests
   # Reuse the full GOV-04 fixture suite with the self-contained v2 trust registry.
   def validate(*fixtures, allowlist: [])
     Dir.mktmpdir('gov-04-fixture') do |dir|
-      root = Pathname.new(dir)
+      root = Pathname.new(dir).join('checkout [with spaces]')
       FileUtils.mkdir_p(root.join('.github/workflows'))
       FileUtils.mkdir_p(root.join('governance'))
       root.join('governance/policy.json').write(JSON.pretty_generate(policy(allowlist)) + "\n")

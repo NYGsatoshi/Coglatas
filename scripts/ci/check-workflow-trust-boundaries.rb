@@ -72,7 +72,7 @@ class WorkflowTrustValidator
             "#{TRUST_REGISTRY_PATH} write scopes must exactly match #{CONTROL_PERMISSION} canonical write_permissions_allowlist"
     end
 
-    registry = JSON.parse(root.join(TRUST_REGISTRY_PATH).read(encoding: 'UTF-8'))
+    registry = JSON.parse(repository_path(TRUST_REGISTRY_PATH).read(encoding: 'UTF-8'))
     routing = registry['runner_routing']
     unless routing.is_a?(Hash)
       raise JSON::ParserError, "#{TRUST_REGISTRY_PATH} runner_routing must be an object"
