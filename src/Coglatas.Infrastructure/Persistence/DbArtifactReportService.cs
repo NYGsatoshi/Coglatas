@@ -12,22 +12,22 @@ namespace Coglatas.Infrastructure.Persistence;
 public sealed class DbArtifactReportService(AppDbContext db, IArtifactRepository artifacts, IArtifactAuthorizationService artifactAuthorization, IProjectAuthorizationService projectAuthorization, IFileRepository files, IFileAuthorizationService fileAuthorization, ICurrentUser currentUser, IUnitOfWork unitOfWork) : IArtifactReportService
 {
     private const int MaxSections = 100, MaxCitations = 500;
-    public async Task<Result<ArtifactReportAttachedResponse>> AttachAsync(Guid artifactVersionId, AttachArtifactReportRequest request, CancellationToken ct = default)
+    public async Task<Result<ArtifactReportAttachedResponse>> AttachAsync(Guid artifactVersionId, AttachArtifactReportRequest? request, CancellationToken ct = default)
     {
         if (!User(out var userId)) return Fail<ArtifactReportAttachedResponse>();
         if (request is null) return Validation<ArtifactReportAttachedResponse>();
         var version = await artifacts.GetVersionAsync(artifactVersionId, ct);
         if (version?.Artifact is null || version.DeletedAt.HasValue || version.Artifact.DeletedAt.HasValue || !await artifactAuthorization.CanUpdateArtifact(userId, version.ArtifactId, ct)) return Fail<ArtifactReportAttachedResponse>();
         if (await db.Set<ArtifactReportDocument>().AnyAsync(x => x.ArtifactVersionId == artifactVersionId, ct)) return Error<ArtifactReportAttachedResponse>("ReportAlreadyAttached", "A report is already attached to this immutable artifact version.");
-        var title = request.Title?.Trim();
-        if (string.IsNullOrEmpty(title) || title.Length > 512 || request.Sections is null || request.Sections.Count is < 1 or > MaxSections) return Validation<ArtifactReportAttachedResponse>();
+        var title = TrimLabel(request.Title);
+        if (string.IsNullOrEmpty(title) || title.Length > 512 || !HasValidSectionCount(request.Sections)) return Validation<ArtifactReportAttachedResponse>();
         var claims = await db.Set<ArtifactClaim>().Where(x => x.ArtifactVersionId == artifactVersionId).ToDictionaryAsync(x => x.Id, ct);
         var document = new ArtifactReportDocument { TenantId = version.TenantId, ArtifactVersionId = version.Id, Title = title, ArtifactVersion = version };
         var sectionOrdinals = new HashSet<int>(); var citationCount = 0;
         foreach (var item in request.Sections)
         {
-            var heading = item.Heading?.Trim();
-            if (item.Ordinal <= 0 || !sectionOrdinals.Add(item.Ordinal) || string.IsNullOrEmpty(heading) || heading.Length > 512 || item.BodyText is null || item.BodyText.Length > 50000 || item.Citations is null) return Validation<ArtifactReportAttachedResponse>();
+            var heading = TrimLabel(item.Heading);
+            if (item.Ordinal <= 0 || !sectionOrdinals.Add(item.Ordinal) || string.IsNullOrEmpty(heading) || heading.Length > 512 || !HasValidSectionContent(item.BodyText, item.Citations)) return Validation<ArtifactReportAttachedResponse>();
             var section = new ArtifactReportSection { TenantId = version.TenantId, ArtifactReportDocumentId = document.Id, LogicalSectionId = item.LogicalSectionId is { } logical && logical != Guid.Empty ? logical : Guid.NewGuid(), Ordinal = item.Ordinal, Heading = heading, BodyText = item.BodyText, Document = document };
             var ordinals = new HashSet<int>(); var ranges = new List<(int Start, int End)>();
             foreach (var citation in item.Citations.OrderBy(x => x.AnchorStartUtf16))
@@ -79,6 +79,14 @@ public sealed class DbArtifactReportService(AppDbContext db, IArtifactRepository
         var canRefine = version.Artifact.TaskItemId.HasValue && await artifactAuthorization.CanUpdateArtifact(userId, version.ArtifactId, ct);
         return Result<ArtifactReportResponse>.Success(new(projectId,version.Artifact.TaskItemId,version.ArtifactId,version.Id,version.VersionNumber,canRefine,document.Title,sections));
     }
+    private static string? TrimLabel(string? label) => label?.Trim();
+
+    private static bool HasValidSectionCount(IReadOnlyCollection<ArtifactReportSectionRequest>? sections) =>
+        sections is { Count: >= 1 and <= MaxSections };
+
+    private static bool HasValidSectionContent(string? body, IReadOnlyList<ArtifactReportCitationRequest>? citations) =>
+        body is { Length: <= 50000 } && citations is not null;
+
     private bool User(out Guid id){id=currentUser.UserId??Guid.Empty;return currentUser.IsAuthenticated&&id!=Guid.Empty;}
     private static Result<T> Fail<T>()=>Error<T>("ReportNotFound","The report is not available.");
     private static Result<T> Validation<T>()=>Error<T>("ValidationFailed","The report manifest is invalid.");

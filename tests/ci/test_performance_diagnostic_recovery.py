@@ -50,7 +50,7 @@ def fixture():
         'recoveryOf': predecessor['diagnosticId'], 'recoveryDepth': 1,
         'fixedCollectorCommit': rule['knownFixCommit'], 'workload': copy.deepcopy(rule['workload']),
         'collectorFiles': copy.deepcopy(rule['fixedCollectorFiles']), 'branch': 'diagnostics/' + identity,
-        'declarationReference': 'https://github.com/NYGsatoshi/Coglatas/pull/1046#issuecomment-1234'}
+        'declarationReference': 'https://github.com/Coglatate/Coglatas/pull/1046#issuecomment-1234'}
     replacement['immutableDigest'] = declaration_digest(replacement)
     return rule, proof, replacement, data, log
 

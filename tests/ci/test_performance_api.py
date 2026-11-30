@@ -199,6 +199,15 @@ class ApiGateTests(unittest.TestCase):
         self.assertNotIn('continue-on-error', source)
         self.assertNotIn('${{ secrets.', source)
 
+    def test_merge_group_routes_the_combined_change_as_a_fast_candidate(self):
+        source = (ROOT / '.github/workflows/performance-api.yml').read_text()
+        self.assertIn('merge_group:\n    types: [checks_requested]', source)
+        self.assertIn('MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}', source)
+        self.assertIn('base="$MERGE_GROUP_BASE_SHA"', source)
+        self.assertIn('git merge-base --is-ancestor "$base" "$GITHUB_SHA"', source)
+        self.assertIn('if [[ "$EVENT_NAME" == pull_request || "$EVENT_NAME" == merge_group ]]; then\n'
+                      '            modes=\'["fast"]\'', source)
+
 
 class ApiGovernanceTests(unittest.TestCase):
     def test_scenario_ceiling_relaxation_is_governed(self):

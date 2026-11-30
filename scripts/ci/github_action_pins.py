@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,16 +34,7 @@ DEFAULT_POLICY_RELATIVE = Path("governance/github-actions-allowlist.json")
 WORKFLOW_RELATIVE = Path(".github/workflows")
 
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
-SECRET_CONTEXT = re.compile(r"\$\{\{\s*secrets\s*(?:\.|\[)")
-SECRETS_INHERIT = re.compile(r"^\s*secrets\s*:\s*inherit\s*$")
-ENVIRONMENT_FIELD = re.compile(r"^\s*environment\s*:")
-PERMISSIONS_FIELD = re.compile(r"^(?P<indent>\s*)permissions\s*:\s*(?P<value>.*)$")
-WRITE_VALUE = re.compile(r"(?:^|[,{\s])(?:[A-Za-z0-9_-]+\s*:\s*)?write(?:-all)?(?:$|[,}\s])")
-USES_LINE = re.compile(
-    r"^\s*(?:-\s*)?uses\s*:\s*(?P<quote>['\"]?)(?P<target>[^'\"#\s]+)(?P=quote)"
-    r"\s*(?:#\s*(?P<comment>.*?))?\s*$"
-)
-USES_PREFIX = re.compile(r"^\s*(?:-\s*)?uses\s*:")
+USES_TARGET = re.compile(r"[^'\"#\s]+")
 
 
 @dataclass(frozen=True)
@@ -55,65 +47,6 @@ class UseReference:
     ref: str | None
     version_comment: str | None
     local: bool
-
-
-def _without_comment(line: str) -> str:
-    """Strip an unquoted YAML comment while preserving quoted hash characters."""
-    quote: str | None = None
-    escaped = False
-    result: list[str] = []
-    for char in line:
-        if escaped:
-            result.append(char)
-            escaped = False
-            continue
-        if char == "\\" and quote == '"':
-            result.append(char)
-            escaped = True
-            continue
-        if char in {"'", '"'}:
-            if quote is None:
-                quote = char
-            elif quote == char:
-                quote = None
-            result.append(char)
-            continue
-        if char == "#" and quote is None:
-            break
-        result.append(char)
-    return "".join(result)
-
-
-def _indent(line: str) -> int:
-    """Return the number of leading whitespace characters in a line."""
-    return len(line) - len(line.lstrip())
-
-
-def _requests_write_permission(text: str) -> bool:
-    """Conservatively identify workflow/job permission blocks with write access."""
-    lines = text.splitlines()
-    clean = [_without_comment(line).rstrip() for line in lines]
-
-    for index, line in enumerate(clean):
-        match = PERMISSIONS_FIELD.match(line)
-        if not match:
-            continue
-        field_indent = len(match.group("indent"))
-        value = match.group("value").strip()
-        if value and WRITE_VALUE.search(value):
-            return True
-        if value:
-            continue
-
-        for nested in clean[index + 1 :]:
-            if not nested.strip():
-                continue
-            if _indent(nested) <= field_indent:
-                break
-            stripped = nested.strip()
-            if re.match(r"^[A-Za-z0-9_-]+\s*:\s*write\s*$", stripped):
-                return True
-    return False
 
 
 def _valid_reference_path(value: object) -> bool:
@@ -169,23 +102,16 @@ def _load_policy(path: Path) -> tuple[dict[str, Any], list[str]]:
     return data, errors
 
 
-def _parse_uses(workflow: str, text: str) -> tuple[list[UseReference], list[str]]:
-    """Parse workflow ``uses:`` references and return fail-closed parse errors."""
+def _parse_uses(workflow: str, uses: list[list[Any]]) -> tuple[list[UseReference], list[str]]:
+    """Convert parsed YAML references into local or external policy targets."""
     references: list[UseReference] = []
     errors: list[str] = []
 
-    for line_number, raw in enumerate(text.splitlines(), start=1):
-        clean = _without_comment(raw).strip()
-        if not USES_PREFIX.match(clean):
-            continue
-
-        match = USES_LINE.match(raw)
-        if not match:
+    for line_number, target, comment in uses:
+        if not USES_TARGET.fullmatch(target):
             errors.append(f"{workflow}:{line_number}: cannot parse uses reference fail-closed")
             continue
 
-        target = match.group("target")
-        comment = (match.group("comment") or "").strip() or None
         if target.startswith("./"):
             references.append(
                 UseReference(workflow, line_number, target, None, None, None, comment, True)
@@ -216,23 +142,6 @@ def _parse_uses(workflow: str, text: str) -> tuple[list[UseReference], list[str]
     return references, errors
 
 
-def _scope_reasons(relative: str, text: str, required: set[str]) -> list[str]:
-    """Return reasons a workflow must obey protected immutable-reference policy."""
-    reasons: list[str] = []
-    clean_text = "\n".join(_without_comment(line) for line in text.splitlines())
-    if relative in required:
-        reasons.append("required-workflow")
-    if SECRET_CONTEXT.search(clean_text) or any(
-        SECRETS_INHERIT.match(line) for line in clean_text.splitlines()
-    ):
-        reasons.append("secret-bearing")
-    if any(ENVIRONMENT_FIELD.match(line) for line in clean_text.splitlines()):
-        reasons.append("protected-environment")
-    if _requests_write_permission(text):
-        reasons.append("write-permission")
-    return reasons
-
-
 def validate_repository(
     root: Path,
     policy_path: Path | None = None,
@@ -252,16 +161,33 @@ def validate_repository(
     if not workflow_dir.is_dir():
         return errors + [f"{WORKFLOW_RELATIVE.as_posix()}: workflow directory missing"], []
 
+    paths = sorted([*workflow_dir.glob("*.yml"), *workflow_dir.glob("*.yaml")])
+    try:
+        result = subprocess.run(
+            ["ruby", str(Path(__file__).with_name("github-action-pin-inputs.rb")), *paths],
+            check=True,
+            capture_output=True,
+            encoding="utf-8",
+        )
+        workflows = json.loads(result.stdout)
+        if len(workflows) != len(paths):
+            raise ValueError("YAML parser returned an incomplete workflow inventory")
+    except (OSError, subprocess.CalledProcessError, ValueError) as exc:
+        return errors + [f"cannot parse workflow YAML: {exc}"], []
+
     inventory: list[dict[str, Any]] = []
     seen_workflows: set[str] = set()
 
-    for path in sorted([*workflow_dir.glob("*.yml"), *workflow_dir.glob("*.yaml")]):
+    for path, parsed in zip(paths, workflows, strict=True):
         relative = path.relative_to(root).as_posix()
         seen_workflows.add(relative)
-        text = path.read_text(encoding="utf-8")
-        scope_reasons = _scope_reasons(relative, text, required)
+        if "error" in parsed:
+            errors.append(f"{relative}: {parsed['error']}")
+            continue
+
+        scope_reasons = (["required-workflow"] if relative in required else []) + parsed["scopeReasons"]
         protected = bool(scope_reasons)
-        references, parse_errors = _parse_uses(relative, text)
+        references, parse_errors = _parse_uses(relative, parsed["uses"])
         errors.extend(parse_errors)
 
         for reference in references:

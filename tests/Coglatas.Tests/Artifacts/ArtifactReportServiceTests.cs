@@ -66,11 +66,7 @@ public sealed class ArtifactReportServiceTests
                 Assert.Equal(fixture.Claim.Id, citation.Citation?.ClaimId);
                 Assert.Equal("Source passage", Assert.Single(citation.Citation!.Evidence).Passage);
             },
-            text =>
-            {
-                Assert.Equal("text", text.Kind);
-                Assert.Equal(" continues.", text.Text);
-            });
+            text => Assert.Equal(new ArtifactReportRunResponse("text", " continues.", null), text));
     }
 
     [PostgreSqlFact]
@@ -117,11 +113,11 @@ public sealed class ArtifactReportServiceTests
                 Assert.Equal(body, string.Concat(runs.Select(run => run.Text)));
                 var citations = runs.Where(run => run.Citation is not null).Select(run => run.Citation!).ToArray();
                 Assert.Equal(2, citations.Length);
-                Assert.All(citations, citation =>
+                foreach (var citation in citations)
                 {
                     Assert.Equal(fixture.Claim.Id, citation.ClaimId);
                     Assert.Equal(new[] { "Source passage", "Second passage" }, citation.Evidence.Select(e => e.Passage));
-                });
+                }
                 Assert.DoesNotContain("artifact_report_citations", Assert.Single(capture.TextReads));
                 Assert.DoesNotContain("artifact_report_citations", Assert.Single(capture.EvidenceReads));
             });
