@@ -18,6 +18,7 @@ import { AqDesignPreview } from './aq-design-preview';
 import { currentSurveyOrderAlgorithmVersion } from './aq-attempt-order';
 import { AqQrHistory } from './aq-qr-history';
 import { AqQrShare } from './aq-qr-share';
+import { AqReceptionCountdown } from './aq-reception-countdown';
 import { formatReceptionTime, receptionInstant } from './aq-reception-time';
 import { AqQuestionSettingChange, AqQuestionSettings, validQuestionSettings } from './aq-question-settings';
 
@@ -216,7 +217,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AqDesignPreview, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, RouterLink],
+  imports: [AqDesignPreview, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, RouterLink],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })

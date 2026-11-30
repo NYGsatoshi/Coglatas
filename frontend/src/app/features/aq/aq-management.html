@@ -660,6 +660,7 @@
                     <time [attr.datetime]="target.effectiveStartsAt">{{ formatReceptionTime(target.effectiveStartsAt, event.settings.timeZone) }}</time>
                     — <time [attr.datetime]="target.effectiveEndsAt">{{ formatReceptionTime(target.effectiveEndsAt, event.settings.timeZone) }}</time>
                   </p>
+                  <app-aq-reception-countdown [startsAt]="target.effectiveStartsAt" [endsAt]="target.effectiveEndsAt" />
                 }
                 @if (receptionWindowError() === target.id) { <p role="alert">{{ copy.invalidReceptionWindow }}</p> }
                 <button type="submit" [disabled]="busy()">{{ copy.saveReceptionWindow }}</button>
