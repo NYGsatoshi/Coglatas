@@ -279,6 +279,10 @@ export class AqManagement {
   protected readonly targetPresentation = signal('');
   protected readonly commonVersion = signal('');
   protected readonly versions = new ManagementList<QuestionVersion>(item => item.id, () => this.selectForm(''));
+  protected readonly targetVersions = new ManagementList<QuestionVersion>(item => item.id, () => this.editQuestions('common'));
+  protected readonly restorationVersionId = signal('');
+  protected readonly restorationVersions = computed(() =>
+    this.editingKind() === 'common' ? this.versions : this.targetVersions);
   protected readonly fields = signal<SurveyField[]>([]);
   protected readonly questionComparisonSource = signal<QuestionComparisonSource | null>(null);
   protected readonly questionDifferences = computed(() => {
@@ -301,7 +305,7 @@ export class AqManagement {
   });
   protected readonly questionUndo = signal<SurveyField[][]>([]);
   protected readonly questionRedo = signal<SurveyField[][]>([]);
-  protected readonly questionDraftStatus = signal<'saving' | 'loading' | 'saved' | 'loaded' | 'missing' | 'unsaved' | 'conflict' | 'failed' | null>(null);
+  protected readonly questionDraftStatus = signal<'saving' | 'loading' | 'saved' | 'loaded' | 'missing' | 'unsaved' | 'conflict' | 'restore-conflict' | 'failed' | null>(null);
   protected readonly conflictReview = signal<QuestionDraft | null>(null);
   protected readonly conflictReviewFailed = signal(false);
   protected readonly conflictChanges = computed(() => {
@@ -1240,6 +1244,7 @@ export class AqManagement {
   protected editQuestions(kind: 'common' | 'target'): void {
     this.copyFormTitle.set(null);
     this.loadedCommonVersionId.set('');
+    this.targetVersions.reset();
     this.editingKind.set(kind);
     this.clearQuestionDraft();
     this.questionComparisonSource.set(null);
@@ -1253,6 +1258,7 @@ export class AqManagement {
     this.api.read<Page<QuestionVersion>>(path, { pageSize: '100' }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: page => {
         if (this.editingKind() !== 'target' || this.targetId() !== target) return;
+        this.targetVersions.replace(page);
         const latest = [...page.items].sort((left, right) => right.versionNo - left.versionNo)[0];
         if (!latest) return;
         this.act(this.api.read<{ fields: SurveyField[] }>(path + '/' + aqSegment(latest.id)),
@@ -1310,6 +1316,29 @@ export class AqManagement {
         if (current()) this.conflictReviewFailed.set(true);
       },
     });
+  }
+
+  protected loadMoreRestorationVersions(): void {
+    const targetId = this.targetId();
+    if (this.editingKind() === 'target' && targetId) {
+      this.loadMore(this.targetVersions, 'survey-targets/' + aqSegment(targetId) + '/question-set-versions');
+    }
+  }
+
+  protected restoreQuestionDraft(): void {
+    const path = this.currentQuestionDraftPath();
+    const versionId = this.restorationVersionId();
+    if (!path || this.busy() || this.questionDraftStatus() === 'unsaved' ||
+        !this.restorationVersions().items().some(version => version.id === versionId && version.state === 'published')) return;
+
+    const operation = this.api.command<QuestionDraft>('PUT', path, {
+      expectedVersionNo: 0, restoreFromVersionId: versionId,
+    });
+    this.writeQuestionDraftStatus(path, 'saving', operation, draft => {
+      this.resetQuestionHistory(draft.questions.map(question => question.field));
+      this.compatibleCorrection.set(false);
+      this.questionDraftStatus.set('loaded');
+    }, 'restore-conflict');
   }
 
   protected loadQuestionDraft(): void {
@@ -1400,7 +1429,8 @@ export class AqManagement {
   }
 
   private writeQuestionDraftStatus(path: string, pending: 'saving' | 'loading',
-                                   operation: Observable<QuestionDraft>, apply: (draft: QuestionDraft) => void): void {
+                                   operation: Observable<QuestionDraft>, apply: (draft: QuestionDraft) => void,
+                                   conflictStatus: 'conflict' | 'restore-conflict' = 'conflict'): void {
     const generation = this.generation;
     const formGeneration = this.formGeneration;
     const targetGeneration = this.targetGeneration;
@@ -1428,7 +1458,7 @@ export class AqManagement {
         this.busy.set(false);
         if (!current()) return;
         const conflict = normalizeApiError(failure).httpStatus === 409;
-        this.questionDraftStatus.set(conflict ? 'conflict' : 'failed');
+        this.questionDraftStatus.set(conflict ? conflictStatus : 'failed');
       },
     });
   }
@@ -1444,6 +1474,7 @@ export class AqManagement {
     this.questionDraftRefreshing.set(false);
     this.cancelQuestionAutosave();
     this.questionDraftPath = '';
+    this.restorationVersionId.set('');
     this.questionDraftRevision = 0;
     this.draftQuestions = [];
     this.conflictReview.set(null);
@@ -1453,7 +1484,7 @@ export class AqManagement {
 
   protected draftReviewPending(): boolean {
     const status = this.questionDraftStatus();
-    return this.questionDraftRefreshing() || status === 'conflict' ||
+    return this.questionDraftRefreshing() || status === 'conflict' || status === 'restore-conflict' ||
       (this.questionDraftRevision > 0 && status !== 'saved' && status !== 'loaded');
   }
 

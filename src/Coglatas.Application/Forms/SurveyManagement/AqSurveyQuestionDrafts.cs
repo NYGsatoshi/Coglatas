@@ -6,7 +6,8 @@ namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed record AqDraftQuestion(AqFormField Field, long VersionNo);
 public sealed record AqQuestionDraft(long Revision, IReadOnlyList<AqDraftQuestion> Questions);
-public sealed record AqReplaceQuestionDraftRequest(long? ExpectedVersionNo, IReadOnlyList<AqFormField>? Fields);
+public sealed record AqReplaceQuestionDraftRequest(
+    long? ExpectedVersionNo, IReadOnlyList<AqFormField>? Fields, Guid? RestoreFromVersionId = null);
 public sealed record AqUpdateDraftQuestionRequest(long? ExpectedVersionNo, AqFormField? Field);
 
 public sealed partial class AqSurveyManagementService
@@ -21,6 +22,12 @@ public sealed partial class AqSurveyManagementService
     }
 
     public Task<Result<AqQuestionDraft>> ReplaceQuestionDraftAsync(
+        Guid ownerId, bool forTarget, AqReplaceQuestionDraftRequest request, CancellationToken cancellationToken) =>
+        request.RestoreFromVersionId is { } versionId
+            ? RestoreQuestionDraftAsync(ownerId, forTarget, versionId, request, cancellationToken)
+            : SaveQuestionDraftAsync(ownerId, forTarget, request, cancellationToken);
+
+    private Task<Result<AqQuestionDraft>> SaveQuestionDraftAsync(
         Guid ownerId, bool forTarget, AqReplaceQuestionDraftRequest request, CancellationToken cancellationToken) =>
         store.WriteAsync(async token =>
         {
@@ -50,6 +57,53 @@ public sealed partial class AqSurveyManagementService
             if (draft.Revision != previousRevision)
                 await AuditDraftRevisionAsync(ownerId, forTarget, draft.Revision, token);
 
+            return Success(ToDraft(draft));
+        }, cancellationToken);
+
+    private Task<Result<AqQuestionDraft>> RestoreQuestionDraftAsync(
+        Guid ownerId, bool forTarget, Guid versionId, AqReplaceQuestionDraftRequest request,
+        CancellationToken cancellationToken) =>
+        store.WriteAsync(async token =>
+        {
+            if (request.ExpectedVersionNo is not >= 0 || request.Fields is not null || versionId == Guid.Empty)
+                return Invalid<AqQuestionDraft>("Supply a publication and the expected draft revision without editable fields.");
+
+            SurveyQuestionDraft draft;
+            if (forTarget)
+            {
+                var owner = await RequireTargetAsync(ownerId, EditQuestions, token);
+                if (!owner.IsSuccess)
+                    return Failure<AqQuestionDraft>(owner.ErrorDetail!);
+                var publication = await store.FindPublishedAdditionalVersionAsync(ownerId, versionId, token);
+                if (publication is null)
+                    return NotFound<AqQuestionDraft>();
+                if (request.ExpectedVersionNo != 0 || await FindDraftAsync(ownerId, true, token) is not null)
+                    return DraftConflict();
+
+                draft = SurveyQuestionDraft.CreateFromPublication(owner.Value.Target, publication);
+            }
+            else
+            {
+                var owner = await RequireFormAsync(ownerId, token);
+                if (!owner.IsSuccess)
+                    return Failure<AqQuestionDraft>(owner.ErrorDetail!);
+                var publication = await store.FindCommonVersionAsync(ownerId, versionId, token);
+                if (publication is null)
+                    return NotFound<AqQuestionDraft>();
+                if (request.ExpectedVersionNo != 0 || await FindDraftAsync(ownerId, false, token) is not null)
+                    return DraftConflict();
+
+                draft = SurveyQuestionDraft.CreateFromPublication(owner.Value!, publication);
+            }
+
+            store.Add(draft);
+            await AuditAsync(currentUser.UserId!.Value, forTarget ? "aq.target.draft.restore" : "aq.form.draft.restore",
+                ownerId, token, new Dictionary<string, object?>
+                {
+                    ["sourceVersionId"] = versionId,
+                    ["draftId"] = draft.Id,
+                    ["draftRevision"] = draft.Revision
+                });
             return Success(ToDraft(draft));
         }, cancellationToken);
 

@@ -387,6 +387,31 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('restores a selected publication as a draft and keeps the editor unchanged on a restore conflict', async () => {
+    const restored = { ...fields[0], label: 'Restored question' };
+    command.mockReturnValueOnce(of({ revision: 1, questions: [{ field: restored, versionNo: 1 }] }))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-restore-version', 'version');
+    const restore = root.querySelector<HTMLButtonElement>('[data-testid="aq-restore-question-draft"]')!;
+
+    restore.click();
+    harness.detectChanges();
+
+    expect(command).toHaveBeenCalledWith('PUT', 'forms/form/question-draft', { expectedVersionNo: 0, restoreFromVersionId: 'version' });
+    const question = root.querySelector<HTMLButtonElement>('[data-testid="aq-question-duplicate"]')!
+      .closest('li')!.querySelector<HTMLInputElement>('label input')!;
+    expect(question.value).toBe('Restored question');
+
+    restore.click();
+    harness.detectChanges();
+
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('既存の下書きは変更されていません');
+    expect(question.value).toBe('Restored question');
+  });
+
   it('saves a revisioned server draft and retains local fields when a save conflicts', async () => {
     read.mockImplementation(path => path === 'forms/form/question-draft'
       ? of({ revision: 4, questions: [{ field: fields[0], versionNo: 4 }] })

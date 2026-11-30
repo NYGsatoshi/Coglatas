@@ -334,6 +334,26 @@
             }
           }
         }
+        @if (restorationVersions().items().length) {
+          <div class="aq-actions">
+            <label>{{ copy.restorePublicationLabel }}
+              <select data-testid="aq-restore-version" [disabled]="busy()"
+                (change)="restorationVersionId.set($any($event.target).value)">
+                <option value="" [selected]="!restorationVersionId()">{{ copy.selectComparisonVersion }}</option>
+                @for (version of restorationVersions().items(); track version.id) {
+                  <option [value]="version.id" [selected]="version.id === restorationVersionId()">第 {{ version.versionNo }} 版</option>
+                }
+              </select>
+            </label>
+            @if (editingKind() === 'target' && targetVersions.nextCursor()) {
+              <button type="button" [disabled]="busy() || targetVersions.loading()"
+                (click)="loadMoreRestorationVersions()">{{ copy.moreVersions }}</button>
+            }
+            <button type="button" data-testid="aq-restore-question-draft"
+              [disabled]="busy() || !restorationVersionId() || questionDraftStatus() === 'unsaved'"
+              (click)="restoreQuestionDraft()">{{ copy.restoreQuestionDraft }}</button>
+          </div>
+        }
         <div class="aq-actions">
           <button type="button" data-testid="aq-save-question-draft" [disabled]="busy()"
             (click)="saveQuestionDraft()">{{ copy.saveQuestionDraft }}</button>
@@ -341,7 +361,7 @@
             (click)="loadQuestionDraft()">{{ copy.loadQuestionDraft }}</button>
         </div>
         @if (questionDraftStatus(); as status) {
-          <p [attr.role]="status === 'conflict' || status === 'failed' ? 'alert' : 'status'">
+          <p [attr.role]="status === 'conflict' || status === 'restore-conflict' || status === 'failed' ? 'alert' : 'status'">
             {{ copy.questionDraftStatus[status] }}
           </p>
         }
