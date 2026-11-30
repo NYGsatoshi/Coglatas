@@ -18,15 +18,17 @@
     <div class="qr-actions">
       <button type="button" (click)="copyUrl()">回答URLをコピー</button>
       <button type="button" (click)="copyQr()">QR画像をコピー</button>
-      <button type="button" (click)="showProjection(projection)">全画面QR表示</button>
+      <button type="button" (click)="showProjection(projection, projectionSurface)">全画面QR表示</button>
     </div>
     <dialog #projection class="qr-projection" aria-labelledby="aq-qr-projection-title"
       (cancel)="$event.preventDefault(); closeProjection(projection)" (close)="closeProjection(projection)">
-      <button type="button" class="qr-close" (click)="closeProjection(projection)">全画面表示を終了</button>
-      <div class="qr-projection-content">
-        <h2 id="aq-qr-projection-title">{{ current.title }}</h2>
-        <img [src]="qrSrc()" alt="投影用アンケートQRコード">
-        <p>QRコードを読み取ってアンケートにご回答ください。</p>
+      <div #projectionSurface class="qr-projection-surface">
+        <button type="button" class="qr-close" (click)="closeProjection(projection)">全画面表示を終了</button>
+        <div class="qr-projection-content">
+          <h2 id="aq-qr-projection-title">{{ current.title }}</h2>
+          <img [src]="qrSrc()" alt="投影用アンケートQRコード">
+          <p>QRコードを読み取ってアンケートにご回答ください。</p>
+        </div>
       </div>
     </dialog>
     <fieldset class="qr-poster">
