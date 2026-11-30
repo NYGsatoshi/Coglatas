@@ -42,9 +42,7 @@ public sealed class AqRosterImportController(
         if (file is null || file.Length is <= 0 or > MaximumBytes)
             return Invalid("Provide one bounded CSV file.");
 
-        // Model binding supplies the named file. The cached form also includes other parts.
-        var form = await Request.ReadFormAsync(cancellationToken);
-        if (form.Files.Count != 1 || form.Count != 0)
+        if (!IsSingleFileForm(await Request.ReadFormAsync(cancellationToken)))
             return Invalid("Provide one bounded CSV file.");
 
         var rows = new List<AqRosterInput>();
@@ -94,6 +92,9 @@ public sealed class AqRosterImportController(
 
         return Respond(await management.PreviewRosterAsync(eventId, rows, diagnostics, _previewCodec, cancellationToken));
     }
+
+    // Named file binding does not account for multipart fields or files with other names.
+    private static bool IsSingleFileForm(IFormCollection form) => form.Files.Count == 1 && form.Count == 0;
 
     [HttpPost("import-commit")]
     [RequiresAqProtectedIdempotencyKey]
