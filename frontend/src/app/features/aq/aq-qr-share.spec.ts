@@ -19,12 +19,14 @@ describe('AqQrShare', () => {
   const readLogo = vi.fn<(file: File) => Promise<string>>();
   const createPoster = vi.fn<(title: string, qr: string, logo: string) => Promise<Blob>>();
   let clipboardDescriptor: PropertyDescriptor | undefined;
+  let shareDescriptor: PropertyDescriptor | undefined;
 
   beforeEach(() => {
     read.mockReset();
     readLogo.mockReset();
     createPoster.mockReset();
     clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    shareDescriptor = Object.getOwnPropertyDescriptor(navigator, 'share');
     TestBed.configureTestingModule({ providers: [
       { provide: AqApi, useValue: { read } },
       { provide: AQ_QR_ARTIFACTS, useValue: { readLogo, createPoster } },
@@ -34,6 +36,8 @@ describe('AqQrShare', () => {
   afterEach(() => {
     if (clipboardDescriptor) Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);
     else Reflect.deleteProperty(navigator, 'clipboard');
+    if (shareDescriptor) Object.defineProperty(navigator, 'share', shareDescriptor);
+    else Reflect.deleteProperty(navigator, 'share');
     vi.restoreAllMocks();
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -148,6 +152,70 @@ describe('AqQrShare', () => {
     fixture.detectChanges();
     expect(root.textContent).toContain('手動でコピー');
     expect(root.querySelector<HTMLInputElement>('input[type=url]')?.value).toBe(value.surveyUrl);
+  });
+
+  it('hands off only the selected URL and treats an aborted share as incomplete', async () => {
+    const value = share('a');
+    read.mockReturnValue(of(value));
+    const nativeShare = vi.fn().mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new DOMException('Cancelled', 'AbortError'))
+      .mockRejectedValueOnce(new DOMException('No targets', 'AbortError'));
+    Object.defineProperty(navigator, 'share', { configurable: true, value: nativeShare });
+    const root = await mount();
+    const action = button(root, '端末で共有');
+    action.click();
+    await settle();
+    expect(nativeShare).toHaveBeenCalledWith({ url: value.surveyUrl });
+    expect(root.querySelector('[role=status]')?.textContent).toContain('共有機能にリンクを渡しました');
+    const url = root.querySelector<HTMLInputElement>('input[type=url]')!;
+    const select = vi.spyOn(url, 'select');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      select.mockClear();
+      action.click();
+      await settle();
+      expect(select).toHaveBeenCalled();
+      expect(root.querySelector('[role=status]')?.textContent).toContain('共有は完了しませんでした');
+      expect(root.textContent).not.toContain('共有機能にリンクを渡しました');
+    }
+  });
+
+  it('selects the manual URL when native sharing is unsupported or denied', async () => {
+    read.mockReturnValue(of(share('a')));
+    Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+    const root = await mount();
+    const url = root.querySelector<HTMLInputElement>('input[type=url]')!;
+    const select = vi.spyOn(url, 'select');
+    button(root, '端末で共有').click();
+    await settle();
+    expect(select).toHaveBeenCalled();
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('手動でコピー');
+
+    const denied = vi.fn().mockRejectedValue(new DOMException('Denied', 'NotAllowedError'));
+    Object.defineProperty(navigator, 'share', { configurable: true, value: denied });
+    select.mockClear();
+    button(root, '端末で共有').click();
+    await settle();
+    expect(denied).toHaveBeenCalledOnce();
+    expect(select).toHaveBeenCalled();
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('手動でコピー');
+  });
+
+  it('ignores a pending handoff outcome when the selected target changes', async () => {
+    read.mockReturnValueOnce(of(share('a'))).mockReturnValueOnce(of(share('b')));
+    let finish!: () => void;
+    const nativeShare = vi.fn().mockReturnValue(new Promise<void>(resolve => { finish = resolve; }));
+    Object.defineProperty(navigator, 'share', { configurable: true, value: nativeShare });
+    const root = await mount();
+    button(root, '端末で共有').click();
+    fixture.detectChanges();
+    expect(button(root, '端末で共有').disabled).toBe(true);
+    fixture.componentRef.setInput('targetId', 'target-b');
+    await settle();
+    finish();
+    await settle();
+    expect(root.querySelector<HTMLInputElement>('input[type=url]')?.value).toBe(share('b').surveyUrl);
+    expect(root.querySelector('[role=status]')).toBeNull();
+    expect(button(root, '端末で共有').disabled).toBe(false);
   });
 
   it('copies a PNG clipboard item and reports denied image clipboard access', async () => {

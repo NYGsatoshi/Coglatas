@@ -62,6 +62,7 @@ export class AqQrShare {
       if (this.suspended() || !validAqQrShare(value)) throw new Error('The public link is unavailable');
       return value.surveyUrl;
     }));
+  protected readonly sharing = signal(false);
   private generation = 0;
   private logoGeneration = 0;
   private lastCampaign = '';
@@ -84,6 +85,7 @@ export class AqQrShare {
       ++this.logoGeneration;
       this.logoLoading.set(false);
       this.printing.set(false);
+      this.sharing.set(false);
       this.notice.set('');
       this.error.set('');
       this.unavailable.set(false);
@@ -130,6 +132,45 @@ export class AqQrShare {
     } catch {
       if (generation === this.generation) this.error.set('コピーできませんでした。URL欄から手動でコピーしてください。');
     }
+  }
+
+  protected async shareUrl(urlField: HTMLInputElement): Promise<void> {
+    const share = this.share();
+    if (!share || this.suspended() || this.sharing()) return;
+    const generation = this.generation;
+    this.clearMessages();
+    this.sharing.set(true);
+    try {
+      if (typeof navigator.share !== 'function') {
+        this.showManualShare(urlField);
+        return;
+      }
+
+      await navigator.share({ url: share.surveyUrl });
+      if (generation === this.generation && !this.suspended()) {
+        this.notice.set('端末の共有機能にリンクを渡しました。');
+      }
+    } catch (error) {
+      if (generation !== this.generation || this.suspended()) return;
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        this.notice.set('共有は完了しませんでした。選択したURLを手動でコピーできます。');
+        this.selectShareUrl(urlField);
+      } else {
+        this.showManualShare(urlField);
+      }
+    } finally {
+      if (generation === this.generation) this.sharing.set(false);
+    }
+  }
+
+  private showManualShare(urlField: HTMLInputElement): void {
+    this.error.set('端末の共有機能を利用できません。選択したURLを手動でコピーしてください。');
+    this.selectShareUrl(urlField);
+  }
+
+  private selectShareUrl(urlField: HTMLInputElement): void {
+    urlField.focus();
+    urlField.select();
   }
 
   protected async copyQr(): Promise<void> {
