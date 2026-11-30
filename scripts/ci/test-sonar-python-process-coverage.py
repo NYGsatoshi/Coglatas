@@ -620,7 +620,7 @@ class ExistingDatabaseCoverageDiscoveryTests(unittest.TestCase):
         ('test_performance_db_approval_history.py', 4),
         ('test_performance_environment_class.py', 9),
         ('test_performance_public_digest.py', 3),
-        ('test_performance_runtime_compatibility.py', 11),
+        ('test_performance_runtime_compatibility.py', 12),
         ('test_performance_diagnostic_recovery.py', 10),
     )
 
@@ -653,9 +653,13 @@ class ExistingDatabaseCoverageDiscoveryTests(unittest.TestCase):
                         declared.extend(cases(loader.loadTestsFromTestCase(value)))
                 selected = list(cases(loader.loadTestsFromModule(module)))
                 if filename == 'test_performance_runtime_compatibility.py':
-                    # The new runtime-image APT integrity guard must stay in the measured cohort.
+                    # Both runtime-image APT integrity guards must stay in the measured cohort.
                     self.assertIn(
                         name + '.RuntimeCompatibilityTests.test_both_runtime_recipes_fail_closed_on_partial_ubuntu_package_indexes',
+                        selected,
+                    )
+                    self.assertIn(
+                        name + '.RuntimeCompatibilityTests.test_pr_runtime_mirror_fallback_is_scoped_and_preserves_source_policy',
                         selected,
                     )
                 self.assertEqual(len(declared), count)
@@ -697,7 +701,7 @@ class ExistingDatabaseCoverageDiscoveryTests(unittest.TestCase):
                 self.assertIn('OK', result.stderr)
             executed = (folder / 'executed.txt').read_text(encoding='utf-8').splitlines()
             self.assertEqual(sorted(executed), sorted(expected))
-            self.assertEqual(len(executed), 102)
+            self.assertEqual(len(executed), 103)
             shards = list(folder.glob('data.*'))
             self.assertEqual(len(shards), len(self.SUITES))
             for shard in shards:
