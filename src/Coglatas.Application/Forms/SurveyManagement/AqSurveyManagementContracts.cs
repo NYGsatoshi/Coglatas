@@ -20,7 +20,11 @@ public interface IAqSurveyManagementStore
         where T : Entity, ITenantEntity;
 
     Task<FormVersion?> FindCommonVersionAsync(Guid formId, Guid versionId, CancellationToken cancellationToken);
-    Task<TargetQuestionSetVersion?> FindAdditionalVersionAsync(Guid targetId, Guid versionId, CancellationToken cancellationToken);
+    Task<TargetQuestionSetVersion?> FindPublishedAdditionalVersionAsync(Guid targetId, Guid versionId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<TargetQuestionSetVersion>> PagePublishedAdditionalVersionsAsync(
+        Guid targetId, Guid? after, int take, CancellationToken cancellationToken);
+    Task<int?> ReadLatestAdditionalVersionNumberAsync(Guid targetId, CancellationToken cancellationToken);
+    Task<IReadOnlySet<Guid>> ReadSchemasWithQuestionsAsync(Guid[] schemaIds, CancellationToken cancellationToken);
     void Add<T>(T entity) where T : Entity, ITenantEntity;
     void Remove<T>(T entity) where T : Entity, ITenantEntity;
     Task FlushAsync(CancellationToken cancellationToken);
@@ -52,11 +56,15 @@ public sealed record AqEventSettings(
     IReadOnlyList<string> PublicFields, IReadOnlyList<AqProgramTargetSelection> ProgramTargets,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FeedbackInvitationPolicySettings? InvitationPolicy);
 public sealed record AqManagedEventSettings(AqEventSettings Settings, long VersionNo);
+public sealed record AqProgramReadiness(long ExpectedVersionNo, bool Ready, IReadOnlyList<AqProgramReadinessIssue> Issues);
+public sealed record AqProgramReadinessIssue(string Code, bool Blocking, Guid? PresentationId = null, string? PresentationTitle = null);
 public sealed record AqPresentationResultsUpdateRequest(long ExpectedVersionNo, bool? ResultsStopped);
 public sealed record AqPresentationResultsSettings(bool ResultsStopped, bool EffectiveResultsStopped, long VersionNo);
 
 public sealed record AqFormOwnerRequest(string ScopeType, Guid ScopeId);
-public sealed record AqCreateFormRequest(AqFormOwnerRequest? Owner, string Purpose, string Title, string? Description);
+public sealed record AqFormCopySource(Guid FormId, Guid VersionId);
+public sealed record AqCreateFormRequest(AqFormOwnerRequest? Owner, string Purpose, string Title, string? Description,
+    AqFormCopySource? CopyFrom = null, string? StandardTemplateVersion = null);
 public sealed record AqFormCreated(Guid Id, string State, long VersionNo);
 public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string State, long VersionNo);
 public sealed record AqFormField(
@@ -65,7 +73,7 @@ public sealed record AqFormField(
 public sealed record AqFieldCompatibility(string PreviousFieldKey, string FieldKey);
 public sealed record AqPublishQuestionVersionRequest(
     long ExpectedVersionNo, string Action, IReadOnlyList<AqFormField>? Fields,
-    string? ChangeReason, IReadOnlyList<AqFieldCompatibility>? Compatibility);
+    string? ChangeReason, IReadOnlyList<AqFieldCompatibility>? Compatibility, long? ExpectedDraftRevision = null);
 public sealed record AqVersionSummary(Guid Id, string State, long VersionNo);
 public sealed record AqVersionDetail(
     Guid Id, string State, long VersionNo, IReadOnlyList<AqFormField> Fields,
@@ -77,7 +85,8 @@ public sealed record AqUpdateCampaignRequest(long ExpectedVersionNo, bool? Enabl
     AqRetentionPolicyRequest? Retention, AqResponseCapacityChange? ResponseCapacity = null);
 public sealed record AqRetentionPolicyRequest(Guid PolicyRef, string Reason);
 public sealed record AqResponseCapacityChange([property: JsonRequired] long? Limit);
-public sealed record AqResponseCapacitySettings(long? Limit, bool HistoryReconciled);
+public sealed record AqResponseCapacitySettings(long? Limit, bool HistoryReconciled,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CumulativeAcceptedCount = null);
 public sealed record AqCampaignSummary(
     Guid Id, Guid EventId, Guid FormDefinitionId, long VersionNo, bool Enabled, bool Published, Guid? RetentionPolicyRef,
     AqResponseCapacitySettings? ResponseCapacity = null);

@@ -26,7 +26,7 @@ public sealed class ConversationService(
     INotificationService notifications,
     ITransactionalOutbox outbox,
     ICurrentTenant currentTenant,
-    ITenantRepository tenants,
+    ConversationAdmission admission,
     IMessageIdempotencyCommitCoordinator messageIdempotency,
     IUnitOfWork unitOfWork,
     IAuthorizationStateChangePublisher? authorizationChanges = null) : IConversationService
@@ -138,8 +138,8 @@ public sealed class ConversationService(
         var existing = await messaging.FindDirectForUsersAsync(userId, request.RecipientUserId, cancellationToken);
         if (existing is not null)
         {
-            if (!await CanAdmitMemberAsync(userId, existing.WorkspaceId, existing.ProjectId, cancellationToken) ||
-                !await CanAdmitMemberAsync(request.RecipientUserId, existing.WorkspaceId, existing.ProjectId, cancellationToken) ||
+            if (!await admission.CanAdmitMemberAsync(userId, existing.WorkspaceId, existing.ProjectId, cancellationToken) ||
+                !await admission.CanAdmitMemberAsync(request.RecipientUserId, existing.WorkspaceId, existing.ProjectId, cancellationToken) ||
                 !await authorization.CanViewConversation(userId, existing.Id, cancellationToken))
             {
                 return Result<ConversationDetailResponse>.Failure("Conversation not found.");
@@ -242,7 +242,7 @@ public sealed class ConversationService(
         }
         foreach (var memberId in memberIds)
         {
-            if (!await CanAdmitMemberAsync(memberId, workspace.Id, project?.Id, cancellationToken))
+            if (!await admission.CanAdmitMemberAsync(memberId, workspace.Id, project?.Id, cancellationToken))
             {
                 return Result<ConversationDetailResponse>.Failure("Conversation member not found.");
             }
@@ -373,8 +373,8 @@ public sealed class ConversationService(
         var conversation = await messaging.GetConversationAsync(conversationId, cancellationToken);
         if (conversation is null || conversation.Type == ConversationType.DirectMessage) return Result<ConversationMemberResponse>.Failure("Direct conversations cannot add extra members.");
         if (conversation.Type == ConversationType.Thread) return Result<ConversationMemberResponse>.Failure("Thread membership is inherited from the parent conversation.");
-        if (!await CanAdmitMemberAsync(userId, conversation.WorkspaceId, conversation.ProjectId, cancellationToken) ||
-            !await CanAdmitMemberAsync(request.UserId, conversation.WorkspaceId, conversation.ProjectId, cancellationToken))
+        if (!await admission.CanAdmitMemberAsync(userId, conversation.WorkspaceId, conversation.ProjectId, cancellationToken) ||
+            !await admission.CanAdmitMemberAsync(request.UserId, conversation.WorkspaceId, conversation.ProjectId, cancellationToken))
         {
             return Result<ConversationMemberResponse>.Failure("User not found.");
         }
@@ -424,7 +424,7 @@ public sealed class ConversationService(
         }
 
         var group = await messaging.GetCurrentGroupAsync(conversationId, cancellationToken);
-        if (group is not null && !await CanAdmitMemberAsync(userId, group.WorkspaceId, null, cancellationToken))
+        if (group is not null && !await admission.CanAdmitMemberAsync(userId, group.WorkspaceId, null, cancellationToken))
             return Result.Failure("Conversation not found.");
         var member = group is not null
             ? await messaging.GetGroupMemberForMutationAsync(conversationId, removeUserId, cancellationToken)
@@ -529,7 +529,8 @@ public sealed class ConversationService(
         // WorkspaceChannel history is readable after archival, but new messages and
         // idempotent replays still require current persisted contribution authority.
         if (conversation.Type == ConversationType.WorkspaceChannel &&
-            !await CanPostWorkspaceChannelAsync(userId, conversation, threadRootMessageId, cancellationToken))
+            (conversation.TenantId != currentTenant.TenantId ||
+             !await admission.CanPostWorkspaceChannelAsync(userId, conversation.Id, conversation.WorkspaceId, threadRootMessageId, cancellationToken)))
         {
             return await DenyAsync<MessageResponse>(userId, "communication.message_post_denied", "Conversation", conversationId, "You are not allowed to send messages.", cancellationToken, "workspace_contribution_denied");
         }
@@ -1321,54 +1322,6 @@ public sealed class ConversationService(
 
     private Task PublishGroupMembershipChangeAsync(Conversation group, Guid affectedUserId, string change, CancellationToken cancellationToken) =>
         authorizationChanges?.PublishAsync(group.TenantId, affectedUserId, "conversation", group.Id, change, cancellationToken) ?? Task.CompletedTask;
-
-    private async Task<bool> CanPostWorkspaceChannelAsync(
-        Guid userId, Conversation conversation, Guid? threadRootMessageId, CancellationToken cancellationToken)
-    {
-        var posting = await messaging.GetCurrentWorkspaceChannelPostingAsync(
-            conversation.Id, userId, threadRootMessageId, cancellationToken);
-        return posting is { IsArchived: false, IsLocked: false, CanRead: true, CanPost: true, LeftAt: null, RemovedAt: null } &&
-               posting.Role != ConversationMemberRole.ReadOnly &&
-               posting.WorkspaceId == conversation.WorkspaceId && posting.TenantId == conversation.TenantId &&
-               (!threadRootMessageId.HasValue || posting.IsThreadRootAvailable && (posting.CanCreateThread || posting.HasDurableReplies)) &&
-               await CanAdmitMemberAsync(userId, posting.WorkspaceId, projectId: null, cancellationToken, requireContribution: true);
-    }
-
-    private async Task<bool> CanAdmitMemberAsync(Guid userId, Guid workspaceId, Guid? projectId, CancellationToken cancellationToken, bool requireContribution = false)
-    {
-        if (!currentTenant.IsAvailable || currentTenant.IsPlatformScope || currentTenant.TenantId == Guid.Empty)
-        {
-            return false;
-        }
-
-        var membership = await tenants.GetCurrentTenantUserAsync(currentTenant.TenantId, userId, cancellationToken);
-        if (membership is not
-            {
-                Status: TenantUserStatus.Active,
-                User: { Status: UserStatus.Active, DeletedAt: null },
-                Tenant: { Status: TenantStatus.Active, DeletedAt: null }
-            })
-        {
-            return false;
-        }
-
-        // Project-bound admission retains the Project authorization boundary;
-        // it does not invent a separate Workspace-membership requirement.
-        if (projectId.HasValue)
-        {
-            return await projectAuthorization.CanViewProject(userId, projectId.Value, cancellationToken);
-        }
-
-        var workspace = await workspaces.GetCurrentByIdAsync(workspaceId, cancellationToken);
-        if (workspace is not { Status: WorkspaceStatus.Active, DeletedAt: null })
-        {
-            return false;
-        }
-
-        var workspaceMember = await workspaces.GetCurrentMemberAsync(workspaceId, userId, cancellationToken);
-        return workspaceMember is { Status: MembershipStatus.Active } &&
-               (!requireContribution || workspaceMember.Role.CanContribute() || membership.User.SystemRole == SystemRole.SystemAdmin);
-    }
 
     private async Task<bool> CanBindConversationToProjectAsync(
         Project project,

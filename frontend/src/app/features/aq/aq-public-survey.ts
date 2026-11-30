@@ -3,20 +3,33 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
-import { AnswerValue, AqApi, PublicSurvey, ReceptionReason, Submission, SurveyField } from './aq-api';
-import { AQ_PUBLIC_COPY } from './aq-public-copy';
+import { AnswerValue, AqApi, PublicSurvey, ReceptionReason, Submission, SurveyField, SurveyLabelTranslations } from './aq-api';
+import { I18nService } from '../../core/i18n/i18n.service';
+import { AqPublicLanguage } from './aq-public-language';
+import { AqSurveyQuestion } from './aq-survey-question';
+import { AQ_PUBLIC_COPY, RECEPTION_REASONS, localizePublicNotice } from './aq-public-copy';
+import { orderSurveyShuffleGroup } from './aq-attempt-order';
 import { createCryptographicUuid } from '../../core/security/client-id';
 
-type SubmissionState = 'ready' | 'review' | 'checking' | 'closed' | 'sending' | 'pending' | 'expired' | 'accepted' | 'rejected';
-interface Attempt { key: string; body: Submission; startedAt: number; outcomeUnknown: boolean }
+type SubmissionState = 'ready' | 'review' | 'checking' | 'closed' | 'sending' | 'pending' | 'expired' | 'accepted' | 'rejected' | 'replacementMismatch';
+interface Attempt {
+  key: string;
+  body: Submission;
+  startedAt: number;
+  localMarkerKey: string;
+  code: string;
+  outcomeUnknown: boolean;
+}
 const REPLAY_DURATION_MS = 24 * 60 * 60 * 1000;
 
 @Component({
+  imports: [AqPublicLanguage, AqSurveyQuestion],
   templateUrl: './aq-public-survey.html',
   styleUrl: './aq-page.css',
 })
 export class AqPublicSurvey {
-  protected readonly copy = AQ_PUBLIC_COPY;
+  protected readonly i18n = inject(I18nService);
+  protected get copy() { return AQ_PUBLIC_COPY[this.i18n.locale()]; }
   protected readonly survey = signal<PublicSurvey | null>(null);
   protected readonly loading = signal(false);
   protected readonly loadFailed = signal(false);
@@ -29,12 +42,14 @@ export class AqPublicSurvey {
   protected readonly reviewBody = signal<Submission | null>(null);
   protected readonly confirmationUnavailable = signal(false);
   protected readonly formChanged = signal(false);
+  protected readonly checkingReplacement = signal(false);
+  protected readonly replacementUnavailable = signal(false);
   protected readonly submissionClosedReason = signal<ReceptionReason | undefined>(undefined);
   protected readonly reviewAnswers = computed(() => {
     const selected = new Map(this.reviewBody()?.answers.map(answer => [answer.fieldKey, answer.value] as const));
     return (this.survey()?.fields ?? []).flatMap(field => {
       const value = selected.get(field.fieldKey);
-      return this.hasAnswer(value) ? [{ key: field.fieldKey, label: field.label, value: this.reviewValue(field, value) }] : [];
+      return this.hasAnswer(value) ? [{ key: field.fieldKey, label: this.displayLabel(field.label, field.constraints?.labelTranslations), value: this.reviewValue(field, value) }] : [];
     });
   });
   protected readonly answeredQuestions = computed(() => {
@@ -48,6 +63,7 @@ export class AqPublicSurvey {
   private code = '';
   private generation = 0;
   private attempt?: Attempt;
+  private choiceOrderSeed?: { storageKey: string; value: string };
 
   constructor() {
     inject(ActivatedRoute).paramMap.pipe(
@@ -57,6 +73,8 @@ export class AqPublicSurvey {
     ).subscribe(code => {
       this.code = code;
       this.attempt = undefined;
+      this.checkingReplacement.set(false);
+      this.replacementUnavailable.set(false);
       this.reviewBody.set(null);
       this.confirmationUnavailable.set(false);
       this.formChanged.set(false);
@@ -76,18 +94,82 @@ export class AqPublicSurvey {
     this.loadFailed.set(false);
     this.survey.set(null);
     this.api.form(this.code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: survey => {
-        if (generation !== this.generation) return;
-        this.survey.set(survey);
-        this.marked.set(this.readMarker(survey.localMarkerKey));
-        this.loading.set(false);
-      },
-      error: () => {
-        if (generation !== this.generation) return;
-        this.loading.set(false);
-        this.loadFailed.set(true);
-      },
+      next: survey => this.applyChoiceOrder(survey, generation,
+        ordered => this.finishLoad(ordered, generation), () => this.failLoad(generation)),
+      error: () => this.failLoad(generation),
     });
+  }
+
+  private applyChoiceOrder(survey: PublicSurvey, generation: number, ready: (survey: PublicSurvey) => void, failed: () => void): void {
+    if (generation !== this.generation) return;
+    if (survey.receptionState === 'closed' || !survey.fields.some(field => field.constraints?.choiceOrderVersion != null)) {
+      ready(survey);
+      return;
+    }
+    void this.orderChoices(survey).then(
+      ordered => { if (generation === this.generation) ready(ordered); },
+      () => { if (generation === this.generation) failed(); },
+    );
+  }
+
+  private finishLoad(survey: PublicSurvey, generation: number): void {
+    if (generation !== this.generation) return;
+    this.survey.set(survey);
+    this.marked.set(this.readMarker(survey.localMarkerKey));
+    this.loading.set(false);
+  }
+
+  private failLoad(generation: number): void {
+    if (generation !== this.generation) return;
+    this.loading.set(false);
+    this.loadFailed.set(true);
+  }
+
+  private async orderChoices(survey: PublicSurvey): Promise<PublicSurvey> {
+    const seed = this.seedForChoices(survey);
+    const fields = await Promise.all(survey.fields.map(async field => {
+      const version = field.constraints?.choiceOrderVersion;
+      if (version == null) return field;
+      if (!field.options?.length || (field.type !== 'singleChoice' && field.type !== 'multipleChoice')) {
+        throw new Error('A choice order version requires a published choice question.');
+      }
+
+      const slots = field.options.map(option => ({ key: option.optionKey, option }));
+      const ordered = await orderSurveyShuffleGroup(version, seed, 'choices', field.fieldKey, slots);
+      return { ...field, options: ordered.map(slot => slot.option) };
+    }));
+    return { ...survey, fields };
+  }
+
+  private seedForChoices(survey: PublicSurvey): string {
+    const storageKey = 'coglatas.aq.order.' + JSON.stringify([survey.localMarkerKey, survey.versionRef]);
+    if (this.choiceOrderSeed?.storageKey === storageKey) return this.choiceOrderSeed.value;
+
+    let value: string | null = null;
+    try {
+      value = sessionStorage.getItem(storageKey);
+    } catch {
+      // Sessions without usable storage can still keep a stable order in memory.
+    }
+    if (!value || !/^[0-9a-f-]{36}$/u.test(value)) {
+      value = createCryptographicUuid();
+      try {
+        sessionStorage.setItem(storageKey, value);
+      } catch {
+        // This reference affects display only. Answers remain in memory.
+      }
+    }
+
+    this.choiceOrderSeed = { storageKey, value };
+    return value;
+  }
+
+  protected displayNotice(notice: string): string {
+    return localizePublicNotice(notice, this.i18n.locale());
+  }
+
+  protected displayLabel(label: string, translations?: SurveyLabelTranslations): string {
+    return translations?.[this.i18n.locale()] ?? label;
   }
 
   protected setAnswer(key: string, value: AnswerValue): void {
@@ -97,19 +179,6 @@ export class AqPublicSurvey {
       updated.delete(key);
       return updated;
     });
-  }
-
-  protected chosen(key: string, option: string): boolean {
-    const current = this.answers().get(key);
-    return Array.isArray(current) && current.includes(option);
-  }
-
-  protected selectChoice(key: string, option: string, selected: boolean): void {
-    const current = this.answers().get(key);
-    const options = new Set(Array.isArray(current) ? current : []);
-    if (selected) options.add(option);
-    else options.delete(option);
-    this.setAnswer(key, [...options]);
   }
 
   protected submit(event: Event): void {
@@ -158,43 +227,48 @@ export class AqPublicSurvey {
     const generation = this.generation;
     this.confirmationUnavailable.set(false);
     this.state.set('checking');
+    const failed = () => {
+      if (generation !== this.generation) return;
+      this.confirmationUnavailable.set(true);
+      this.showOutcome('review');
+    };
     this.api.form(this.code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: current => {
         if (generation !== this.generation) return;
-        this.reviewBody.set(null);
-        this.survey.set(current);
-        this.marked.set(this.readMarker(current.localMarkerKey));
-        if (current.receptionState === 'closed') {
-          this.submissionClosedReason.set(current.receptionReason);
-          this.showOutcome('closed');
-          return;
-        }
-        if (current.versionRef !== body.versionRef || current.schemaDigest !== body.schemaDigest ||
-            current.title !== previous.title || current.nameMode !== previous.nameMode ||
-            current.accountOptInAvailable !== previous.accountOptInAvailable) {
-          this.answers.set(new Map());
-          this.displayName.set('');
-          this.consent.set(false);
-          this.formChanged.set(true);
-          this.showOutcome('ready');
-          return;
-        }
-        if (this.marked()) {
-          this.state.set('ready');
-          return;
-        }
-        this.startAttempt(body);
+        const sameSchema = current.versionRef === body.versionRef && current.schemaDigest === body.schemaDigest;
+        const applyCurrent = (offered: PublicSurvey) => {
+          this.reviewBody.set(null);
+          this.survey.set(offered);
+          this.marked.set(this.readMarker(offered.localMarkerKey));
+          if (offered.receptionState === 'closed') {
+            this.submissionClosedReason.set(offered.receptionReason);
+            this.showOutcome('closed');
+            return;
+          }
+          if (!sameSchema || offered.title !== previous.title || offered.nameMode !== previous.nameMode ||
+              offered.accountOptInAvailable !== previous.accountOptInAvailable) {
+            this.answers.set(new Map());
+            this.displayName.set('');
+            this.consent.set(false);
+            this.formChanged.set(true);
+            this.showOutcome('ready');
+            return;
+          }
+          if (this.marked()) {
+            this.state.set('ready');
+            return;
+          }
+          this.startAttempt(body);
+        };
+        if (sameSchema) applyCurrent({ ...current, fields: previous.fields });
+        else this.applyChoiceOrder(current, generation, applyCurrent, failed);
       },
-      error: () => {
-        if (generation !== this.generation) return;
-        this.confirmationUnavailable.set(true);
-        this.showOutcome('review');
-      },
+      error: failed,
     });
   }
 
   protected receptionMessage(reason?: ReceptionReason): string {
-    return reason && Object.hasOwn(this.copy.receptionReasons, reason) ? this.copy.receptionReasons[reason] : this.copy.closed;
+    return reason && Object.hasOwn(RECEPTION_REASONS, reason) ? this.copy[reason] : this.copy.closed;
   }
 
   private startAttempt(body: Submission): void {
@@ -205,28 +279,83 @@ export class AqPublicSurvey {
       this.showOutcome('rejected');
       return;
     }
-    this.attempt = { body, key, startedAt: Date.now(), outcomeUnknown: false };
+    this.attempt = {
+      body, key, startedAt: Date.now(), localMarkerKey: this.survey()?.localMarkerKey ?? '',
+      code: this.code, outcomeUnknown: false,
+    };
     this.deliver();
   }
 
   protected retry(): void {
-    if (this.state() === 'pending') this.deliver();
+    if (this.state() === 'pending' && !this.checkingReplacement()) this.deliver();
+  }
+
+  protected retryWithReplacement(event: Event, link: string): void {
+    event.preventDefault();
+    if (this.state() !== 'pending' || this.checkingReplacement()) return;
+    const attempt = this.attempt;
+    if (!attempt || this.expireAttempt(attempt)) return;
+    const code = this.replacementCode(link);
+    this.replacementUnavailable.set(!code);
+    if (!code) return;
+
+    const generation = this.generation;
+    this.checkingReplacement.set(true);
+    const current = () => generation === this.generation && this.attempt === attempt;
+    this.api.form(code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: survey => {
+        if (!current()) return;
+        this.checkingReplacement.set(false);
+        if (this.expireAttempt(attempt)) return;
+        if (!attempt.localMarkerKey || survey.localMarkerKey !== attempt.localMarkerKey) {
+          this.attempt = undefined;
+          this.answers.set(new Map());
+          this.displayName.set('');
+          this.consent.set(false);
+          this.showOutcome('replacementMismatch');
+          return;
+        }
+        attempt.code = code;
+        this.deliver();
+      },
+      error: () => {
+        if (!current()) return;
+        this.checkingReplacement.set(false);
+        if (!this.expireAttempt(attempt)) this.replacementUnavailable.set(true);
+      },
+    });
+  }
+
+  private replacementCode(link: string): string | undefined {
+    try {
+      const url = new URL(link, window.location.origin);
+      if (url.origin !== window.location.origin || url.username || url.password || url.search || url.hash) return undefined;
+      return /^\/app\/aq\/surveys\/([0-9a-f]{64})$/u.exec(url.pathname)?.[1];
+    } catch {
+      return undefined;
+    }
+  }
+
+  private expireAttempt(attempt: Attempt): boolean {
+    if (Date.now() - attempt.startedAt < REPLAY_DURATION_MS) return false;
+    this.attempt = undefined;
+    this.answers.set(new Map());
+    this.displayName.set('');
+    this.consent.set(false);
+    this.showOutcome('expired');
+    return true;
   }
 
   private deliver(): void {
     const attempt = this.attempt;
-    if (!attempt) return;
-    if (Date.now() - attempt.startedAt >= REPLAY_DURATION_MS) {
-      this.attempt = undefined;
-      this.showOutcome('expired');
-      return;
-    }
+    if (!attempt || this.expireAttempt(attempt)) return;
     const generation = this.generation;
     this.state.set('sending');
-    this.api.submit(this.code, attempt.body, attempt.key).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.replacementUnavailable.set(false);
+    this.api.submit(attempt.code, attempt.body, attempt.key).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         if (generation !== this.generation) return;
-        const marker = this.survey()?.localMarkerKey;
+        const marker = attempt.localMarkerKey;
         if (marker) this.writeMarker(marker);
         this.attempt = undefined;
         this.answers.set(new Map());
@@ -246,7 +375,7 @@ export class AqPublicSurvey {
         this.attempt = undefined;
         const reason: unknown = error.error?.error?.target;
         if (error.error?.error?.code === 'InvalidStateTransition' && typeof reason === 'string' &&
-            Object.hasOwn(this.copy.receptionReasons, reason)) {
+            Object.hasOwn(RECEPTION_REASONS, reason)) {
           this.submissionClosedReason.set(reason as ReceptionReason);
           this.showOutcome('closed');
         } else {
@@ -271,7 +400,10 @@ export class AqPublicSurvey {
   private reviewValue(field: SurveyField, value: AnswerValue): string {
     if (field.type === 'singleChoice' || field.type === 'multipleChoice') {
       const selected = Array.isArray(value) ? value : [value];
-      return selected.map(key => field.options?.find(option => option.optionKey === key)?.label ?? this.copy.unavailableOption).join('、');
+      return selected.map(key => {
+        const option = field.options?.find(item => item.optionKey === key);
+        return option ? this.displayLabel(option.label, option.labelTranslations) : this.copy.unavailableOption;
+      }).join(this.i18n.locale() === 'ja' ? '、' : ', ');
     }
     return typeof value === 'boolean' ? (value ? this.copy.yes : this.copy.no) : String(value);
   }

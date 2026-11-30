@@ -78,10 +78,20 @@ public sealed class PublishedSurveySchemaConfiguration : IEntityTypeConfiguratio
     public void Configure(EntityTypeBuilder<PublishedSurveySchema> builder)
     {
         builder.ToTable("published_survey_schemas", table =>
-            table.HasCheckConstraint("CK_published_survey_schemas_digest", "\"SchemaDigest\" ~ '^[0-9a-f]{64}$'"));
+        {
+            table.HasCheckConstraint("CK_published_survey_schemas_digest", "\"SchemaDigest\" ~ '^[0-9a-f]{64}$'");
+            table.HasCheckConstraint("CK_published_survey_schemas_branch_bytes",
+                """ "BranchSnapshotJson" IS NULL OR octet_length("BranchSnapshotJson") BETWEEN 1 AND 65536 """);
+            table.HasCheckConstraint("CK_published_survey_schemas_appearance_bytes",
+                """ "AppearanceSnapshotJson" IS NULL OR octet_length("AppearanceSnapshotJson") BETWEEN 1 AND 8192 """);
+        });
         builder.ConfigureEntity();
         builder.Property(schema => schema.VersionRef).HasMaxLength(128).IsRequired();
         builder.Property(schema => schema.SchemaDigest).HasMaxLength(64).IsRequired();
+        builder.Property(schema => schema.BranchSnapshotJson).HasColumnType("text").Metadata
+            .SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Throw);
+        builder.Property(schema => schema.AppearanceSnapshotJson).HasColumnType("text").Metadata
+            .SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Throw);
         builder.HasAlternateKey(schema => new { schema.Id, schema.TenantId });
         builder.HasAlternateKey(schema => new { schema.Id, schema.TenantId, schema.SurveyTargetId });
         builder.HasAlternateKey(schema => new { schema.Id, schema.TenantId, schema.SurveyTargetId, schema.FormDefinitionId, schema.FormVersionId });

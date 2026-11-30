@@ -47,7 +47,7 @@ def manifest():
             "stabilityRule": {"indicator": "relative-mad", "maximum": .2, "comparatorSha256": campaign.file_digest(ROOT / "scripts/performance/compare.py")},
             "selectionAlgorithm": "earliest-eligible-stable-complete", "earlyStopPolicy": "never",
             "eligibilityRule": "exact-source-environment-fixture-toolchain-complete-structural-pass",
-            "authorization": {"approver": "reviewer", "reference": "https://github.com/NYGsatoshi/Coglatas/issues/606#issuecomment-123",
+            "authorization": {"approver": "reviewer", "reference": "https://github.com/Coglatate/Coglatas/issues/606#issuecomment-123",
                               "reason": "An independently reviewed bounded initial governance campaign, without retrospective sample enrollment.",
                               "cause": "initial-governance-campaign", "supersedesCampaignId": None}}
 
@@ -336,7 +336,7 @@ class DbCampaignTests(unittest.TestCase):
             return {"id": 12, "name": "perf05-campaign-test", "digest": "sha256:" + "b" * 64, "expired": False,
                     "workflow_run": {"id": 123, "head_sha": "b" * 40}}
         with self.assertRaisesRegex(PerformanceContractError, "campaign-artifact-provenance-invalid"):
-            approval.trusted_artifact("NYGsatoshi/Coglatas", record, self.identity, api)
+            approval.trusted_artifact("Coglatate/Coglatas", record, self.identity, api)
 
     def test_dispatch_and_rerun_cannot_enroll_historical_capture(self):
         path = ROOT / campaign.MANIFEST_DIRECTORY / (self.manifest["campaignId"] + ".json")

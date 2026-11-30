@@ -84,7 +84,7 @@ public sealed class EfSurveyFeedbackInboxRepository(AppDbContext dbContext) : IS
                     (!answer.IsHidden || row.CanModerate) &&
                     (filters.Visibility is null || answer.IsHidden == (filters.Visibility == "hidden")))
                 .Select(answer => new FeedbackValueSnapshot(answer.Id, answer.FieldKey, answer.FieldType.ToString(),
-                    answer.CompatibilityRootFieldId.ToString("D"), answer.ValueJson, answer.IsHidden, answer.VisibilityVersionNo, Label: answer.Label))
+                    answer.CompatibilityRootFieldId.ToString("D"), answer.ValueJson, answer.IsHidden, answer.VisibilityVersionNo, Label: answer.Label, OptionsJson: answer.OptionsJson))
                 .ToArray();
             return new FeedbackInboxSnapshot(
                 new SurveyFeedbackSnapshot(row.Id, row.PresentationId, row.SubmittedAt, selectedValues),
@@ -110,6 +110,7 @@ public sealed class EfSurveyFeedbackInboxRepository(AppDbContext dbContext) : IS
             CompatibilityRootFieldId = field.CompatibilityRootFieldId ?? field.Id,
             FieldKey = field.FieldKey,
             Label = field.Label,
+            OptionsJson = field.OptionsJson,
             FieldType = field.FieldType,
             ValueJson = hidden ? "true" : answer.ValueJson,
             SortOrder = field.SortOrder,
@@ -124,6 +125,7 @@ public sealed class EfSurveyFeedbackInboxRepository(AppDbContext dbContext) : IS
         public Guid CompatibilityRootFieldId { get; init; }
         public required string FieldKey { get; init; }
         public required string Label { get; init; }
+        public required string OptionsJson { get; init; }
         public SurveyFieldType FieldType { get; init; }
         public required string ValueJson { get; init; }
         public int SortOrder { get; init; }

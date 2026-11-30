@@ -15,7 +15,7 @@ def validate(data, today=None):
     for entry in data["entries"]:
         if not isinstance(entry, dict) or set(entry) != FIELDS or any(not isinstance(value, str) or not value.strip() for value in entry.values()):
             raise ValueError("Functional quarantine requires Issue, reason, owner, domain, dates, Journey ID, and readiness impact.")
-        if not re.fullmatch(r"https://github\.com/NYGsatoshi/Coglatas/issues/[1-9]\d*", entry["issue"]):
+        if not re.fullmatch(r"https://github\.com/Coglatate/Coglatas/issues/[1-9]\d*", entry["issue"]):
             raise ValueError("Functional quarantine requires a repository tracking Issue.")
         if not re.fullmatch(r"FUNC-[A-Z]+-\d{3}", entry["journeyId"]) or entry["journeyId"] in seen:
             raise ValueError("Functional quarantine Journey ID is invalid or duplicated.")

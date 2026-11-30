@@ -122,7 +122,10 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
         {
             return Reject("ValidationFailed");
         }
-        if (!TryValidateAnswers(survey.Fields, canonicalAnswers, out var answers))
+        if (canonicalAnswers.Count > survey.Fields.Count)
+            return Reject("ValidationFailed");
+        var answers = ParseCanonicalAnswers(canonicalAnswers);
+        if (survey.Schema.ValidateSubmissionAnswers(answers, survey.Components).Error is not null)
         {
             return Reject("ValidationFailed");
         }
@@ -188,7 +191,7 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
         var published = field.ToSurveyField();
         var options = published.Options.Count == 0
             ? null
-            : published.Options.Select(option => new AqPublicOption(option.OptionKey, option.Label)).ToArray();
+            : published.Options.Select(option => new AqPublicOption(option.OptionKey, option.Label, option.LabelTranslations)).ToArray();
         JsonElement? constraints = null;
         if (published.Constraints is { } rules)
         {
@@ -267,34 +270,14 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
         }
     }
 
-    private static bool TryValidateAnswers(
-        IReadOnlyList<FormFieldDefinition> fields,
-        IReadOnlyDictionary<string, string> values,
-        out Dictionary<string, JsonElement> answers)
+    private static Dictionary<string, JsonElement> ParseCanonicalAnswers(IReadOnlyDictionary<string, string> values)
     {
-        answers = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-        if (values.Count == 0 || values.Count > fields.Count)
+        var answers = new Dictionary<string, JsonElement>(values.Count, StringComparer.Ordinal);
+        foreach (var (key, serialized) in values)
         {
-            return false;
-        }
-        foreach (var field in fields)
-        {
-            if (!values.TryGetValue(field.FieldKey, out var serialized))
-            {
-                if (field.IsRequired)
-                {
-                    return false;
-                }
-                continue;
-            }
-
             using var value = JsonDocument.Parse(serialized);
-            if (!field.ToSurveyField().Accepts(value.RootElement))
-            {
-                return false;
-            }
-            answers.Add(field.FieldKey, value.RootElement.Clone());
+            answers.Add(key, value.RootElement.Clone());
         }
-        return answers.Count == values.Count;
+        return answers;
     }
 }

@@ -39,8 +39,10 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await db.SaveChangesAsync();
             _ = await AssertOneCapacityWinnerAsync(database, campaign.Id, guestA, guestB, first, second, "campaign");
 
+            var beforeReplay = await CaptureReplayStateAsync(database, 2, first.TargetId, second.TargetId);
             using var replay = await SubmitAsync(guestA, first.TargetCode, firstKey.Key, Payload(first));
             Assert.Equal(firstKey.Receipt, await ReadMinimalReceiptAsync(replay));
+            Assert.Equal(beforeReplay, await CaptureReplayStateAsync(database, 2, first.TargetId, second.TargetId));
             using var changed = await SubmitAsync(guestA, first.TargetCode, firstKey.Key, Payload(first, "Different synthetic text"));
             await AssertErrorAsync(changed, HttpStatusCode.Conflict, "IdempotencyConflict");
 
@@ -54,6 +56,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             var data = closedForm.RootElement.GetProperty("data");
             Assert.Equal("closed", data.GetProperty("receptionState").GetString());
             Assert.Equal(AqPublicSurveyService.ResponseCapacityExhausted, data.GetProperty("receptionReason").GetString());
+            Assert.False(data.TryGetProperty("responseCapacity", out _));
 
             await db.Entry(campaign).ReloadAsync();
             await db.Entry(firstTarget).ReloadAsync();
@@ -62,6 +65,21 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             Assert.Equal(2, firstTarget.AcceptedResponseCount + secondTarget.AcceptedResponseCount);
             Assert.Equal(2, await db.Set<FormSubmission>().CountAsync(row => row.SurveyTargetId == first.TargetId || row.SurveyTargetId == second.TargetId));
             Assert.Equal(2, await db.Set<SubmissionIdempotency>().CountAsync(row => row.SurveyTargetId == first.TargetId || row.SurveyTargetId == second.TargetId));
+            await host.LoginAsync();
+            var campaignPath = $"/api/v1/core/survey-campaigns/{campaign.Id:D}";
+            var targetPath = $"/api/v1/core/survey-targets/{first.TargetId:D}";
+            using (var unscoped = await host.Client.GetAsync(targetPath))
+                Assert.Equal(HttpStatusCode.NotFound, unscoped.StatusCode);
+            await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, host, project);
+            using var managedCampaign = await GetDataAsync(host.Client, campaignPath);
+            using var managedTarget = await GetDataAsync(host.Client, targetPath);
+            Assert.Equal("2", managedCampaign.RootElement.GetProperty("data").GetProperty("responseCapacity")
+                .GetProperty("cumulativeAcceptedCount").GetString());
+            Assert.Equal(firstTarget.AcceptedResponseCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                managedTarget.RootElement.GetProperty("data").GetProperty("responseCapacity")
+                    .GetProperty("cumulativeAcceptedCount").GetString());
+            using var denied = await guestA.GetAsync(campaignPath);
+            Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
 
             campaign.SetPublication(campaign.VersionNo, true, true, new(3));
             await db.SaveChangesAsync();
@@ -78,6 +96,63 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await AssertErrorAsync(revoked, HttpStatusCode.NotFound, "NotFound");
             using var replayAfterRotation = await SubmitAsync(guestA, replacement, firstKey.Key, Payload(first));
             Assert.Equal(firstKey.Receipt, await ReadMinimalReceiptAsync(replayAfterRotation));
+        });
+
+    [PostgreSqlFact]
+    public Task HostedCapacityAppliesEachOptionalLimitAndPreservesHistoryWhenLowered() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var first = await SeedAsync(database, host, project, activity);
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var firstTarget = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == first.TargetId);
+            var campaign = await db.Set<SurveyCampaign>().SingleAsync(row => row.Id == firstTarget.CampaignId);
+            var settings = await db.Set<EventFeedbackSettings>().SingleAsync(row => row.Id == first.SettingsId);
+            var second = await SeedAsync(database, host, project, activity,
+                existingSettingsId: first.SettingsId, existingCampaignId: campaign.Id);
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+
+            static async Task Accept(HttpClient client, SeededSurvey survey, string key)
+            {
+                using var response = await SubmitAsync(client, survey.TargetCode, key, Payload(survey));
+                await ReadMinimalReceiptAsync(response);
+            }
+
+            static async Task Reject(HttpClient client, SeededSurvey survey, string key)
+            {
+                using var response = await SubmitAsync(client, survey.TargetCode, key, Payload(survey));
+                await AssertCapacityExhaustedAsync(response);
+            }
+
+            await Accept(guest, first, "without-limits-one");
+            await Accept(guest, first, "without-limits-two");
+
+            await db.Entry(firstTarget).ReloadAsync();
+            firstTarget.Configure(firstTarget.VersionNo, settings, null, null, true, false, new(2));
+            await db.SaveChangesAsync();
+            await Reject(guest, first, "target-limit-reached");
+            await Accept(guest, second, "other-target-remains-open");
+
+            await db.Entry(campaign).ReloadAsync();
+            firstTarget.Configure(firstTarget.VersionNo, settings, null, null, true, false, new(null));
+            campaign.SetPublication(campaign.VersionNo, true, true, new(3));
+            await db.SaveChangesAsync();
+            await Reject(guest, first, "only-campaign-limit-first-target");
+            await Reject(guest, second, "only-campaign-limit-second-target");
+
+            campaign.SetPublication(campaign.VersionNo, true, true, new(5));
+            firstTarget.Configure(firstTarget.VersionNo, settings, null, null, true, false, new(3));
+            await db.SaveChangesAsync();
+            await Accept(guest, first, "both-limits-target-final");
+            await Reject(guest, first, "both-limits-target-full");
+            await Accept(guest, second, "both-limits-campaign-final");
+            await Reject(guest, second, "both-limits-campaign-full");
+
+            var beforeLowering = await CaptureReplayStateAsync(database, 5, first.TargetId, second.TargetId);
+            await db.Entry(campaign).ReloadAsync();
+            campaign.SetPublication(campaign.VersionNo, true, true, new(2));
+            await db.SaveChangesAsync();
+            await Reject(guest, second, "lowered-campaign-limit");
+            Assert.Equal(beforeLowering, await CaptureReplayStateAsync(database, 5, first.TargetId, second.TargetId));
         });
 
     [PostgreSqlFact]
@@ -158,6 +233,10 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             Assert.Null(target.ResponseLimit);
             Assert.Null(campaign.ResponseLimit);
             Assert.Throws<ArgumentException>(() => campaign.SetPublication(campaign.VersionNo, true, true, new(1)));
+            var settings = await db.Set<EventFeedbackSettings>().SingleAsync(row => row.EventId == target.EventId);
+            Assert.Throws<ArgumentException>(() => target.Configure(
+                target.VersionNo, settings, target.StartsAtUtc, target.EndsAtUtc, target.IsEnabled,
+                target.ResultsStopped, new(1)));
             Assert.Equal(1, await db.Set<FormSubmission>().CountAsync(row => row.SurveyTargetId == survey.TargetId));
             Assert.Equal(0, campaign.AcceptedResponseCount);
             Assert.Equal(0, target.AcceptedResponseCount);
@@ -171,6 +250,15 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             Assert.Equal(1, campaign.AcceptedResponseCount);
             Assert.Equal(1, target.AcceptedResponseCount);
             Assert.Equal(2, await db.Set<FormSubmission>().CountAsync(row => row.SurveyTargetId == survey.TargetId));
+            await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, host, project);
+            await host.LoginAsync();
+            foreach (var path in new[] { $"/api/v1/core/survey-campaigns/{campaign.Id:D}", $"/api/v1/core/survey-targets/{target.Id:D}" })
+            {
+                using var managed = await GetDataAsync(host.Client, path);
+                var capacity = managed.RootElement.GetProperty("data").GetProperty("responseCapacity");
+                Assert.False(capacity.GetProperty("historyReconciled").GetBoolean());
+                Assert.False(capacity.TryGetProperty("cumulativeAcceptedCount", out _));
+            }
         });
 
     [PostgreSqlFact]
