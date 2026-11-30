@@ -95,15 +95,14 @@ permission grants are not used; this resolves the SonarCloud finding
 about globally declared GitHub Actions permissions.
 
 The Sonar workflow uses only **`push` events in this repository**.
-It pins the immutable GitHub repository ID and the current owning organization
-ID before routing. The read-only routing job then distinguishes:
+The read-only router and downstream analysis jobs pin the immutable repository
+ID and current owning organization ID before routing. The router distinguishes:
 
 - `main`: scan the exact pushed Main SHA.
-- Another branch: only pushes by the previously authorized repository owner
-  account are eligible. The workflow pins its immutable actor ID after
-  the move to the Coglatate organization. Query GitHub for an open PR targeting
-  `main` and require the exact upstream repository ID for both head and base,
-  the head branch and the pushed SHA. Only one uniquely verified PR
+- Another branch: only owner-initiated pushes are eligible. Query GitHub
+  for an open PR targeting `main` and require the exact same upstream
+  repository (both full name and immutable ID for head and base), head branch
+  and pushed SHA. Only one uniquely verified PR
   is eligible; explicit Sonar PR identifiers are then supplied by the workflow.
   Renovate/other GitHub App branch pushes are intentionally skipped.
 - No matching PR (including fork PRs and obsolete heads): skip analysis,
@@ -112,8 +111,8 @@ ID before routing. The read-only routing job then distinguishes:
 In `Coglatate/Coglatas`, this path admits pushes by the designated maintainer
 `NYGsatoshi` (GitHub user ID `285141121`) to matching same-repository PR branches.
 Main is analyzed regardless of actor because it is the protected integration
-branch. The actor check provides defense in depth because an actor who can
-edit and push workflow YAML can also change the check.
+branch. The owner-actor check is defense in depth, **not an authorization
+boundary**: an actor who can edit and push workflow YAML can change it.
 
 Owner direction on October 28 superseded the earlier exact-branch/required-
 reviewer environment proposal: keep no environment admission restrictions and

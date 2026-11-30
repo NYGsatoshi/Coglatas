@@ -587,7 +587,9 @@ class PythonProcessCoverageTests(unittest.TestCase):
             self.run_python(['-m', 'coverage', 'combine', '--rcfile=' + str(CONFIG)], folder, env)
             measured = coverage.CoverageData(basename=str(data))
             measured.read()
-            self.assertEqual(list(measured.measured_files()), [], 'Temporary copies must not enter source-bound reports.')
+            measured_paths = {Path(filename).resolve() for filename in measured.measured_files()}
+            self.assertEqual(measured_paths, {(BOOTSTRAP / 'sitecustomize.py').resolve()},
+                             'Only the tracked bootstrap may be measured while executing a temporary copy.')
 
     def test_disabled_bootstrap_does_not_dispatch_coverage_startup(self):
         startup = mock.Mock()
