@@ -179,6 +179,28 @@ class LegacyNameGuardTests(unittest.TestCase):
         self.write("fixture.json", json.dumps({"name": INITIALS[0] + "\n"}))
         self.assertEqual(len(self.scan().findings), 1)
 
+    def test_raw_and_escaped_diagnostics_use_original_coordinates(self):
+        escaped = "".join(f"\\u{ord(letter):04x}" for letter in INITIALS[1])
+        source = f'[\r\n"é {INITIALS[0]}", "{escaped}",\r\n"{INITIALS[1]}"]'
+        self.write("fixture.json", source)
+        self.archive({"fixture.json": source})
+
+        coordinates = [(2, 4), (3, 2), (2, 11)]
+        self.assertEqual(self.scan().findings, [
+            GUARD.Finding(path, "content", line, column)
+            for path in ("fixture.json", "source.zip!/fixture.json")
+            for line, column in coordinates
+        ])
+
+    def test_cli_caps_details_but_retains_failure_and_total(self):
+        self.write("fixture.txt", (INITIALS[0] + " ") * 100)
+        self.archive({"fixture.txt": INITIALS[1]})
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.count("FAIL content:"), 100)
+        self.assertIn("1 additional finding(s) omitted", result.stdout)
+        self.assertIn("LegacyNameGuard FAIL: 101 finding(s)", result.stdout)
+
     def test_valid_json_with_non_string_values_passes(self):
         self.write("fixture.json", json.dumps({"value": [None, 12, True, {"name": "Coglatas"}]}))
         self.assertEqual(self.scan().findings, [])

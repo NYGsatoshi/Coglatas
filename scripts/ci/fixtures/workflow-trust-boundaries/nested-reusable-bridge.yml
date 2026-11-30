@@ -1,0 +1,7 @@
+name: nested reusable intermediate
+on: workflow_call
+permissions:
+  contents: read
+jobs:
+  call:
+    uses: ./.github/workflows/nested-reusable-leaf.yml
