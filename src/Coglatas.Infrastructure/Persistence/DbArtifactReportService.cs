@@ -61,8 +61,30 @@ public sealed class DbArtifactReportService(AppDbContext db, IArtifactRepository
             .Include(x => x.Evidence.Where(e => claimIds.Contains(e.ArtifactClaimId)).OrderBy(e => e.Ordinal).Take(20))
             .ToDictionaryAsync(x => x.Id, ct);
         var sourceAuth = new Dictionary<(ArtifactEvidenceSourceKind, string), bool>();
-        async Task<bool> CanSource(ArtifactEvidence e) { var key=(e.SourceKind,e.SourceReference); if(sourceAuth.TryGetValue(key,out var ok)) return ok; ok=e.SourceKind switch { ArtifactEvidenceSourceKind.WebSnapshot => true, ArtifactEvidenceSourceKind.ArtifactVersion when Guid.TryParse(e.SourceReference,out var id) => await artifactAuthorization.CanDownloadArtifactVersion(userId,id,ct), ArtifactEvidenceSourceKind.FileAttachment when Guid.TryParse(e.SourceReference,out var id) => await CanFile(id), _ => false }; sourceAuth[key]=ok; return ok; }
-        async Task<bool> CanFile(Guid id) { var attachment=await files.GetAttachmentAsync(id,ct); return attachment is not null && !attachment.DeletedAt.HasValue && await fileAuthorization.CanViewAttachment(userId,attachment,ct); }
+        async ValueTask<bool> CanReadSourceAsync(ArtifactEvidence evidence, CancellationToken cancellationToken)
+        {
+            var key = (evidence.SourceKind, evidence.SourceReference);
+            if (sourceAuth.TryGetValue(key, out var allowed)) return allowed;
+            allowed = evidence.SourceKind switch
+            {
+                ArtifactEvidenceSourceKind.WebSnapshot => true,
+                ArtifactEvidenceSourceKind.ArtifactVersion when Guid.TryParse(evidence.SourceReference, out var id) =>
+                    await artifactAuthorization.CanDownloadArtifactVersion(userId, id, cancellationToken),
+                ArtifactEvidenceSourceKind.FileAttachment when Guid.TryParse(evidence.SourceReference, out var id) =>
+                    await CanReadFileAsync(id, cancellationToken),
+                _ => false
+            };
+            sourceAuth[key] = allowed;
+            return allowed;
+        }
+
+        async Task<bool> CanReadFileAsync(Guid id, CancellationToken cancellationToken)
+        {
+            var attachment = await files.GetAttachmentAsync(id, cancellationToken);
+            return attachment is not null && !attachment.DeletedAt.HasValue &&
+                   await fileAuthorization.CanViewAttachment(userId, attachment, cancellationToken);
+        }
+
         var sections = new List<ArtifactReportSectionResponse>();
         foreach(var section in document.Sections.OrderBy(x=>x.Ordinal))
         {
@@ -71,7 +93,12 @@ public sealed class DbArtifactReportService(AppDbContext db, IArtifactRepository
             {
                 if(!claims.TryGetValue(citation.ArtifactClaimId, out var claim) || citation.AnchorStartUtf16 < cursor || citation.AnchorStartUtf16 > section.BodyText.Length-citation.AnchorLengthUtf16) return Fail<ArtifactReportResponse>();
                 if(citation.AnchorStartUtf16>cursor) runs.Add(new("text",section.BodyText[cursor..citation.AnchorStartUtf16],null));
-                var evidence=new List<ArtifactReportEvidenceResponse>(); foreach(var e in claim.Evidence.OrderBy(x=>x.Ordinal)) if(await CanSource(e)) evidence.Add(new(e.Id,e.Ordinal,e.SourceKind.ToString(),e.SourceTitleSnapshot,e.PassageSnapshot,e.LocationSnapshot,null));
+                var evidence = await claim.Evidence.OrderBy(item => item.Ordinal)
+                    .ToAsyncEnumerable()
+                    .Where(CanReadSourceAsync)
+                    .Select(item => new ArtifactReportEvidenceResponse(item.Id, item.Ordinal, item.SourceKind.ToString(),
+                        item.SourceTitleSnapshot, item.PassageSnapshot, item.LocationSnapshot, null))
+                    .ToListAsync(ct);
                 runs.Add(new("citation",section.BodyText.Substring(citation.AnchorStartUtf16,citation.AnchorLengthUtf16),new(citation.Id,citation.Ordinal,claim.Id,claim.LogicalClaimId,evidence))); cursor=citation.AnchorStartUtf16+citation.AnchorLengthUtf16;
             }
             if(cursor<section.BodyText.Length) runs.Add(new("text",section.BodyText[cursor..],null)); sections.Add(new(section.Id,section.LogicalSectionId,section.Ordinal,section.Heading,runs));
