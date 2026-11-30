@@ -11,17 +11,17 @@ function sanitizeProjectName(value) {
   return normalized || `coglatas-playwright-${process.pid}`;
 }
 
-function runDocker(args) {
+function runDocker(args, stdio = 'inherit') {
   return spawnSync('docker', args, {
-    stdio: 'inherit',
+    stdio,
     env: process.env,
   });
 }
 
 function ensureDockerVolume(name) {
-  const result = runDocker(['volume', 'create', name]);
+  const result = runDocker(['volume', 'create', name], 'ignore');
   if (result.error || result.signal || (result.status ?? 1) !== 0) {
-    console.error(`Failed to create persistent Docker cache volume: ${name}`);
+    console.error('Failed to create a persistent Docker cache volume.');
     process.exit(result.status ?? 1);
   }
 }
@@ -56,8 +56,6 @@ ensureDockerVolume(angularCacheVolume);
 const composeArgs = ['compose', '-p', projectName, '-f', 'infra/compose/dev/playwright.yml'];
 
 console.log(`Using Docker Compose project: ${projectName}`);
-console.log(`Using persistent npm cache volume: ${npmCacheVolume}`);
-console.log(`Using persistent Angular cache volume: ${angularCacheVolume}`);
 
 const testResult = runDocker([
   ...composeArgs,
