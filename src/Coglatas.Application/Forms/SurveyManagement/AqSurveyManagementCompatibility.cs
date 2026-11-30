@@ -10,7 +10,8 @@ public sealed partial class AqSurveyManagementService
         EventScope scope, SurveyTarget target, EventFeedbackSettings settings, Guid versionId,
         AqUpdateTargetRequest request, CancellationToken token)
     {
-        if (versionId == Guid.Empty || request.Enabled is not null || request.ResultsStopped is not null ||
+        if (versionId == Guid.Empty || request.Enabled is not null || request.ResultsStopped is not null || request.ResponseCapacity is not null ||
+            request.ReceptionStopped is not null || request.RequiresConfirmation is not null ||
             request.StartAt.ValueKind != JsonValueKind.Undefined || request.EndAt.ValueKind != JsonValueKind.Undefined)
         {
             return Invalid<AqTargetSummary>("Select the common version separately from target reception and result settings.");
@@ -26,7 +27,7 @@ public sealed partial class AqSurveyManagementService
         if (next is null)
             return NotFound<AqTargetSummary>();
         var previous = await store.FindCommonVersionAsync(target.FormDefinitionId, current.FormVersionId, token);
-        var additional = await store.FindAdditionalVersionAsync(target.Id, current.TargetQuestionSetVersionId, token);
+        var additional = await store.FindPublishedAdditionalVersionAsync(target.Id, current.TargetQuestionSetVersionId, token);
         if (previous is null || additional is null || !IsForwardCompatible(previous, next))
             return Conflict<AqTargetSummary>("The replacement must be a later, explicitly compatible publication of the same common version lineage.");
 

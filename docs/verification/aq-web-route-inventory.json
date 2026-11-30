@@ -57,7 +57,8 @@
       "ownerPath": "frontend/src/app/features/aq/aq-management.ts",
       "stateOwners": [
         "AqManagementIndex",
-        "AqApi"
+        "AqApi",
+        "RealtimeFacade"
       ],
       "access": "signed-in"
     },
@@ -68,7 +69,8 @@
       "ownerPath": "frontend/src/app/features/aq/aq-management.ts",
       "stateOwners": [
         "AqManagement",
-        "AqApi"
+        "AqApi",
+        "RealtimeFacade"
       ],
       "access": "signed-in"
     },

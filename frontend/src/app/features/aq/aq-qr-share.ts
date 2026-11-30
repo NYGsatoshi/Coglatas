@@ -1,7 +1,7 @@
-import { Component, DestroyRef, InjectionToken, computed, effect, inject, input, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { finalize, map } from 'rxjs';
+import { map } from 'rxjs';
+import { Component, InjectionToken, computed, effect, inject, input, signal } from '@angular/core';
 import { AqApi, aqSegment } from './aq-api';
+import { AqProjectLinkShare } from './aq-project-link-share';
 import { aqCreatePoster, aqPngBlob, aqReadLogo } from './aq-qr-poster';
 
 export const AQ_QR_ARTIFACTS = new InjectionToken<{
@@ -18,7 +18,7 @@ export interface AqQrShareData {
   pngBase64: string;
 }
 
-export function validAqQrShare(value: AqQrShareData, program = false): boolean {
+export function validAqQrShare(value: AqQrShareData): boolean {
   if (typeof value?.title !== 'string' || typeof value.surveyUrl !== 'string' ||
       typeof value.pngBase64 !== 'string' || value.pngBase64.length > 512 * 1024 || value.pngBase64.length % 4 !== 0 ||
       !value.pngBase64.startsWith('iVBORw0KGgo') || !/^[A-Za-z0-9+/]+={0,2}$/u.test(value.pngBase64)) return false;
@@ -27,7 +27,7 @@ export function validAqQrShare(value: AqQrShareData, program = false): boolean {
     const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
     return (url.protocol === 'https:' || (url.protocol === 'http:' && loopback)) &&
       !url.username && !url.password && !url.search && !url.hash &&
-      (program ? /^\/app\/aq\/events\/[0-9a-f]{64}$/u : /^\/app\/aq\/surveys\/[0-9a-f]{64}$/u).test(url.pathname);
+      /^\/app\/aq\/surveys\/[0-9a-f]{64}$/u.test(url.pathname);
   } catch {
     return false;
   }
@@ -35,16 +35,16 @@ export function validAqQrShare(value: AqQrShareData, program = false): boolean {
 
 @Component({
   selector: 'app-aq-qr-share',
+  imports: [AqProjectLinkShare],
   templateUrl: './aq-qr-share.html',
   styleUrl: './aq-qr-share.css',
 })
 export class AqQrShare {
-  readonly campaignId = input('');
-  readonly targetId = input('');
-  readonly eventId = input('');
+  readonly campaignId = input.required<string>();
+  readonly targetId = input.required<string>();
+  readonly projectId = input('');
   readonly suspended = input(false);
   private readonly api = inject(AqApi);
-  private readonly destroyRef = inject(DestroyRef);
   private readonly artifacts = inject(AQ_QR_ARTIFACTS);
   private readonly refreshVersion = signal(0);
   protected readonly share = signal<AqQrShareData | null>(null);
@@ -56,47 +56,46 @@ export class AqQrShare {
   protected readonly logo = signal('');
   protected readonly logoLoading = signal(false);
   protected readonly printing = signal(false);
-  protected readonly downloading = signal(false);
+  protected readonly projectShareOpen = signal(false);
+  protected readonly refreshProjectShareUrl = () =>
+    this.readSnapshot(this.campaignId(), this.targetId()).pipe(map(value => {
+      if (this.suspended() || !validAqQrShare(value)) throw new Error('The public link is unavailable');
+      return value.surveyUrl;
+    }));
   protected readonly sharing = signal(false);
   private generation = 0;
   private logoGeneration = 0;
-  private lastResource = '';
+  private lastCampaign = '';
+  private lastTarget = '';
   private projection: { dialog: HTMLDialogElement; surface: HTMLElement } | null = null;
 
   constructor() {
     effect(onCleanup => {
       const campaign = this.campaignId();
       const target = this.targetId();
-      const event = this.eventId();
       this.refreshVersion();
       const suspended = this.suspended();
-      const resource = event ? `program:${event}` : `target:${campaign}:${target}`;
-      const changed = this.lastResource !== resource;
-      this.lastResource = resource;
+      const changed = this.lastCampaign !== campaign || this.lastTarget !== target;
+      this.lastCampaign = campaign;
+      this.lastTarget = target;
       const generation = ++this.generation;
       this.share.set(null);
+      this.projectShareOpen.set(false);
       if (changed) this.logo.set('');
       ++this.logoGeneration;
       this.logoLoading.set(false);
       this.printing.set(false);
-      this.downloading.set(false);
       this.sharing.set(false);
       this.notice.set('');
       this.error.set('');
       this.unavailable.set(false);
-      const canRead = !suspended && (!!event || (!!campaign && !!target));
-      this.loading.set(canRead);
-      if (!canRead) return;
-      const snapshot = event
-        ? this.api.read<{ title: string; programUrl: string; pngBase64: string }>(this.programPath(event) + '/qr-share').pipe(
-          map(value => ({ title: value.title || '発表一覧', surveyUrl: value.programUrl, pngBase64: value.pngBase64 })),
-        )
-        : this.api.read<AqQrShareData>('survey-campaigns/' + aqSegment(campaign) + '/qr-share', { targetId: target });
-      const subscription = snapshot.subscribe({
+      this.loading.set(!suspended);
+      if (suspended) return;
+      const subscription = this.readSnapshot(campaign, target).subscribe({
         next: value => {
           if (generation !== this.generation) return;
           this.loading.set(false);
-          if (validAqQrShare(value, !!event)) this.share.set(value);
+          if (validAqQrShare(value)) this.share.set(value);
           else this.unavailable.set(true);
         },
         error: () => {
@@ -114,6 +113,10 @@ export class AqQrShare {
     });
   }
 
+  private readSnapshot(campaign: string, target: string) {
+    return this.api.read<AqQrShareData>('survey-campaigns/' + aqSegment(campaign) + '/qr-share', { targetId: target });
+  }
+
   protected refresh(): void {
     if (!this.suspended()) this.refreshVersion.update(version => version + 1);
   }
@@ -125,7 +128,7 @@ export class AqQrShare {
     this.clearMessages();
     try {
       await navigator.clipboard.writeText(share.surveyUrl);
-      if (generation === this.generation) this.notice.set(this.eventId() ? '発表一覧URLをコピーしました。' : '回答URLをコピーしました。');
+      if (generation === this.generation) this.notice.set('回答URLをコピーしました。');
     } catch {
       if (generation === this.generation) this.error.set('コピーできませんでした。URL欄から手動でコピーしてください。');
     }
@@ -181,34 +184,6 @@ export class AqQrShare {
     } catch {
       if (generation === this.generation) this.error.set('画像をコピーできませんでした。QR画像 PNGの保存機能をご利用ください。');
     }
-  }
-
-  protected downloadProgram(format: 'png' | 'svg' | 'pdf'): void {
-    const event = this.eventId();
-    if (!event || !this.share() || this.downloading() || this.suspended()) return;
-
-    const generation = this.generation;
-    this.clearMessages();
-    this.downloading.set(true);
-    this.api.download(this.programPath(event) + '/qr-export', { format }).pipe(
-      takeUntilDestroyed(this.destroyRef),
-      finalize(() => {
-        if (generation === this.generation) this.downloading.set(false);
-      }),
-    ).subscribe({
-      next: blob => {
-        if (generation !== this.generation || this.suspended()) return;
-        this.saveDownload(blob, 'event-program-qr.' + format);
-        this.notice.set('発表一覧のQR資料を保存しました。');
-      },
-      error: () => {
-        if (generation === this.generation) this.error.set('発表一覧のQR資料を保存できませんでした。');
-      },
-    });
-  }
-
-  private programPath(event: string): string {
-    return 'events/' + aqSegment(event) + '/program-code';
   }
 
   protected showProjection(dialog: HTMLDialogElement, surface: HTMLElement): void {
@@ -274,22 +249,18 @@ export class AqQrShare {
     try {
       const pdf = await this.artifacts.createPoster(share.title, this.qrSrc(), this.logo());
       if (generation !== this.generation || logoGeneration !== this.logoGeneration) return;
-      this.saveDownload(pdf, 'presentation-qr-poster-a4.pdf');
+      const url = URL.createObjectURL(pdf);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'presentation-qr-poster-a4.pdf';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
       this.notice.set('印刷用A4ポスターを保存しました。');
     } catch {
       if (generation === this.generation) this.error.set('ポスターを作成できませんでした。既存の印刷用PDFをご利用ください。');
     } finally {
       if (generation === this.generation) this.printing.set(false);
     }
-  }
-
-  private saveDownload(blob: Blob, name: string): void {
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   private clearMessages(): void {

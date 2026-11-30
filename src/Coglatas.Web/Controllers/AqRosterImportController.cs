@@ -1,6 +1,8 @@
+using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Xml;
 using Coglatas.Application.Common;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Web.Models;
@@ -36,20 +38,28 @@ public sealed class AqRosterImportController(
     [ProducesResponseType<ApiSuccessEnvelope<AqRosterPreview>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
-    public async Task<IActionResult> Preview(Guid eventId, IFormFile file, CancellationToken cancellationToken)
+    public async Task<IActionResult> Preview(Guid eventId, [Required] IFormFile? file, CancellationToken cancellationToken)
     {
-        if (file.Length is <= 0 or > MaximumBytes || Request.Form.Files.Count != 1 || Request.Form.Count != 0)
-            return Invalid("Provide one bounded CSV file.");
-        var rows = new List<AqRosterInput>();
-        var diagnostics = new List<AqRosterDiagnostic>();
-        using var stream = file.OpenReadStream();
-        using var parser = new TextFieldParser(stream, new UTF8Encoding(false, true), detectEncoding: false);
-        parser.TextFieldType = FieldType.Delimited;
-        parser.HasFieldsEnclosedInQuotes = true;
-        parser.TrimWhiteSpace = false;
-        parser.SetDelimiters(",");
+        if (file is null || file.Length is <= 0 or > MaximumBytes)
+            return Invalid("Provide one bounded CSV or XLSX file.");
+
+        // Binding supplies the named file; the parsed form also includes parts with other names.
+        if (!IsSingleFileForm(await Request.ReadFormAsync(cancellationToken)))
+            return Invalid("Provide one bounded CSV or XLSX file.");
+
+        if (string.Equals(Path.GetExtension(file.FileName), ".xlsx", StringComparison.OrdinalIgnoreCase))
+            return await PreviewWorkbookAsync(eventId, file, cancellationToken);
+
+        AqRosterNormalizedRows? normalized;
         try
         {
+            using var stream = file.OpenReadStream();
+            using var parser = new TextFieldParser(stream, new UTF8Encoding(false, true), detectEncoding: false);
+            parser.TextFieldType = FieldType.Delimited;
+            parser.HasFieldsEnclosedInQuotes = true;
+            parser.TrimWhiteSpace = false;
+            parser.SetDelimiters(",");
+
             var header = parser.ReadFields();
             if (header is not { Length: 4 })
                 return Invalid("The roster CSV header is invalid.");
@@ -57,35 +67,54 @@ public sealed class AqRosterImportController(
             if (!header.SequenceEqual(Columns))
                 return Invalid("The roster CSV header is invalid.");
 
-            for (var row = 2; !parser.EndOfData; row++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (row > 65)
-                    return Invalid("The roster CSV contains too many rows.");
-                var fields = parser.ReadFields();
-                if (fields is not { Length: 4 } || !Guid.TryParseExact(fields[0], "D", out var presentationId)
-                    || presentationId == Guid.Empty || fields[1] is not ("presenter" or "reviewer")
-                    || (string.IsNullOrEmpty(fields[2]) == string.IsNullOrEmpty(fields[3])))
-                {
-                    diagnostics.Add(new(row, "InvalidRosterRow"));
-                    continue;
-                }
-                if (fields[2].Length > 0 && !Guid.TryParseExact(fields[2], "D", out _))
-                {
-                    diagnostics.Add(new(row, "InvalidPersonReference"));
-                    continue;
-                }
-                rows.Add(new(row, presentationId, fields[1],
-                    fields[2].Length == 0 ? null : Guid.Parse(fields[2]),
-                    fields[3].Length == 0 ? null : fields[3]));
-            }
+            normalized = AqRosterRowNormalizer.Normalize(ReadRows(parser, cancellationToken), cancellationToken);
         }
         catch (Exception error) when (error is MalformedLineException or DecoderFallbackException)
         {
             return Invalid("The roster CSV must use well-formed UTF-8 and quoted CSV syntax.");
         }
 
-        return Respond(await management.PreviewRosterAsync(eventId, rows, diagnostics, _previewCodec, cancellationToken));
+        if (normalized is null)
+            return Invalid("The roster CSV contains too many rows.");
+
+        return Respond(await management.PreviewRosterAsync(eventId, normalized.Rows, normalized.Diagnostics, _previewCodec, cancellationToken));
+    }
+
+    private static bool IsSingleFileForm(IFormCollection form) =>
+        form.Files.Count == 1 && form.Count == 0;
+
+    private async Task<IActionResult> PreviewWorkbookAsync(Guid eventId, IFormFile file, CancellationToken cancellationToken)
+    {
+        AqRosterNormalizedRows? normalized;
+        try
+        {
+            using var stream = file.OpenReadStream();
+            normalized = AqRosterRowNormalizer.Normalize(AqRosterWorkbook.Read(stream, Columns, cancellationToken), cancellationToken);
+        }
+        catch (Exception error) when (error is InvalidDataException or XmlException)
+        {
+            return Invalid("The roster XLSX must contain one worksheet with the roster header and plain-text cells.");
+        }
+
+        if (normalized is null)
+            return Invalid("The roster XLSX contains too many rows.");
+
+        return Respond(await management.PreviewRosterAsync(eventId, normalized.Rows, normalized.Diagnostics, _previewCodec, cancellationToken));
+    }
+
+    private static IEnumerable<AqRosterCells> ReadRows(TextFieldParser parser, CancellationToken cancellationToken)
+    {
+        for (var row = 2; !parser.EndOfData; row++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (row > AqRosterRowNormalizer.MaximumRows + 1)
+            {
+                // Preserve the row-limit diagnostic without parsing the first excess record.
+                yield return new AqRosterCells(row, null);
+                yield break;
+            }
+            yield return new AqRosterCells(row, parser.ReadFields());
+        }
     }
 
     [HttpPost("import-commit")]

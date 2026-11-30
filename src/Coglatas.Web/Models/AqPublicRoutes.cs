@@ -37,7 +37,7 @@ public static class AqPublicRoutes
             ["feedback" or "feedback-invitations" or "forms" or "presentations" or
                 "presentation-feedback-exports" or "survey-campaigns" or "survey-targets", ..] => true,
             ["events", _, "presentations" or "program-code" or "feedback-settings" or "survey-campaigns" or
-                "feedback-summary" or "feedback-invitations" or "feedback-invitation-policy", ..] => true,
+                "feedback-summary" or "feedback-invitations" or "feedback-invitation-policy" or "program-readiness", ..] => true,
             ["me", "presentation-feedback" or "feedback-invitations", ..] => true,
             _ => false
         };

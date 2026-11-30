@@ -67,7 +67,9 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         rows[runType] = byTable["security_evaluation_runs"] = run;
         rows[ruleType] = byTable["security_evaluation_rule_results"] = rule;
 
-        var survey = historicalForms ? null : CreateSurveySourceRows(byTable, tenant);
+        var hasQuestionDrafts = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
+            "SELECT to_regclass('public.survey_question_drafts') IS NOT NULL");
+        var survey = historicalForms ? null : CreateSurveySourceRows(byTable, tenant, hasQuestionDrafts);
         if (survey is not null)
         {
             foreach (var row in survey.Rows)

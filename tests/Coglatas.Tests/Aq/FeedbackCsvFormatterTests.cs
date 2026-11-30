@@ -1,5 +1,7 @@
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
+using System.Xml.Linq;
 using Coglatas.Application.Common;
 using Coglatas.Application.Security.Redaction;
 using Coglatas.Application.SurveyFeedback.Csv;
@@ -84,6 +86,21 @@ public sealed class FeedbackCsvFormatterTests
     }
 
     [Fact]
+    public void AggregateMeanKeepsInvariantFixedPointForTinyDecimalValues()
+    {
+        var first = Submission();
+        var second = Submission();
+        var original = new FeedbackCsvAnswer(Guid.NewGuid(), first.Id, Guid.NewGuid(), "precise", "Precise score",
+            SurveyFieldType.Number, "[]", "1e-28", 1, false);
+        var other = original with { Id = Guid.NewGuid(), SubmissionId = second.Id, ValueJson = "3e-28" };
+
+        var result = Format(new("aggregate", ["numericMean"]), Snapshot([first, second], [original, other]));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("\uFEFF\"numericMean\"\r\n\"0.0000000000000000000000000002\"\r\n", Encoding.UTF8.GetString(result.Value!.Content));
+    }
+
+    [Fact]
     public void PermissionSensitiveColumnsAndTotalBoundsFailClosed()
     {
         var restricted = Format(new("detail", ["respondentName"]), Snapshot([], []));
@@ -119,10 +136,139 @@ public sealed class FeedbackCsvFormatterTests
         Assert.NotEqual(earlier.SourceDigest, hiddenAndRestored.SourceDigest);
     }
 
-    private static Result<FeedbackCsvFile> Format(FeedbackCsvRequest request, FeedbackCsvSnapshot source) =>
+    [Fact]
+    public void JsonDetailPreservesTypedHistoricalCellsAndOmitsHiddenAnswers()
+    {
+        var submission = Submission();
+        var text = new FeedbackCsvAnswer(Guid.NewGuid(), submission.Id, Guid.NewGuid(), "comment", "当時の質問",
+            SurveyFieldType.Text, "[]", JsonSerializer.Serialize("=日本語の回答"), 1, false);
+        var hidden = text with { Id = Guid.NewGuid(), IsHidden = true, ValueJson = "\"Hidden text\"" };
+        var number = text with { Id = Guid.NewGuid(), FieldKey = "rating", FieldType = SurveyFieldType.Number, ValueJson = "3.5" };
+        var flag = text with { Id = Guid.NewGuid(), FieldKey = "done", FieldType = SurveyFieldType.Boolean, ValueJson = "false" };
+        var choices = text with { Id = Guid.NewGuid(), FieldKey = "choices", FieldType = SurveyFieldType.MultipleChoice, ValueJson = "[\"first\",\"second\"]" };
+        var source = Snapshot([submission], [text, hidden, number, flag, choices]);
+        var request = new FeedbackCsvRequest("detail", ["questionLabel", "answerValue"]);
+
+        var result = Format(request, source, FeedbackExportFormat.Json);
+        var csv = Format(request, source);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(csv.Value!.SourceDigest, result.Value!.SourceDigest);
+        using var document = JsonDocument.Parse(result.Value.Content);
+        var json = document.RootElement;
+        Assert.Equal(1, json.GetProperty("schemaVersion").GetInt32());
+        Assert.Equal("detail", json.GetProperty("mode").GetString());
+        Assert.Equal("UTC", json.GetProperty("timeZone").GetString());
+        Assert.Equal(["questionLabel", "answerValue"], json.GetProperty("columns").EnumerateArray()
+            .Select(item => item.GetString()));
+        var rows = json.GetProperty("rows");
+        Assert.Equal(4, rows.GetArrayLength());
+        Assert.Equal("当時の質問", rows[0].GetProperty("questionLabel").GetString());
+        Assert.Equal("=日本語の回答", rows[0].GetProperty("answerValue").GetString());
+        Assert.Equal(3.5m, rows[1].GetProperty("answerValue").GetDecimal());
+        Assert.False(rows[2].GetProperty("answerValue").GetBoolean());
+        Assert.Equal(["first", "second"], rows[3].GetProperty("answerValue").EnumerateArray().Select(item => item.GetString()));
+        Assert.All(rows.EnumerateArray(), row =>
+            Assert.Equal(["questionLabel", "answerValue"], row.EnumerateObject().Select(property => property.Name)));
+    }
+
+    [Fact]
+    public void JsonAggregateRepresentsEmptyCountersAndMissingCells()
+    {
+        var result = Format(new("aggregate", ["responseCount", "numericMean"]),
+            Snapshot([], []), FeedbackExportFormat.Json);
+
+        Assert.True(result.IsSuccess);
+        using var document = JsonDocument.Parse(result.Value!.Content);
+        var row = Assert.Single(document.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal(0, row.GetProperty("responseCount").GetInt64());
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("numericMean").ValueKind);
+    }
+
+    [Fact]
+    public void JsonEnforcesIdentityAndPackageBoundsIndependentlyOfCsv()
+    {
+        var denied = Format(new("detail", ["respondentName"]), Snapshot([], []), FeedbackExportFormat.Json);
+        Assert.Equal("RestrictedFieldDenied", denied.ErrorDetail!.Code);
+
+        var submission = Submission();
+        var answer = new FeedbackCsvAnswer(Guid.NewGuid(), submission.Id, Guid.NewGuid(), "text", "Text",
+            SurveyFieldType.Text, "[]", JsonSerializer.Serialize(new string('表', 400_000)), 1, false);
+        var snapshot = Snapshot([submission], [answer]);
+        var request = new FeedbackCsvRequest("detail", ["answerValue"]);
+
+        Assert.True(Format(request, snapshot).IsSuccess);
+        var oversized = Format(request, snapshot, FeedbackExportFormat.Json);
+        Assert.Equal("ExportTooLarge", oversized.ErrorDetail!.Code);
+        Assert.Null(oversized.Value);
+    }
+
+    [Fact]
+    public void XlsxUsesLiteralTextAndRetainsExactValuesBeyondSpreadsheetPrecision()
+    {
+        var submission = Submission();
+        var text = new FeedbackCsvAnswer(Guid.NewGuid(), submission.Id, Guid.NewGuid(), "text", "Historical",
+            SurveyFieldType.Text, "[]", JsonSerializer.Serialize("=検証（日本語）"), 1, false);
+        var number = text with { Id = Guid.NewGuid(), FieldType = SurveyFieldType.Number, ValueJson = "3.5" };
+        var precise = number with { Id = Guid.NewGuid(), ValueJson = "79228162514264337593543950335" };
+        var flag = text with { Id = Guid.NewGuid(), FieldType = SurveyFieldType.Boolean, ValueJson = "true" };
+        var escaped = text with { Id = Guid.NewGuid(), ValueJson = JsonSerializer.Serialize("_x0041_\u0001福😀") };
+        var hidden = text with { Id = Guid.NewGuid(), IsHidden = true, ValueJson = "\"Hidden answer\"" };
+        var source = Snapshot([submission], [text, number, precise, flag, escaped, hidden]);
+        var request = new FeedbackCsvRequest("detail", ["questionLabel", "answerValue"]);
+
+        var xlsx = Format(request, source, FeedbackExportFormat.Xlsx);
+        var csv = Format(request, source);
+
+        Assert.True(xlsx.IsSuccess);
+        Assert.Equal(csv.Value!.SourceDigest, xlsx.Value!.SourceDigest);
+        using var bytes = new MemoryStream(xlsx.Value.Content);
+        using var workbook = new ZipArchive(bytes);
+        using var manifest = workbook.GetEntry("[Content_Types].xml")!.Open();
+        XNamespace manifestNamespace = "http://schemas.openxmlformats.org/package/2006/content-types";
+        Assert.Contains(XDocument.Load(manifest).Descendants(manifestNamespace + "Override"), item =>
+            item.Attribute("PartName")?.Value == "/xl/workbook.xml" &&
+            item.Attribute("ContentType")?.Value == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml");
+        Assert.NotNull(workbook.GetEntry("_rels/.rels"));
+        Assert.NotNull(workbook.GetEntry("xl/_rels/workbook.xml.rels"));
+        Assert.NotNull(workbook.GetEntry("xl/workbook.xml"));
+        using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        var document = XDocument.Load(sheet);
+        XNamespace x = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        Assert.Empty(document.Descendants(x + "f"));
+        Assert.DoesNotContain("Hidden answer", document.ToString());
+        var cells = document.Descendants(x + "c").ToDictionary(cell => cell.Attribute("r")!.Value);
+        Assert.Equal("answerValue", cells["B1"].Value);
+        Assert.Equal("inlineStr", cells["B2"].Attribute("t")?.Value);
+        Assert.Equal("=検証（日本語）", cells["B2"].Value);
+        Assert.Equal("3.5", cells["B3"].Element(x + "v")?.Value);
+        Assert.Equal("inlineStr", cells["B4"].Attribute("t")?.Value);
+        Assert.Equal("79228162514264337593543950335", cells["B4"].Value);
+        Assert.Equal("b", cells["B5"].Attribute("t")?.Value);
+        Assert.Equal("1", cells["B5"].Element(x + "v")?.Value);
+        Assert.Equal("_x005F_x0041__x0001_福😀", cells["B6"].Value);
+    }
+
+    [Fact]
+    public void XlsxRejectsCellsBeyondSpreadsheetBounds()
+    {
+        var submission = Submission();
+        var answer = new FeedbackCsvAnswer(Guid.NewGuid(), submission.Id, Guid.NewGuid(), "text", "Text",
+            SurveyFieldType.Text, "[]", JsonSerializer.Serialize(new string('a', 32_768)), 1, false);
+        var request = new FeedbackCsvRequest("detail", ["answerValue"]);
+        var snapshot = Snapshot([submission], [answer]);
+
+        Assert.True(Format(request, snapshot).IsSuccess);
+        var rejected = Format(request, snapshot, FeedbackExportFormat.Xlsx);
+        Assert.Equal("ExportTooLarge", rejected.ErrorDetail!.Code);
+        Assert.Null(rejected.Value);
+    }
+
+    private static Result<FeedbackCsvFile> Format(
+        FeedbackCsvRequest request, FeedbackCsvSnapshot source, FeedbackExportFormat format = FeedbackExportFormat.Csv) =>
         FeedbackCsvFormatter.Format(request, source, new CanonicalRedactionService(),
             new AuthorizationContext(Guid.NewGuid(), Guid.NewGuid(), "SurveyFeedback", RedactionPurpose.ExportBuild,
-                "request-test", RedactionAuthorizationState.Allowed, FieldAccessPolicySnapshot.ThroughConfidential));
+                "request-test", RedactionAuthorizationState.Allowed, FieldAccessPolicySnapshot.ThroughConfidential), format);
 
     private static FeedbackCsvSubmission Submission() => new(Guid.NewGuid(), DateTimeOffset.UnixEpoch, 1);
 
