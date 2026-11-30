@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / '.github/workflows/performance-db-candidate.yml').read_text(encoding='utf-8')
 HEAD = 'a' * 40
 BASE = 'b' * 40
-REPOSITORY = 'NYGsatoshi/Coglatas'
+REPOSITORY = 'Coglatate/Coglatas'
 REF = 'refs/heads/ci/issue-606-db-regression-gate'
 
 
@@ -28,7 +28,7 @@ BINDING = workflow_functions('candidate-binding')
 
 
 def environment():
-    return {'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REPOSITORY': REPOSITORY,
+    return {'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REPOSITORY': REPOSITORY, 'GITHUB_REPOSITORY_ID': '1261244608',
             'GITHUB_REF': REF, 'GITHUB_SHA': HEAD, 'EXPECTED_SHA': HEAD,
             'GITHUB_WORKFLOW_REF': REPOSITORY + '/.github/workflows/performance-db-candidate.yml@' + REF,
             'GITHUB_RUN_ID': '42', 'GITHUB_RUN_ATTEMPT': '1',
@@ -60,7 +60,7 @@ class ProtectedCandidateDbTests(unittest.TestCase):
 
     def test_dispatch_rejects_stale_injected_foreign_and_unclassified_identities(self):
         changes = ({'EXPECTED_SHA': BASE}, {'EXPECTED_SHA': '$(echo unsafe)'}, {'GITHUB_SHA': 'a' * 7},
-                   {'GITHUB_REPOSITORY': 'foreign/Coglatas'}, {'GITHUB_REF': 'refs/tags/test'},
+                   {'GITHUB_REPOSITORY_ID': '999'}, {'GITHUB_REPOSITORY': 'foreign/Coglatas'}, {'GITHUB_REF': 'refs/tags/test'},
                    {'GITHUB_REF': 'refs/heads/other'}, {'GITHUB_EVENT_NAME': 'pull_request'},
                    {'GITHUB_EVENT_NAME': 'pull_request_target'}, {'GITHUB_WORKFLOW_REF': 'foreign/workflow'},
                    {'GITHUB_RUN_ID': '0'}, {'GITHUB_RUN_ATTEMPT': '0'}, {'GITHUB_RUN_ATTEMPT': '2'})
@@ -98,7 +98,7 @@ class ProtectedCandidateDbTests(unittest.TestCase):
                              ('decision', 'invalid'), ('baseSha', 'missing'), ('schemaVersion', True)):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 BINDING['validate_identity'](identity | {field: value}, environment())
-        for change in ({'GUARD_RESULT': 'failure'}, {'COLLECT_RESULT': 'skipped'},
+        for change in ({'GITHUB_REPOSITORY_ID': '999'}, {'GUARD_RESULT': 'failure'}, {'COLLECT_RESULT': 'skipped'},
                        {'COLLECT_RESULT': 'cancelled'}, {'EXPECTED_SHA': BASE}, {'GITHUB_RUN_ATTEMPT': '2'}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 BINDING['validate_identity'](identity, environment() | change)

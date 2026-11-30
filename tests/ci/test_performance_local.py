@@ -27,7 +27,7 @@ spec.loader.exec_module(cli)
 
 HEAD, BASE, TREE = "1" * 40, "2" * 40, "3" * 40
 INSTANT = dt.datetime(2026, 10, 8, 10, 0, tzinfo=dt.timezone.utc)
-APPROVAL = {"approver": "NYGsatoshi", "reference": "https://github.com/NYGsatoshi/Coglatas/pull/1",
+APPROVAL = {"approver": "NYGsatoshi", "reference": "https://github.com/Coglatate/Coglatas/pull/1",
             "approvedAtUtc": "2026-10-08T08:00:00Z"}
 
 class LocalInputTests(unittest.TestCase):
@@ -192,7 +192,7 @@ class ImmutableDataFetchTests(unittest.TestCase):
             if path.startswith("git/trees/"):
                 return {"truncated": False, "tree": records if records is not None else self.records}
             return {"encoding": "base64", "sha": "4" * 40, "content": "e30="}
-        with patch.dict(__import__("os").environ, {"GITHUB_REPOSITORY": "NYGsatoshi/Coglatas",
+        with patch.dict(__import__("os").environ, {"GITHUB_REPOSITORY": "Coglatate/Coglatas", "GITHUB_REPOSITORY_ID": "1261244608",
                 "GITHUB_REF": "refs/heads/main", "EVIDENCE_COMMIT_SHA": HEAD, "RUNNER_TEMP": directory}), \
              patch.object(self.fetch, "get", side_effect=api), patch("builtins.print"):
             self.fetch.main()

@@ -401,7 +401,20 @@ No reminder field or endpoint exists. Adding a reminder requires a separate
 scheduler, delivery, timezone, retry, and cancellation contract; clients must
 not infer one from `savedAt`.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4cb2503ac86b2b172ad964a982b1e23ad8390a539ab192fd7eedf3266991260c -->
+
+## User search
+
+`GET /api/search` matches User results by display name only, including when
+`type=All`. Email addresses are neither search terms for User results nor
+returned as User snippets. Workspace member management routes continue to
+require workspace visibility and member management authority to return email.
+
 ## Issue #367 advanced Message filters
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 `GET /api/search` accepts additive Message-only fields when `type=Message`:
 `authorUserId`, `fromDate`, exclusive `toDateExclusive`, `messageRead` (`All`,
@@ -1384,6 +1397,16 @@ Upload endpoints must:
 Storage and metadata are separate failure domains. Upload implementations must clean up newly written bytes if metadata/audit persistence fails, and local storage should publish completed files atomically rather than writing directly to the final path.
 
 Messaging must reference canonical, authorized file or attachment IDs. It must not accept client-supplied storage keys, stored filenames, or internal file paths as proof of an uploaded file.
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:113c1191670e7af5279695083145717e4a03527231445fc563d5b4444b856e2c -->
+
+## Attachment details
+
+After authorizing access to the attachment, `GET /api/attachments/{attachmentId}` applies the canonical `FileMetadata` field policy. The standard policy returns `originalFileName` as `[redacted:file]` and `uploadedByUserId` as `null`. Attachment and file IDs remain available to authorized readers.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## CSRF And Browser Calls
 
