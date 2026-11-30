@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Coglatas.Domain.Common;
+using Coglatas.Domain.Enums;
 
 namespace Coglatas.Domain.Entities;
 
@@ -32,6 +33,29 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
 
     public static SurveyQuestionDraft Create(SurveyTarget target) =>
         new() { TenantId = target.TenantId, SurveyTargetId = target.Id };
+
+    public static SurveyQuestionDraft CreateFromPublication(FormDefinition form, FormVersion publication)
+    {
+        if (form.Purpose != FormPurpose.Survey || publication.TenantId != form.TenantId ||
+            publication.FormDefinitionId != form.Id)
+        {
+            throw new ArgumentException("The publication must belong to the Survey form.", nameof(publication));
+        }
+
+        var draft = Create(form);
+        draft.ReplaceQuestions(SurveySchemaSnapshot.ReadPart<SurveyField[]>(publication.SnapshotJson));
+        return draft;
+    }
+
+    public static SurveyQuestionDraft CreateFromPublication(SurveyTarget target, TargetQuestionSetVersion publication)
+    {
+        if (publication.TenantId != target.TenantId || publication.SurveyTargetId != target.Id)
+            throw new ArgumentException("The publication must belong to the Survey target.", nameof(publication));
+
+        var draft = Create(target);
+        draft.ReplaceQuestions(SurveySchemaSnapshot.ReadPart<SurveyField[]>(publication.SnapshotJson));
+        return draft;
+    }
 
     public IReadOnlyList<SurveyDraftQuestion> ReadQuestions() =>
         JsonSerializer.Deserialize<SurveyDraftQuestion[]>(QuestionsJson)
