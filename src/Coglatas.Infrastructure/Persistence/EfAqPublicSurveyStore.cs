@@ -145,11 +145,11 @@ public sealed class EfAqPublicSurveyStore(
         {
             var result = await InPublicScopeAsync<AqPublicCommandResult>(codeDigest, isProgram: false, async (code, token) =>
             {
-                // Hold current public admission rows through the receipt and
-                // submission commit. Shared row locks allow concurrent distinct
-                // intents while excluding reception/publication/revocation writes.
+                // Rotation updates the code before the target. Take the shared
+                // code authority before serializing campaign and target capacity.
                 await using var transaction = await context.Database.BeginTransactionAsync(token);
                 await LockSubmissionAuthorityAsync(code, token);
+                await LockResponseCapacityAsync(code, token);
                 var target = await FindTargetAsync(code, session, lockIdentity: true, token);
                 if (target is null)
                 {
@@ -348,6 +348,23 @@ public sealed class EfAqPublicSurveyStore(
                       select user.Id).AnyAsync(token);
     }
 
+    private async Task LockResponseCapacityAsync(PublicCodeBinding code, CancellationToken token)
+    {
+        await context.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT 1 FROM survey_campaigns AS campaign
+            JOIN survey_targets AS target
+                ON target."CampaignId" = campaign."Id" AND target."TenantId" = campaign."TenantId"
+            WHERE target."Id" = {code.SurveyTargetId} AND target."TenantId" = {code.TenantId}
+            FOR NO KEY UPDATE OF campaign
+            """, token);
+
+        await context.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT 1 FROM survey_targets AS target
+            WHERE target."Id" = {code.SurveyTargetId} AND target."TenantId" = {code.TenantId}
+            FOR NO KEY UPDATE OF target
+            """, token);
+    }
+
     private async Task LockSubmissionAuthorityAsync(PublicCodeBinding code, CancellationToken token)
     {
         await context.Database.ExecuteSqlInterpolatedAsync($"""
@@ -370,7 +387,7 @@ public sealed class EfAqPublicSurveyStore(
                 ON workspace."Id" = project."WorkspaceId" AND workspace."TenantId" = code."TenantId"
             JOIN tenants AS tenant ON tenant."Id" = code."TenantId"
             WHERE code."Id" = {code.Id} AND code."TenantId" = {code.TenantId}
-            FOR SHARE OF code, target, campaign, presentation, form, settings, activity, project, workspace, tenant
+            FOR SHARE OF code, presentation, form, settings, activity, project, workspace, tenant
             """, token);
 
         // A Project may have a Group parent. The locked Project row keeps
@@ -422,6 +439,7 @@ public sealed class EfAqPublicSurveyStore(
             Action = "AqPublicSurveySubmitted",
             EntityType = nameof(FormSubmission),
             EntityId = submission.Id,
+            MetadataJson = """{"responseCapacityAccounting":"v1"}""",
             CreatedAt = plan.SubmittedAt
         });
         if (identity is not null)

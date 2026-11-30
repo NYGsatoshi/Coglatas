@@ -50,13 +50,15 @@ public sealed record AqPublicForm(
     bool AccountOptInAvailable,
     string ReceptionState,
     string LocalMarkerKey,
-    string Notice);
+    string Notice,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReceptionReason = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RequiresConfirmation = false);
 
 public sealed record AqPublicReceipt(string RequestId);
 
-public sealed record AqPublicCommandResult(string? ErrorCode, AqPublicReceipt? Receipt = null)
+public sealed record AqPublicCommandResult(string? ErrorCode, AqPublicReceipt? Receipt = null, string? Reason = null)
 {
-    public static AqPublicCommandResult Reject(string code) => new(code);
+    public static AqPublicCommandResult Reject(string code, string? reason = null) => new(code, Reason: reason);
     public static AqPublicCommandResult Accept(AqPublicReceipt receipt) => new(null, receipt);
 }
 

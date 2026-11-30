@@ -25,6 +25,7 @@ public class FormSubmission : AuditableEntity, ITenantEntity
     public Guid FormDefinitionId { get; private set; }
     public Guid FormVersionId { get; private set; }
     public Guid? SurveyTargetId { get; private init; }
+    public bool ResponseCapacityAccounted { get; private init; }
     public Guid? PublishedSurveySchemaId { get; private init; }
     public Guid? RespondentUserId { get; private set; }
     public DateTimeOffset SubmittedAtUtc { get; private init; }
@@ -58,6 +59,7 @@ public class FormSubmission : AuditableEntity, ITenantEntity
             FormDefinitionId = definition.Id,
             FormVersionId = schema.FormVersionId,
             SurveyTargetId = target.Id,
+            ResponseCapacityAccounted = true,
             PublishedSurveySchemaId = schema.Id,
             SubmittedAtUtc = submittedAt.ToUniversalTime(),
             FieldLockSnapshotJson = SurveySchemaSnapshot.WritePart(

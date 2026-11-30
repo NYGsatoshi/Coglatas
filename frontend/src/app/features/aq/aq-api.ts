@@ -22,6 +22,8 @@ export interface SurveyField {
     maxChoices?: number;
   };
 }
+export type ReceptionReason = 'responseCapacityExhausted' | 'notStarted' | 'windowExpired' | 'manualStop' | 'deactivated';
+
 export interface PublicSurvey {
   title: string;
   versionRef: string;
@@ -30,6 +32,8 @@ export interface PublicSurvey {
   nameMode: 'anonymous' | 'optionalName' | 'requiredName';
   accountOptInAvailable: boolean;
   receptionState: 'open' | 'closed';
+  receptionReason?: ReceptionReason;
+  requiresConfirmation?: boolean;
   localMarkerKey: string;
   notice: string;
 }
