@@ -219,6 +219,39 @@ public sealed class FeedbackCsvFormatterTests
             cell.Attribute("r")?.Value == "C2" && cell.Element(workbookNamespace + "v")?.Value == "3.25");
     }
 
+    public static TheoryData<int[], decimal, decimal, decimal, decimal, double> ScalarExportSamples => new()
+    {
+        { [1, 1, 1, 1, 3, 5, 5, 5, 5], 3m, 3m, 1m, 5m, Math.Sqrt(32d / 9) },
+        { [1, 2, 3, 4], 2.5m, 2.5m, 1.75m, 3.25m, Math.Sqrt(1.25) },
+        { [3], 3m, 3m, 3m, 3m, 0d },
+        { [4, 4, 4], 4m, 4m, 4m, 4m, 0d }
+    };
+
+    [Theory]
+    [MemberData(nameof(ScalarExportSamples))]
+    public void AggregateScalarStatisticsMatchThePrescribedNumericSamples(
+        int[] sample, decimal mean, decimal median, decimal lowerQuartile, decimal upperQuartile, double deviation)
+    {
+        var submissions = sample.Select(_ => Submission()).ToArray();
+        var fieldId = Guid.NewGuid();
+        var answers = sample.Select((value, index) => new FeedbackCsvAnswer(Guid.NewGuid(), submissions[index].Id,
+            fieldId, "score", "Score", SurveyFieldType.Number, "[]", JsonSerializer.Serialize(value), 1, false)).ToArray();
+        var result = Format(new("aggregate", ["responseCount", "eligibleDenominator", "numericMean",
+            "numericMedian", "numericLowerQuartile", "numericUpperQuartile", "numericPopulationStandardDeviation"]),
+            Snapshot(submissions, answers), FeedbackExportFormat.Json);
+
+        Assert.True(result.IsSuccess);
+        using var document = JsonDocument.Parse(result.Value!.Content);
+        var row = Assert.Single(document.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal(sample.Length, row.GetProperty("responseCount").GetInt32());
+        Assert.Equal(sample.Length, row.GetProperty("eligibleDenominator").GetInt32());
+        Assert.Equal(mean, row.GetProperty("numericMean").GetDecimal());
+        Assert.Equal(median, row.GetProperty("numericMedian").GetDecimal());
+        Assert.Equal(lowerQuartile, row.GetProperty("numericLowerQuartile").GetDecimal());
+        Assert.Equal(upperQuartile, row.GetProperty("numericUpperQuartile").GetDecimal());
+        Assert.Equal(deviation, row.GetProperty("numericPopulationStandardDeviation").GetDouble(), 12);
+    }
+
     [Fact]
     public void AggregateScalarStatisticsAreMissingForUnsuitableOrEmptyDataAndUnavailableInDetail()
     {
