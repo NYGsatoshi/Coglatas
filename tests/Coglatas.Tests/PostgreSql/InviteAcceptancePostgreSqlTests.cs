@@ -61,12 +61,12 @@ public sealed class InviteAcceptancePostgreSqlTests
                 .Where(item => item.Action == "InviteAccepted")
                 .ToListAsync();
             Assert.NotEmpty(auditRows);
-            Assert.All(auditRows, row =>
+            foreach (var row in auditRows)
             {
                 Assert.DoesNotContain(Token, row.MetadataJson ?? string.Empty, StringComparison.Ordinal);
                 Assert.DoesNotContain(InviteEmail, row.MetadataJson ?? string.Empty, StringComparison.OrdinalIgnoreCase);
                 Assert.DoesNotContain(InvitePassword, row.MetadataJson ?? string.Empty, StringComparison.Ordinal);
-            });
+            }
         });
     }
 
@@ -270,12 +270,12 @@ public sealed class InviteAcceptancePostgreSqlTests
                 .Where(item => item.Action == "InviteAcceptanceDenied")
                 .ToListAsync();
             Assert.NotEmpty(denialRows);
-            Assert.All(denialRows, row =>
+            foreach (var row in denialRows)
             {
                 Assert.DoesNotContain(Token, row.MetadataJson ?? string.Empty, StringComparison.Ordinal);
                 Assert.DoesNotContain(InviteEmail, row.MetadataJson ?? string.Empty, StringComparison.OrdinalIgnoreCase);
                 Assert.DoesNotContain(InvitePassword, row.MetadataJson ?? string.Empty, StringComparison.Ordinal);
-            });
+            }
         });
     }
 

@@ -117,7 +117,7 @@ git pull --ff-only
 
 sudo RUNNER_TOKEN='REPLACE_WITH_FRESH_TOKEN' \
   ./scripts/ci/install-self-hosted-runner-pool.sh \
-  --url https://github.com/NYGsatoshi/Coglatas
+  --url https://github.com/Coglatate/Coglatas
 ```
 
 The default installation adds:
@@ -171,7 +171,7 @@ runners instead:
 ```bash
 sudo RUNNER_TOKEN='REPLACE_WITH_FRESH_TOKEN' \
   ./scripts/ci/install-self-hosted-runner-pool.sh \
-  --url https://github.com/NYGsatoshi/Coglatas \
+  --url https://github.com/Coglatate/Coglatas \
   --count 1
 ```
 

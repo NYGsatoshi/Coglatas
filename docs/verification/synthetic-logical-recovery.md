@@ -36,7 +36,7 @@ The only actual entry point is manual `suite=logical-recovery` in the existing
 `syncfusion-licensed-build` protected environment. It is absent from `all`, push
 selection, workflow-call selection, and the eight required P0 journeys.
 The script additionally admits only Linux GitHub Actions, the exact repository
-ID `1261244608`, its fixed repository-owner actor, that workflow identity, and run
+ID `1261244608`, designated maintainer user ID `285141121`, that workflow identity, and run
 attempt 1. It accepts no CLI overrides. Adding a case does not approve a
 dispatch, target operation, production recovery, or release.
 
