@@ -18,7 +18,7 @@ concurrency:
 jobs:
   collect:
     name: Angular native coverage proof / ${{ matrix.lane }}
-    if: github.repository == 'NYGsatoshi/Coglatas' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ci/sonar-coverage-angular-sharding-')
+    if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.repo.id == github.repository_id && startsWith(github.head_ref, 'ci/sonar-coverage-angular-sharding-')
     strategy:
       fail-fast: false
       matrix:

@@ -25,8 +25,8 @@ jobs:
   collect:
     name: Python native coverage proof / ${{ matrix.lane }}
     if: >-
-      github.repository == 'NYGsatoshi/Coglatas' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.repository_id == '1261244608' && github.repository_owner_id == '362703801' &&
+      github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.repo.id == github.repository_id &&
       (github.base_ref == 'main' || startsWith(github.head_ref, 'ci/sonar-coverage-python-sharding-') ||
         startsWith(github.head_ref, 'ci/sonar-coverage-sharding-compiler-handoff-'))
     strategy:
