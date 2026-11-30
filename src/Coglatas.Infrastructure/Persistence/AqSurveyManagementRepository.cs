@@ -87,6 +87,14 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         {
             return ConcurrentWrite<T>();
         }
+        catch (InvalidOperationException exception) when (exception.InnerException is DbUpdateException
+            {
+                InnerException: PostgresException { SqlState: PostgresErrorCodes.SerializationFailure }
+            })
+        {
+            // The provider's default execution strategy wraps transient save errors.
+            return ConcurrentWrite<T>();
+        }
         catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.SerializationFailure)
         {
             return ConcurrentWrite<T>();

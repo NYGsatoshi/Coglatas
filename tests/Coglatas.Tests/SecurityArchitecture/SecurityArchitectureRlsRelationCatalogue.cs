@@ -10,11 +10,15 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     private const string HistoricalMigration = "20261101062657_StabilizeLogicalRecoveryConstraintExpressions";
     private const string FoundationVersion = "aq-foundation-v2";
     private const string FeedbackVersion = "aq-feedback-v3";
+    private const string DraftsVersion = "aq-question-drafts-v4";
     private const string FoundationMigration = "20261124084252_AddSurveyPresentationFoundation";
     private const string CutoverMigration = "20261124085803_CutOverOrdinaryFormsToCanonicalSubmissions";
     private const string PrivacyMigration = "20261124091200_ProtectOrdinaryRespondentPrivacy";
     private const string FeedbackMigration = "20261124091003_AddSurveyFeedbackLifecycleAndExports";
     private const string FieldCompatibilityMigration = "20261124091631_TrackCompatiblePublishedSurveyFields";
+    private const string DraftsMigration = "20261129062747_AddSurveyQuestionDrafts";
+    private static readonly AqTable QuestionDraftsTable =
+        new("survey_question_drafts", DraftsMigration, ["form_definitions", "survey_targets"], []);
     internal static object HistoricalReceiptIdentity { get; } = new
     {
         version = HistoricalVersion, latestMigration = HistoricalMigration
@@ -231,6 +235,12 @@ internal static class SecurityArchitectureRlsRelationCatalogue
             expected = expected.Concat(PhysicalTables(FeedbackTables.Select(table => table.Name), "uuid"));
         }
         else Assert.DoesNotContain(FieldCompatibilityMigration, migrations);
+        if (migrations.Contains(DraftsMigration))
+        {
+            Assert.Equal(FeedbackVersion, version);
+            version = DraftsVersion;
+            expected = expected.Append(new Relation(QuestionDraftsTable.Name, "r", "uuid"));
+        }
 
         var actual = await PostgreSqlMigrationTestDatabase.QueryAsync(database, """
             SELECT c.relname, c.relkind::text, format_type(a.atttypid, a.atttypmod)
@@ -260,8 +270,13 @@ internal static class SecurityArchitectureRlsRelationCatalogue
 
     internal static async Task<IReadOnlyList<AqSource>> AssertCurrentAqSourcesAsync(string database, Snapshot catalogue)
     {
-        var hasFeedback = catalogue.Version == FeedbackVersion;
-        AqTable[] tables = hasFeedback ? [.. FoundationTables, .. FeedbackTables] : FoundationTables;
+        var hasFeedback = catalogue.Version is FeedbackVersion or DraftsVersion;
+        AqTable[] tables = catalogue.Version switch
+        {
+            DraftsVersion => [.. FoundationTables, .. FeedbackTables, QuestionDraftsTable],
+            FeedbackVersion => [.. FoundationTables, .. FeedbackTables],
+            _ => FoundationTables
+        };
         var sources = new List<AqSource>();
         foreach (var table in tables)
         {
