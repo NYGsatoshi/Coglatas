@@ -128,12 +128,18 @@ public sealed partial class AqSurveyManagementService
             if (!reviewed.IsSuccess)
                 return Failure<AqVersionSummary>(reviewed.ErrorDetail!);
             var (fields, draft) = reviewed.Value;
+            if (request.AcceptIncompatiblePublication)
+                return Invalid<AqVersionSummary>("Confirm the replacement separately on each affected target.");
             if (fields.Count == 0)
                 return Invalid<AqVersionSummary>("Supply at least one common field and a publish action.");
 
+            // Publishing a new common version leaves existing target bindings unchanged.
+            // A deliberate change without lineage requires a saved, reviewed draft.
+            var changeReason = draft is not null && !string.IsNullOrWhiteSpace(request.ChangeReason)
+                ? request.ChangeReason.Trim()
+                : null;
             FormVersion? previous = null;
-            if (request.Compatibility is not null || await store.AnyAsync<FormSubmission>(
-                    x => x.FormDefinitionId == formId && x.SurveyTargetId != null, token))
+            if (request.Compatibility is not null)
             {
                 var previousId = await store.FindAsync<FormVersion>(
                     x => x.FormDefinitionId == formId && x.Number == form.VersionNo - 1, token);
@@ -141,11 +147,16 @@ public sealed partial class AqSurveyManagementService
                 if (!CompatibleChange(previous?.Fields, fields, request))
                     return Conflict<AqVersionSummary>("An explicit correction must preserve the preceding field set and answer contracts.");
             }
+            else if (changeReason is null && await store.AnyAsync<FormSubmission>(
+                         x => x.FormDefinitionId == formId && x.SurveyTargetId != null, token))
+            {
+                return Conflict<AqVersionSummary>("Review the saved draft and supply a reason to publish without analytical compatibility.");
+            }
 
             var nextNumber = checked((int)form.VersionNo);
             var now = clock.UtcNow;
             var version = previous is null
-                ? FormVersion.Publish(form, nextNumber, fields, now)
+                ? FormVersion.Publish(form, nextNumber, fields, now, changeReason)
                 : FormVersion.PublishCorrection(form, previous, nextNumber, fields, now, request.ChangeReason!);
             form.AdvancePublicationVersion(request.ExpectedVersionNo);
             draft?.AdvancePublicationRevision();
@@ -306,6 +317,8 @@ public sealed partial class AqSurveyManagementService
             {
                 return await RepinCommonVersionAsync(scope, target, settings, versionId, request, token);
             }
+            if (request.AcceptIncompatiblePublication)
+                return Invalid<AqTargetSummary>("Select the replacement common publication to confirm the change.");
             if (!TryDateBoundary(request.StartAt, target.StartsAtUtc, out var start)
                 || !TryDateBoundary(request.EndAt, target.EndsAtUtc, out var end))
                 return Invalid<AqTargetSummary>("Target reception boundaries must be valid timestamps or null.");
@@ -371,8 +384,19 @@ public sealed partial class AqSurveyManagementService
                 await store.FindCommonVersionAsync(target.FormDefinitionId, publication.FormVersionId, token);
             if (common is null || publication is null)
                 return Conflict<AqVersionSummary>("The target has no current published common version.");
+            string? changeReason = null;
+            if (request.AcceptIncompatiblePublication)
+            {
+                if (draft is null || request.Compatibility is not null || string.IsNullOrWhiteSpace(request.ChangeReason))
+                    return Invalid<AqVersionSummary>("Review the saved draft and supply a reason to confirm a replacement without analytical compatibility.");
+                if (HasPublishedDesign(publication))
+                    return Conflict<AqVersionSummary>("The replacement must preserve or explicitly replace the current published design.");
+                changeReason = request.ChangeReason.Trim();
+            }
+
             TargetQuestionSetVersion? previous = null;
-            if (request.Compatibility is not null || await store.AnyAsync<FormSubmission>(x => x.SurveyTargetId == targetId, token))
+            if (request.Compatibility is not null || changeReason is null &&
+                await store.AnyAsync<FormSubmission>(x => x.SurveyTargetId == targetId, token))
             {
                 previous = await store.FindPublishedAdditionalVersionAsync(targetId, publication.TargetQuestionSetVersionId, token);
                 if (!CompatibleChange(previous?.Fields, fields, request))
@@ -387,7 +411,7 @@ public sealed partial class AqSurveyManagementService
                 return Conflict<AqVersionSummary>("The target question-set version limit is exhausted.");
             var nextNumber = (int)next;
             var addition = previous is null
-                ? TargetQuestionSetVersion.Publish(target, nextNumber, fields, now)
+                ? TargetQuestionSetVersion.Publish(target, nextNumber, fields, now, changeReason)
                 : TargetQuestionSetVersion.PublishCorrection(target, previous, nextNumber, fields, now, request.ChangeReason!);
             var composition = PublishedSurveySchema.Compose(target, common, addition, NewOpaqueToken(), now);
             store.Add(addition);
