@@ -111,47 +111,47 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 existingSettingsId: first.SettingsId, existingCampaignId: campaign.Id);
             using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
 
-            async Task Accept(SeededSurvey survey, string key)
+            static async Task Accept(HttpClient client, SeededSurvey survey, string key)
             {
-                using var response = await SubmitAsync(guest, survey.TargetCode, key, Payload(survey));
+                using var response = await SubmitAsync(client, survey.TargetCode, key, Payload(survey));
                 await ReadMinimalReceiptAsync(response);
             }
 
-            async Task Reject(SeededSurvey survey, string key)
+            static async Task Reject(HttpClient client, SeededSurvey survey, string key)
             {
-                using var response = await SubmitAsync(guest, survey.TargetCode, key, Payload(survey));
+                using var response = await SubmitAsync(client, survey.TargetCode, key, Payload(survey));
                 await AssertCapacityExhaustedAsync(response);
             }
 
-            await Accept(first, "without-limits-one");
-            await Accept(first, "without-limits-two");
+            await Accept(guest, first, "without-limits-one");
+            await Accept(guest, first, "without-limits-two");
 
             await db.Entry(firstTarget).ReloadAsync();
             firstTarget.Configure(firstTarget.VersionNo, settings, null, null, true, false, new(2));
             await db.SaveChangesAsync();
-            await Reject(first, "target-limit-reached");
-            await Accept(second, "other-target-remains-open");
+            await Reject(guest, first, "target-limit-reached");
+            await Accept(guest, second, "other-target-remains-open");
 
             await db.Entry(campaign).ReloadAsync();
             firstTarget.Configure(firstTarget.VersionNo, settings, null, null, true, false, new(null));
             campaign.SetPublication(campaign.VersionNo, true, true, new(3));
             await db.SaveChangesAsync();
-            await Reject(first, "only-campaign-limit-first-target");
-            await Reject(second, "only-campaign-limit-second-target");
+            await Reject(guest, first, "only-campaign-limit-first-target");
+            await Reject(guest, second, "only-campaign-limit-second-target");
 
             campaign.SetPublication(campaign.VersionNo, true, true, new(5));
             firstTarget.Configure(firstTarget.VersionNo, settings, null, null, true, false, new(3));
             await db.SaveChangesAsync();
-            await Accept(first, "both-limits-target-final");
-            await Reject(first, "both-limits-target-full");
-            await Accept(second, "both-limits-campaign-final");
-            await Reject(second, "both-limits-campaign-full");
+            await Accept(guest, first, "both-limits-target-final");
+            await Reject(guest, first, "both-limits-target-full");
+            await Accept(guest, second, "both-limits-campaign-final");
+            await Reject(guest, second, "both-limits-campaign-full");
 
             var beforeLowering = await CaptureReplayStateAsync(database, 5, first.TargetId, second.TargetId);
             await db.Entry(campaign).ReloadAsync();
             campaign.SetPublication(campaign.VersionNo, true, true, new(2));
             await db.SaveChangesAsync();
-            await Reject(second, "lowered-campaign-limit");
+            await Reject(guest, second, "lowered-campaign-limit");
             Assert.Equal(beforeLowering, await CaptureReplayStateAsync(database, 5, first.TargetId, second.TargetId));
         });
 

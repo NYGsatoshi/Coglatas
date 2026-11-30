@@ -323,13 +323,13 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 Assert.Equal("image/png", programQr.Content.Headers.ContentType?.MediaType);
                 Assert.True(programQr.Headers.CacheControl?.NoStore is true);
                 var programUrl = new Uri(host.Client.BaseAddress!, "/app/aq/events/" + program.GetProperty("entryRef").GetString());
-                Assert.Equal(Coglatas.Web.Models.AqQrDocuments.Png(programUrl.AbsoluteUri), await programQr.Content.ReadAsByteArrayAsync());
+                Assert.Equal(AqQrDocuments.Png(programUrl.AbsoluteUri), await programQr.Content.ReadAsByteArrayAsync());
                 using var svgQr = await host.Client.GetAsync(programQrPath + "?format=svg");
                 Assert.Equal(HttpStatusCode.OK, svgQr.StatusCode);
                 Assert.Equal("image/svg+xml", svgQr.Content.Headers.ContentType?.MediaType);
                 Assert.True(svgQr.Headers.CacheControl?.NoStore is true);
                 Assert.Equal("event-program-qr.svg", svgQr.Content.Headers.ContentDisposition?.FileNameStar);
-                Assert.Equal(Coglatas.Web.Models.AqQrDocuments.Svg(programUrl.AbsoluteUri), await svgQr.Content.ReadAsByteArrayAsync());
+                Assert.Equal(AqQrDocuments.Svg(programUrl.AbsoluteUri), await svgQr.Content.ReadAsByteArrayAsync());
             }
             using (var invalidQr = await host.Client.GetAsync(programQrPath + "?format=pdf"))
                 Assert.Equal(HttpStatusCode.BadRequest, invalidQr.StatusCode);

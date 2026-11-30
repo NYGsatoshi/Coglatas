@@ -7,6 +7,7 @@ import { of } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../core/auth/auth-session.interceptor';
 import { CsrfTokenService } from '../../core/auth/csrf-token.service';
+import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { AqManagement } from './aq-management';
 
 describe('AqManagement reception initialization', () => {
@@ -20,6 +21,7 @@ describe('AqManagement reception initialization', () => {
         provideRouter([{ path: 'manage/:eventId', component: AqManagement }]),
         provideHttpClient(withInterceptors([authSessionInterceptor])),
         provideHttpClientTesting(),
+        { provide: RealtimeFacade, useValue: { registerCatchUp: () => () => {} } },
         { provide: AuthSessionFacade, useValue: { csrfCacheKey: () => 'synthetic-organizer' } },
         { provide: CsrfTokenService, useValue: {
           ensureToken: () => of({ headerName: 'X-CSRF-TOKEN', token: 'synthetic-token' }),
@@ -59,18 +61,17 @@ describe('AqManagement reception initialization', () => {
 
     const root = harness.routeNativeElement!;
     const form = root.querySelector<HTMLFormElement>('h2 + form')!;
-    const [start, end] = form.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]');
-    const zone = form.querySelector<HTMLInputElement>('input[type="text"]')!;
-    const startLocal = '2026-11-29T08:00';
-    const endLocal = '2026-11-29T09:30';
-    enterValue(start, startLocal);
-    enterValue(end, endLocal);
+    const inputs = form.querySelectorAll<HTMLInputElement>('input[type="text"]');
+    expect(inputs).toHaveLength(3);
+    const [start, end, zone] = inputs;
+    const startAt = '2026-11-29T08:00:00+09:00';
+    const endAt = '2026-11-29T09:30:00+09:00';
+    enterValue(start, startAt);
+    enterValue(end, endAt);
     enterValue(zone, 'Asia/Tokyo');
     form.requestSubmit();
 
     const patch = http.expectOne({ method: 'PATCH', url: settingsPath });
-    const startAt = new Date(startLocal).toISOString();
-    const endAt = new Date(endLocal).toISOString();
     expect(patch.request.headers.get('X-CSRF-TOKEN')).toBe('synthetic-token');
     expect(patch.request.withCredentials).toBe(true);
     expect(patch.request.body).toEqual({
@@ -81,7 +82,8 @@ describe('AqManagement reception initialization', () => {
     const initialized = {
       versionNo: 2, programCodeState: 'unissued',
       settings: {
-        startAt, endAt, timeZone: 'Asia/Tokyo', nameMode: 'anonymous',
+        startAt: new Date(startAt).toISOString(), endAt: new Date(endAt).toISOString(),
+        timeZone: 'Asia/Tokyo', nameMode: 'anonymous',
         publicFields: ['title', 'time', 'venue', 'timeZone'], programTargets: [],
         programPublished: false, receptionStopped: false, resultsStopped: false, accountBindingAllowed: false,
       },
