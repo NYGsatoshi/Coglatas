@@ -176,7 +176,7 @@ class RuntimeCompatibilityTests(unittest.TestCase):
                 self.assertIn('ARG PR_FUNCTIONAL_APT_FALLBACK=0', runtime)
                 self.assertIn('if [ "$PR_FUNCTIONAL_APT_FALLBACK" = 1 ]', runtime)
                 self.assertIn('for host in archive security', runtime)
-                self.assertIn(r'https://%s.ubuntu.com/ubuntu/\tpriority:1\nhttps://mirrors.mit.edu/ubuntu/\tpriority:2', runtime)
+                self.assertIn(r'https://mirrors.mit.edu/ubuntu/\tpriority:1 type:deb\nhttps://%s.ubuntu.com/ubuntu/\tpriority:2\nhttps://mirrors.mit.edu/ubuntu/\tpriority:3', runtime)
                 self.assertIn('mirror+file:${list}', runtime)
                 self.assertIn('mv /tmp/ubuntu-canonical.sources /etc/apt/sources.list.d/ubuntu.sources', runtime)
 
