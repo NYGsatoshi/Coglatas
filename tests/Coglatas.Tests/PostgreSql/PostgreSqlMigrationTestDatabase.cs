@@ -1,4 +1,5 @@
 using Coglatas.Application.Common.Tenancy;
+using Coglatas.Domain.Entities;
 using Coglatas.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -15,6 +16,19 @@ internal static class PostgreSqlMigrationTestDatabase
     private static readonly SemaphoreSlim MigratedTemplateGate = new(1, 1);
     private static string? _migratedTemplateDatabaseName;
     private static string? _migratedTemplateServerIdentity;
+
+    internal static async Task InsertPreSessionGenerationUsersAsync(AppDbContext db, params User[] users)
+    {
+        foreach (var user in users)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO users ("Id", "DisplayName", "Email", "NormalizedEmail", "PasswordHash",
+                                   "Status", "SystemRole", "FailedLoginAttempts", "CreatedAt")
+                VALUES ({user.Id}, {user.DisplayName}, {user.Email}, {user.NormalizedEmail}, {user.PasswordHash},
+                        {user.Status.ToString()}, {user.SystemRole.ToString()}, {user.FailedLoginAttempts}, CURRENT_TIMESTAMP)
+                """);
+        }
+    }
 
     public static Task WithTemporaryDatabaseAsync(string connectionString, Func<string, Task> scenario) =>
         WithTemporaryDatabaseCoreAsync(connectionString, templateDatabaseName: null, scenario);

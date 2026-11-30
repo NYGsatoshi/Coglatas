@@ -1,6 +1,7 @@
 ﻿using System.Net;
 using System.Text.Json;
 using Coglatas.Application;
+using Coglatas.Application.Announcements;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Notifications;
@@ -236,7 +237,7 @@ public sealed class AuthSecurityHttpTests
     {
         await using var app = await AuthSecurityTestApp.CreateAsync();
         await app.LoginAndReadAsync();
-        using var otherBrowser = new HttpClient(new HttpClientHandler()) { BaseAddress = app.Client.BaseAddress };
+        using var otherBrowser = app.CreateSecondaryBrowser();
         using var csrf = await otherBrowser.GetAsync("/api/security/csrf-token");
         var csrfPayload = await csrf.Content.ReadFromJsonAsync<CsrfTokenResponse>();
         using var login = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login");
@@ -306,6 +307,13 @@ public sealed class AuthSecurityHttpTests
         private Guid UserId { get; }
         public string Email { get; }
 
+        public HttpClient CreateSecondaryBrowser()
+        {
+            var client = App.Services.GetRequiredService<IHttpClientFactory>().CreateClient("secondary-browser");
+            client.BaseAddress = Client.BaseAddress;
+            return client;
+        }
+
         public static async Task<AuthSecurityTestApp> CreateAsync(
             CookieSecurePolicy cookieSecurePolicy = CookieSecurePolicy.SameAsRequest,
             bool trustForwardedHeaders = false)
@@ -345,6 +353,7 @@ public sealed class AuthSecurityHttpTests
                 "data-protection",
                 Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dataProtectionKeysPath);
+            builder.Services.AddHttpClient("secondary-browser");
             builder.Services.AddDataProtection()
                 .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
 
@@ -528,6 +537,7 @@ public sealed class AuthSecurityHttpTests
             services.AddScoped<IPlanningRepository, PlanningRepository>();
             services.AddScoped<IUiShellRepository, UiShellRepository>();
             services.AddScoped<IAnnouncementRepository, AnnouncementRepository>();
+            services.AddScoped<IAnnouncementDistributionStore, AnnouncementDistributionStore>();
             services.AddScoped<Coglatas.Application.Realtime.IOutboxEventRepository, OutboxEventRepository>();
             services.AddScoped<Coglatas.Application.Realtime.ITransactionalOutbox, Coglatas.Application.Realtime.TransactionalOutbox>();
             services.AddScoped<IUnitOfWork, EfUnitOfWork>();

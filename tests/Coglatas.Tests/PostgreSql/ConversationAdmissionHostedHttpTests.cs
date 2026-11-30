@@ -239,17 +239,8 @@ public sealed class ConversationAdmissionHostedHttpTests
             db.Tenants.AddRange(Tenant, foreignTenant);
             if (seedLegacyUsers)
             {
-                // This fixture runs before the session generation migration. Seed
-                // the historical users schema without the current EF mapping.
-                foreach (var user in new[] { Actor, Recipient, ForeignRecipient, OtherWorkspaceRecipient })
-                {
-                    await db.Database.ExecuteSqlInterpolatedAsync($"""
-                        INSERT INTO users ("Id", "DisplayName", "Email", "NormalizedEmail", "PasswordHash",
-                                           "Status", "SystemRole", "FailedLoginAttempts", "CreatedAt")
-                        VALUES ({user.Id}, {user.DisplayName}, {user.Email}, {user.NormalizedEmail}, {user.PasswordHash},
-                                {user.Status.ToString()}, {user.SystemRole.ToString()}, 0, CURRENT_TIMESTAMP)
-                        """);
-                }
+                await PostgreSqlMigrationTestDatabase.InsertPreSessionGenerationUsersAsync(
+                    db, Actor, Recipient, ForeignRecipient, OtherWorkspaceRecipient);
             }
             else
             {

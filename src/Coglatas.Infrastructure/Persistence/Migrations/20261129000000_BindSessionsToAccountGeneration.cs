@@ -15,7 +15,7 @@ public sealed class BindSessionsToAccountGeneration : Migration
         // Existing sessions cannot establish which account state authorized issuance.
         migrationBuilder.Sql("""
             UPDATE sessions SET "RevokedAt" = CURRENT_TIMESTAMP
-            WHERE "RevokedAt" IS NULL AND "ExpiresAt" > CURRENT_TIMESTAMP
+            WHERE "RevokedAt" IS NULL AND "ExpiresAt" > CURRENT_TIMESTAMP;
             """);
     }
 
