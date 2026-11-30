@@ -11,17 +11,17 @@ function sanitizeProjectName(value) {
   return normalized || `coglatas-playwright-${process.pid}`;
 }
 
-function runDocker(args) {
+function runDocker(args, stdio = 'inherit') {
   return spawnSync('docker', args, {
-    stdio: 'inherit',
+    stdio,
     env: process.env,
   });
 }
 
 function ensureDockerVolume(name) {
-  const result = runDocker(['volume', 'create', name]);
+  const result = runDocker(['volume', 'create', name], 'ignore');
   if (result.error || result.signal || (result.status ?? 1) !== 0) {
-    console.error(`Failed to create persistent Docker cache volume: ${name}`);
+    console.error('Failed to create a persistent Docker cache volume.');
     process.exit(result.status ?? 1);
   }
 }
@@ -36,11 +36,15 @@ const requestedProjectName =
   ].join('-');
 
 const projectName = sanitizeProjectName(requestedProjectName);
+// The bind-mounted checkout must accept reports and updated snapshots from this user.
+process.env.PLAYWRIGHT_UID ||= String(process.getuid?.() || 1000);
+process.env.PLAYWRIGHT_GID ||= String(process.getgid?.() || 1000);
+const cacheSuffix = `node24-u${process.env.PLAYWRIGHT_UID}-v2`;
 const npmCacheVolume = sanitizeProjectName(
-  process.env.PLAYWRIGHT_NPM_CACHE_VOLUME || 'coglatas-playwright-npm-cache-node24-v1',
+  process.env.PLAYWRIGHT_NPM_CACHE_VOLUME || `coglatas-playwright-npm-cache-${cacheSuffix}`,
 );
 const angularCacheVolume = sanitizeProjectName(
-  process.env.PLAYWRIGHT_ANGULAR_CACHE_VOLUME || 'coglatas-playwright-angular-cache-node24-v1',
+  process.env.PLAYWRIGHT_ANGULAR_CACHE_VOLUME || `coglatas-playwright-angular-cache-${cacheSuffix}`,
 );
 
 process.env.PLAYWRIGHT_NPM_CACHE_VOLUME = npmCacheVolume;
@@ -52,8 +56,6 @@ ensureDockerVolume(angularCacheVolume);
 const composeArgs = ['compose', '-p', projectName, '-f', 'infra/compose/dev/playwright.yml'];
 
 console.log(`Using Docker Compose project: ${projectName}`);
-console.log(`Using persistent npm cache volume: ${npmCacheVolume}`);
-console.log(`Using persistent Angular cache volume: ${angularCacheVolume}`);
 
 const testResult = runDocker([
   ...composeArgs,

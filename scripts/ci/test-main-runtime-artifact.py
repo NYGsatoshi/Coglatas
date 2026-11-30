@@ -278,7 +278,7 @@ class AcceptanceImageReuseTests(unittest.TestCase):
 
     def prepare_mbj02_evidence_fixture(self, root):
         """Run the actual receipt protocol against explicitly synthetic inputs."""
-        for name in ("mbj02-trx-receipt.py", "mbj02-issue527-required-tests.txt", "verify-trx-results.sh"):
+        for name in ("ci_safe_xml.py", "mbj02-trx-receipt.py", "mbj02-issue527-required-tests.txt", "verify-trx-results.sh"):
             target = root / "scripts/ci" / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / "scripts/ci" / name, target)
