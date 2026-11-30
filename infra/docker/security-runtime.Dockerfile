@@ -15,7 +15,15 @@ RUN mkdir -p src/Coglatas.Web/wwwroot \
       --configuration Release \
       --no-restore \
       --disable-build-servers \
-      -m:1 \
+      -m:1
+
+# EF copies its design-time build host beside both project outputs on first use.
+# Prepare those files during the build so the runtime can keep bin read-only.
+RUN ConnectionStrings__DefaultConnection='Host=localhost;Database=design_time' \
+      dotnet ef migrations list --no-connect \
+      --project src/Coglatas.Infrastructure \
+      --startup-project src/Coglatas.Web \
+      --configuration Release --no-build \
     && chown -R app:app /home/app \
     && find src -type d -name obj -prune -exec chown -R app:app {} +
 
