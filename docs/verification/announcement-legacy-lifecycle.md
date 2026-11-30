@@ -16,8 +16,21 @@ and reader-state projection, invisible/missing/deleted resources, active
 persisted administrator admission for global creation, trimmed creation,
 invalid content/expiration, pin transitions, preservation of unspecified fields,
 idempotent read staging, unread-only reminders, the 499/500/501-character reminder
-body boundary, soft deletion, and recipient-scoped invalidations. The
+body boundary, soft deletion, and recipient-scoped invalidations. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:41f0fcbf4cc5805fa1f773874d0e3d3809e68ec4bd95a9d1798d7cceb46460c0 -->
+
+The
 non-author denial cases cover updates, deletion, read status and reminders.
+
+For published announcements with persisted targets, actors using scope authority
+must satisfy the existing policy for every target before these operations can
+change shared content, disclose combined recipient status or send reminders.
+Older announcements without persisted targets still use their single legacy
+scope. The existing author and system administrator grants remain in place.
+Analytics uses the same target traversal and retains its manager-only scope policy.
+
+<!-- /coderabbit-ai-generated:v1 -->
 Scoped creation controls deny Workspace, Group and Channel operations after
 their required resource/authority reads. Existing resource-before-identity
 ordering is preserved for mutation and read-status APIs. Strict

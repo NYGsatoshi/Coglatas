@@ -25,6 +25,7 @@ public class FormSubmission : AuditableEntity, ITenantEntity
     public Guid FormDefinitionId { get; private set; }
     public Guid FormVersionId { get; private set; }
     public Guid? SurveyTargetId { get; private init; }
+    public bool ResponseCapacityAccounted { get; private init; }
     public Guid? PublishedSurveySchemaId { get; private init; }
     public Guid? RespondentUserId { get; private set; }
     public DateTimeOffset SubmittedAtUtc { get; private init; }
@@ -35,7 +36,8 @@ public class FormSubmission : AuditableEntity, ITenantEntity
 
     public static FormSubmission SubmitSurvey(
         FormDefinition definition, SurveyTarget target, PublishedSurveySchema schema,
-        IReadOnlyDictionary<string, JsonElement> answers, DateTimeOffset submittedAt)
+        IReadOnlyDictionary<string, JsonElement> answers, DateTimeOffset submittedAt,
+        PublishedSurveyComponentSnapshots? components = null)
     {
         if (definition.IsDeleted || definition.Purpose != FormPurpose.Survey
             || target.TenantId != definition.TenantId || schema.TenantId != definition.TenantId
@@ -46,24 +48,37 @@ public class FormSubmission : AuditableEntity, ITenantEntity
             throw new ArgumentException("New survey answers must use the target's current published version.");
         }
 
-        if (answers.Count == 0)
-            throw new ArgumentException("A survey response needs at least one valid answer.", nameof(answers));
+        var byKey = answers.ToDictionary(answer => answer.Key, answer => answer.Value, StringComparer.Ordinal);
+        var validation = schema.ValidateSubmissionAnswers(byKey, components);
+        if (validation.Error is { } error)
+        {
+            throw new ArgumentException(error switch
+            {
+                SurveyBranchAnswerError.Empty => "A survey response needs at least one valid answer.",
+                SurveyBranchAnswerError.Required => "A required field has no answer.",
+                SurveyBranchAnswerError.Invalid => "An answer does not match its published field.",
+                _ => "An answer refers to an unknown or unreached published field.",
+            }, nameof(answers));
+        }
 
-        var fields = schema.Fields.OrderBy(link => link.SortOrder).Select(link =>
-            link.FormFieldDefinition ?? throw new ArgumentException("The published fields are required.", nameof(schema)))
-            .ToArray();
+        var fields = schema.ReadSubmissionFields();
         var submission = new FormSubmission
         {
             TenantId = definition.TenantId,
             FormDefinitionId = definition.Id,
             FormVersionId = schema.FormVersionId,
             SurveyTargetId = target.Id,
+            ResponseCapacityAccounted = true,
             PublishedSurveySchemaId = schema.Id,
             SubmittedAtUtc = submittedAt.ToUniversalTime(),
             FieldLockSnapshotJson = SurveySchemaSnapshot.WritePart(
-                new { mode = "permanent", fieldKeys = fields.Select(field => field.FieldKey).ToArray() })
+                new { mode = "permanent", fieldKeys = validation.ReachedFields })
         };
-        submission.AddValues(fields, answers);
+        foreach (var field in fields)
+        {
+            if (byKey.TryGetValue(field.FieldKey, out var value))
+                submission._values.Add(new FormSubmissionValue(submission, field, value));
+        }
         return submission;
     }
 

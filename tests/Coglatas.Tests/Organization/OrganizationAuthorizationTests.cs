@@ -137,18 +137,29 @@ public sealed class OrganizationAuthorizationTests
         Assert.True(await fixture.ChannelAuthorization.CanPinPost(user.Id, post.Id));
     }
 
-    [Fact]
-    public async Task ChannelReadPreservesExistingGroupManagementShortcut()
+    [Theory]
+    [InlineData(GroupRole.Owner)]
+    [InlineData(GroupRole.Admin)]
+    public async Task RevokingWorkspaceMembershipRevokesRetainedGroupAndChannelAuthority(GroupRole role)
     {
         var fixture = OrgFixture.Create();
-        var user = fixture.AddUser(SystemRole.User);
-        fixture.AddWorkspaceMember(user.Id, WorkspaceRole.Member);
-        fixture.AddGroupMember(user.Id, GroupRole.Admin);
+        var actor = fixture.AddUser(SystemRole.User);
+        fixture.AddWorkspaceMember(actor.Id, WorkspaceRole.ReadOnly);
+        fixture.AddGroupMember(actor.Id, role);
         fixture.Channel.Type = ChannelType.Private;
-        fixture.SetWorkspaceMembershipStatus(user.Id, MembershipStatus.Suspended);
 
-        Assert.True(await fixture.ChannelAuthorization.CanViewChannel(user.Id, fixture.Channel.Id));
-        Assert.True(await fixture.ChannelAuthorization.CanManageChannel(user.Id, fixture.Channel.Id));
+        Assert.True(await fixture.GroupAuthorization.CanManageGroup(actor.Id, fixture.Group.Id));
+        Assert.True(await fixture.ChannelAuthorization.CanViewChannel(actor.Id, fixture.Channel.Id));
+        Assert.True(await fixture.ChannelAuthorization.CanPostToChannel(actor.Id, fixture.Channel.Id));
+        Assert.True(await fixture.ChannelAuthorization.CanManageChannel(actor.Id, fixture.Channel.Id));
+
+        fixture.SetWorkspaceMembershipStatus(actor.Id, MembershipStatus.Suspended);
+
+        Assert.Contains(fixture.GroupMembers, member => member.UserId == actor.Id && member.Role == role);
+        Assert.False(await fixture.GroupAuthorization.CanManageGroup(actor.Id, fixture.Group.Id));
+        Assert.False(await fixture.ChannelAuthorization.CanViewChannel(actor.Id, fixture.Channel.Id));
+        Assert.False(await fixture.ChannelAuthorization.CanPostToChannel(actor.Id, fixture.Channel.Id));
+        Assert.False(await fixture.ChannelAuthorization.CanManageChannel(actor.Id, fixture.Channel.Id));
     }
 
     [Fact]

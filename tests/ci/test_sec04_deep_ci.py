@@ -510,6 +510,9 @@ class CallerMainControlsTests(unittest.TestCase):
         stages = [(args[-1], env) for args, env in calls if args[:2] == ['bash', caller.RUNTIME]]
         self.assertEqual([stage for stage, env in stages], ['prepare', 'sec03', 'sec04', 'cleanup'])
         self.assertTrue(all(env['COGLATAS_SECURITY_RUNTIME_IMAGE'] == 'sha256:' + 'c' * 64 for stage, env in stages))
+        state = Path(stages[0][1]['COGLATAS_SECURITY_RUNTIME_STATE_DIR'])
+        self.assertEqual(state.parent.parent, Path(stages[0][1]['RUNNER_TEMP']))
+        self.assertTrue(all(Path(env['COGLATAS_SECURITY_RUNTIME_STATE_DIR']) == state for stage, env in stages))
         self.assertEqual(stages[-1][1]['COGLATAS_SECURITY_RUNTIME_FAILED'], 'false')
 
     def test_remote_docker_and_target_budget_overrides_never_reach_child_commands(self):
@@ -523,8 +526,12 @@ class CallerMainControlsTests(unittest.TestCase):
             for key in ('DOCKER_CONTEXT', 'DOCKER_TLS', 'DOCKER_TLS_VERIFY', 'DOCKER_CERT_PATH',
                         'SECURITY_SCAN_TARGET', 'COGLATAS_SECURITY_SCHEMATHESIS_DEEP_EXAMPLES',
                         'COGLATAS_SECURITY_SCHEMATHESIS_PR_EXAMPLES', 'COGLATAS_SECURITY_SCHEMATHESIS_SEED',
-                        'COGLATAS_SECURITY_CI_PROJECT', 'COGLATAS_SECURITY_RUNTIME_STATE_DIR'):
+                        'COGLATAS_SECURITY_CI_PROJECT'):
                 self.assertNotIn(key, environment)
+            if args[:2] == ['bash', caller.RUNTIME]:
+                self.assertNotEqual(environment['COGLATAS_SECURITY_RUNTIME_STATE_DIR'], CANARY)
+            else:
+                self.assertNotIn('COGLATAS_SECURITY_RUNTIME_STATE_DIR', environment)
 
     def test_bad_admission_is_rejected_before_any_child_command(self):
         cases = [{'COGLATAS_SEC04_RUNNER_ENVIRONMENT': 'local'}, {'RUNNER_OS': 'Windows'},

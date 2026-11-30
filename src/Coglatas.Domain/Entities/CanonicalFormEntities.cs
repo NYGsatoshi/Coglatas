@@ -154,12 +154,21 @@ public sealed class TargetQuestionSetVersion : AuditableEntity, ITenantEntity
         SurveyTarget target, int number, IReadOnlyList<SurveyField> fields, DateTimeOffset publishedAt)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(number);
+        return FromSnapshot(target, number, SurveySchemaSnapshot.Write(fields), publishedAt);
+    }
+
+    internal TargetQuestionSetVersion CopyForBranchPublication(SurveyTarget target, int number, DateTimeOffset publishedAt) =>
+        FromSnapshot(target, number, SnapshotJson, publishedAt);
+
+    private static TargetQuestionSetVersion FromSnapshot(
+        SurveyTarget target, int number, string snapshot, DateTimeOffset publishedAt)
+    {
         var version = new TargetQuestionSetVersion
         {
             TenantId = target.TenantId,
             SurveyTargetId = target.Id,
             Number = number,
-            SnapshotJson = SurveySchemaSnapshot.Write(fields),
+            SnapshotJson = snapshot,
             PublishedAtUtc = publishedAt.ToUniversalTime()
         };
         version._fields.AddRange(SurveySchemaSnapshot.ReadPart<SurveyField[]>(version.SnapshotJson).Select((field, order) =>
@@ -255,9 +264,26 @@ public sealed class FormFieldDefinition : AuditableEntity, ITenantEntity
 
     private static bool HasSameAnswerContract(SurveyField previous, SurveyField next) =>
         string.Equals(previous.FieldKey, next.FieldKey, StringComparison.Ordinal) &&
-        previous.Type == next.Type && previous.Required == next.Required && previous.Constraints == next.Constraints &&
+        previous.Type == next.Type && previous.Required == next.Required &&
+        HasSameAnswerConstraints(previous.Constraints, next.Constraints) &&
         previous.Options.Select(option => option.OptionKey).SequenceEqual(
             next.Options.Select(option => option.OptionKey), StringComparer.Ordinal);
+
+    private static bool HasSameAnswerConstraints(SurveyFieldConstraints? previous, SurveyFieldConstraints? next)
+    {
+        if (!HasPresentationSettings(previous) && !HasPresentationSettings(next))
+        {
+            return previous == next;
+        }
+
+        return WithoutPresentationSettings(previous) == WithoutPresentationSettings(next);
+
+        static bool HasPresentationSettings(SurveyFieldConstraints? constraints) =>
+            constraints?.ChoiceOrderVersion is not null || constraints?.LabelTranslations is not null;
+
+        static SurveyFieldConstraints WithoutPresentationSettings(SurveyFieldConstraints? constraints) =>
+            constraints is null ? new SurveyFieldConstraints() : constraints with { ChoiceOrderVersion = null, LabelTranslations = null };
+    }
 
     public SurveyField ToSurveyField() =>
         new(FieldKey, Label, FieldType, IsRequired,

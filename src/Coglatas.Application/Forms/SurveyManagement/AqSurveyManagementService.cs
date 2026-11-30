@@ -43,13 +43,22 @@ public sealed partial class AqSurveyManagementService(
     private sealed record EventScope(Guid Actor, ActivityEvent Event, Project Project);
 
     public async Task<Result<AqManagementPage<AqManagedPresentation>>> ListPresentationsAsync(
-        Guid eventId, string? cursor, int pageSize, CancellationToken cancellationToken)
+        Guid eventId, string? cursor, int pageSize, CancellationToken cancellationToken, string? search = null)
     {
         var scope = await RequireEventAsync(eventId, Manage, cancellationToken);
-        return scope.IsSuccess
-            ? await PageAsync<Presentation, AqManagedPresentation>(item => item.EventId == eventId,
-                eventId, cursor, pageSize, ToPresentation, cancellationToken)
-            : Failure<AqManagementPage<AqManagedPresentation>>(scope.ErrorDetail!);
+        if (!scope.IsSuccess)
+            return Failure<AqManagementPage<AqManagedPresentation>>(scope.ErrorDetail!);
+
+        var query = search?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (query.Length > 100)
+            return Invalid<AqManagementPage<AqManagedPresentation>>("Use at most 100 characters in a presentation search.");
+
+        System.Linq.Expressions.Expression<Func<Presentation, bool>> filter = query.Length == 0
+            ? item => item.EventId == eventId
+            : item => item.EventId == eventId && (item.Title.ToLower().Contains(query)
+                || (item.Venue != null && item.Venue.ToLower().Contains(query)));
+        return await PageAsync(filter, eventId, cursor, pageSize,
+            ToPresentation, cancellationToken, query);
     }
 
     public async Task<Result<AqManagedPresentation>> GetPresentationAsync(
@@ -196,9 +205,11 @@ public sealed partial class AqSurveyManagementService(
             var zone = request.TimeZone ?? current?.TimeZoneId;
             if (start is null || end is null || string.IsNullOrWhiteSpace(zone))
                 return Invalid<AqManagedEventSettings>("The reception start, end, and time zone are required.");
+            var startUtc = start.Value.ToUniversalTime();
+            var endUtc = end.Value.ToUniversalTime();
             if (current is not null && (request.StartAt.HasValue || request.EndAt.HasValue)
                 && await store.AnyAsync<SurveyTarget>(x => x.EventId == eventId
-                    && (x.StartsAtUtc >= end || x.EndsAtUtc <= start), token))
+                    && (x.StartsAtUtc >= endUtc || x.EndsAtUtc <= startUtc), token))
                 return Invalid<AqManagedEventSettings>("The new Event reception would leave an existing target with no reception window.");
             var nameMode = current?.NameMode ?? SurveyNameMode.Anonymous;
             if (request.NameMode is { } mode && !TryWireEnum(mode, out nameMode))
@@ -234,6 +245,15 @@ public sealed partial class AqSurveyManagementService(
                 }
             }
 
+            var receptionStopped = request.ReceptionStopped ?? current?.ReceptionStopped ?? false;
+            if (request.ProgramPublished == true)
+            {
+                var readiness = await InspectProgramReadinessAsync(scope, current?.VersionNo ?? 1,
+                    start, end, zone, receptionStopped, fields, selected is null ? entries : resolved, token);
+                if (!readiness.Ready)
+                    return Conflict<AqManagedEventSettings>("The program does not meet publication readiness checks.");
+            }
+
             var binding = (request.AccountBindingAllowed ?? current?.AccountBinding == SurveyAccountBinding.ExplicitOptIn)
                 ? SurveyAccountBinding.ExplicitOptIn : SurveyAccountBinding.Off;
             var settings = current ?? EventFeedbackSettings.Create(scope.Event, start.Value, end.Value, zone);
@@ -257,7 +277,7 @@ public sealed partial class AqSurveyManagementService(
             }
 
             settings.Configure(request.ExpectedVersionNo, start.Value, end.Value, zone,
-                request.ReceptionStopped ?? settings.ReceptionStopped, desiredResultsStop,
+                receptionStopped, desiredResultsStop,
                 nameMode, binding, published, fields, presenterNamesApproved: false);
             if (current is null)
                 store.Add(settings);
@@ -366,44 +386,57 @@ public sealed partial class AqSurveyManagementService(
     private Task<bool> HasAsync(Guid actor, Guid workspaceId, string capability, CancellationToken token) =>
         capabilities.HasActiveGrantAsync(actor, currentTenant.TenantId, capability, CapabilityScopeType.Workspace, workspaceId, token);
 
-    private Task AuditAsync(Guid actor, string action, Guid id, CancellationToken token) =>
-        audit.LogUserActionAsync(actor, action, "AqSurveyManagement", id, cancellationToken: token);
+    private Task AuditAsync(Guid actor, string action, Guid id, CancellationToken token,
+        IReadOnlyDictionary<string, object?>? metadata = null) =>
+        audit.LogUserActionAsync(actor, action, "AqSurveyManagement", id, metadata: metadata, cancellationToken: token);
+
+    private Task<Result<AqManagementPage<TResponse>>> PageAsync<T, TResponse>(
+        System.Linq.Expressions.Expression<Func<T, bool>> filter, Guid scope, string? cursor, int pageSize,
+        Func<T, TResponse> map, CancellationToken token, string query = "")
+        where T : Entity, ITenantEntity =>
+        PageAsync((after, take, ct) => store.PageAsync(filter, after, take, ct),
+            scope, cursor, pageSize, map, token, query);
 
     private async Task<Result<AqManagementPage<TResponse>>> PageAsync<T, TResponse>(
-        System.Linq.Expressions.Expression<Func<T, bool>> filter, Guid scope, string? cursor, int pageSize,
-        Func<T, TResponse> map, CancellationToken token)
+        Func<Guid?, int, CancellationToken, Task<IReadOnlyList<T>>> read, Guid scope, string? cursor, int pageSize,
+        Func<T, TResponse> map, CancellationToken token, string query = "")
         where T : Entity, ITenantEntity
     {
-        if (pageSize is < 1 or > 100 || !TryReadCursor<T>(cursor, scope, out var after))
+        if (pageSize is < 1 or > 100 || !TryReadCursor<T>(cursor, scope, out var after, query))
             return Invalid<AqManagementPage<TResponse>>("The cursor or page size is invalid.");
 
-        var entities = await store.PageAsync(filter, after, pageSize + 1, token);
+        var entities = await read(after, pageSize + 1, token);
         var items = entities.Take(pageSize).Select(map).ToArray();
-        var next = entities.Count > pageSize ? MakeCursor<T>(entities[pageSize - 1].Id, scope) : null;
+        var next = entities.Count > pageSize ? MakeCursor<T>(entities[pageSize - 1].Id, scope, query) : null;
         return Success(new AqManagementPage<TResponse>(items, next));
     }
 
-    private string MakeCursor<T>(Guid position, Guid scope)
+    private string MakeCursor<T>(Guid position, Guid scope, string query = "")
     {
-        var context = CursorContext<T>(scope);
+        var context = CursorContext<T>(scope, query);
         return Convert.ToBase64String(position.ToByteArray().Concat(context).ToArray());
     }
 
-    private bool TryReadCursor<T>(string? cursor, Guid scope, out Guid? position)
+    private bool TryReadCursor<T>(string? cursor, Guid scope, out Guid? position, string query = "")
     {
         position = null;
         if (cursor is null)
             return true;
         Span<byte> bytes = stackalloc byte[48];
         if (!Convert.TryFromBase64String(cursor, bytes, out var written) || written != bytes.Length
-            || !bytes[16..].SequenceEqual(CursorContext<T>(scope)))
+            || !bytes[16..].SequenceEqual(CursorContext<T>(scope, query)))
             return false;
         position = new Guid(bytes[..16]);
         return true;
     }
 
-    private byte[] CursorContext<T>(Guid scope) =>
-        SHA256.HashData(Encoding.UTF8.GetBytes($"{currentTenant.TenantId:D}:{currentUser.UserId:D}:{typeof(T).Name}:{scope:D}"));
+    private byte[] CursorContext<T>(Guid scope, string query)
+    {
+        var context = $"{currentTenant.TenantId:D}:{currentUser.UserId:D}:{typeof(T).Name}:{scope:D}";
+        if (query.Length > 0)
+            context += ":" + query;
+        return SHA256.HashData(Encoding.UTF8.GetBytes(context));
+    }
 
     private static Result<T>? CheckVersion<T>(long actual, long expected) =>
         expected <= 0 ? Invalid<T>("A positive expectedVersionNo is required.")
