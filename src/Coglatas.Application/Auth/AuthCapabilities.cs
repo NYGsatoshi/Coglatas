@@ -15,12 +15,12 @@ public static class AuthCapabilities
             "account:view"
         };
 
-        if (role is SystemRole.Admin or SystemRole.PlatformAdmin or SystemRole.SystemAdmin)
+        if (role is SystemRole.Admin or SystemRole.PlatformAdmin)
         {
             capabilities.Add("audit:view");
         }
 
-        if (role is SystemRole.PlatformAdmin or SystemRole.SystemAdmin)
+        if (role is SystemRole.PlatformAdmin)
         {
             capabilities.Add("admin:access");
             capabilities.Add("invite:read");
