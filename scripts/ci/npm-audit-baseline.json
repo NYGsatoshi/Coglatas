@@ -126,7 +126,7 @@
       ]
     },
     {
-      "report": "tools_frontend-inspections",
+      "report": "tools/frontend-inspections",
       "package": "braces",
       "severity": "high",
       "via": [
@@ -134,7 +134,7 @@
       ]
     },
     {
-      "report": "tools_frontend-inspections",
+      "report": "tools/frontend-inspections",
       "package": "fast-glob",
       "severity": "high",
       "via": [
@@ -142,7 +142,7 @@
       ]
     },
     {
-      "report": "tools_frontend-inspections",
+      "report": "tools/frontend-inspections",
       "package": "globby",
       "severity": "high",
       "via": [
@@ -151,7 +151,7 @@
       ]
     },
     {
-      "report": "tools_frontend-inspections",
+      "report": "tools/frontend-inspections",
       "package": "micromatch",
       "severity": "high",
       "via": [
@@ -159,7 +159,7 @@
       ]
     },
     {
-      "report": "tools_frontend-inspections",
+      "report": "tools/frontend-inspections",
       "package": "stylelint",
       "severity": "high",
       "via": [
@@ -169,7 +169,7 @@
       ]
     },
     {
-      "report": "tools_frontend-inspections",
+      "report": "tools/frontend-inspections",
       "package": "stylelint-config-recommended",
       "severity": "high",
       "via": [
@@ -177,7 +177,7 @@
       ]
     },
     {
-      "report": "tools_frontend-inspections",
+      "report": "tools/frontend-inspections",
       "package": "stylelint-config-recommended-scss",
       "severity": "high",
       "via": [
@@ -187,7 +187,7 @@
       ]
     },
     {
-      "report": "tools_frontend-inspections",
+      "report": "tools/frontend-inspections",
       "package": "stylelint-config-standard",
       "severity": "high",
       "via": [
@@ -196,7 +196,7 @@
       ]
     },
     {
-      "report": "tools_frontend-inspections",
+      "report": "tools/frontend-inspections",
       "package": "stylelint-config-standard-scss",
       "severity": "high",
       "via": [
@@ -206,7 +206,7 @@
       ]
     },
     {
-      "report": "tools_frontend-inspections",
+      "report": "tools/frontend-inspections",
       "package": "stylelint-scss",
       "severity": "high",
       "via": [
