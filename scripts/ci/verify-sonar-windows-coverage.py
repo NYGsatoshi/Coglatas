@@ -9,6 +9,7 @@ import json
 import re
 import subprocess
 import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as DefusedET
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,7 +47,7 @@ def owned_bytes(root: Path, relative: str) -> bytes:
 def parse_xml(raw: bytes) -> ET.Element:
     if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
         raise ValueError("XML declarations are forbidden")
-    return ET.fromstring(raw)
+    return DefusedET.fromstring(raw)
 
 
 def native_report(folder: Path) -> tuple[str, list[str]]:
