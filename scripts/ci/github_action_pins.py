@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -282,17 +283,15 @@ def main(argv: list[str] | None = None) -> int:
     errors, inventory = validate_repository(root, policy)
 
     if args.inventory_out:
-        output = args.inventory_out
-        if not output.is_absolute():
-            output = root / output
-        output_resolved = output.resolve()
-        root_resolved = root.resolve()
-        try:
-            output_resolved.relative_to(root_resolved)
-        except ValueError:
-            raise Exception("Invalid file path")
+        output = (root / args.inventory_out).resolve()
+        allowed_roots = [root]
+        runner_temp = os.environ.get("RUNNER_TEMP")
+        if runner_temp and Path(runner_temp).is_absolute():
+            allowed_roots.append(Path(runner_temp).resolve())
+        if not any(directory in output.parents for directory in allowed_roots):
+            parser.error("--inventory-out must be a file under --root or RUNNER_TEMP")
         output.parent.mkdir(parents=True, exist_ok=True)
-        output_resolved.write_text(
+        output.write_text(
             json.dumps(
                 {
                     "schemaVersion": 1,
