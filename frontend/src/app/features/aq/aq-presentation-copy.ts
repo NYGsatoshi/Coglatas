@@ -30,6 +30,11 @@ const ja = {
   presentationCreated: '発表を追加しました。',
   presentationInvalid: '発表名と会場の文字数、開始日時と終了日時を確認してください。',
   presentationFailed: '発表の操作を完了できませんでした。',
+  rosterImport: '名簿の取り込み',
+  rosterTemplateCsv: 'CSVテンプレートをダウンロード',
+  rosterTemplateXlsx: 'XLSXテンプレートをダウンロード',
+  rosterFile: '名簿ファイル',
+  rosterFileInstructions: 'テンプレートを使い、UTF-8のCSVまたは文字列セルを使う1シートのXLSXをアップロードしてください。',
 };
 
 const en: typeof ja = {
@@ -64,6 +69,11 @@ const en: typeof ja = {
   presentationCreated: 'Presentation added.',
   presentationInvalid: 'Check the title and venue lengths and make sure the start is before the end.',
   presentationFailed: 'Could not complete the presentation action.',
+  rosterImport: 'Import roster',
+  rosterTemplateCsv: 'Download CSV template',
+  rosterTemplateXlsx: 'Download XLSX template',
+  rosterFile: 'Roster file',
+  rosterFileInstructions: 'Use a template and upload either a UTF-8 CSV or an XLSX workbook with one sheet and text cells.',
 };
 
 export const AQ_PRESENTATION_COPY = { ja, en };

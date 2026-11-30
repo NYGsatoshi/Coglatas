@@ -93,37 +93,14 @@ public sealed class FileRepository(AppDbContext dbContext) : IFileRepository
         int pageSize,
         CancellationToken cancellationToken)
     {
-        var query = dbContext.Attachments
-            .AsNoTracking()
+        IQueryable<Attachment> query = FileAttachmentQueryFilters.WorkspaceFiles(dbContext, workspaceId)
             .Include(attachment => attachment.FileObject)
             .ThenInclude(file => file!.UploadedByUser)
-            .Include(attachment => attachment.UploadedByUser)
-            .Where(attachment =>
-                attachment.WorkspaceId == workspaceId &&
-                attachment.OwnerType == AttachmentOwnerType.Workspace &&
-                attachment.OwnerId == workspaceId &&
-                !attachment.DeletedAt.HasValue &&
-                attachment.FileObject != null &&
-                !attachment.FileObject.DeletedAt.HasValue &&
-                attachment.FileObject.Status != FileObjectStatus.Deleted);
+            .Include(attachment => attachment.UploadedByUser);
 
-        // This is the metadata-discovery boundary for the Files inventory.
-        // Never return a Private File merely because the caller can see the
-        // Workspace: explicit grants and direct-file ownership are evaluated
-        // in the query, not reconstructed by the browser.
-        if (!canManageSharing && userId.HasValue)
+        if (userId.HasValue)
         {
-            var currentUserId = userId.Value;
-            var effectiveGrantFileObjectIds = EffectiveFileAccessGrantQuery.For(dbContext)
-                .Where(grant =>
-                    grant.WorkspaceId == workspaceId &&
-                    grant.RecipientUserId == currentUserId)
-                .Select(grant => grant.FileObjectId);
-            query = query.Where(attachment =>
-                attachment.FileObject!.SharingPolicy == FileSharingPolicy.Workspace ||
-                attachment.UploadedByUserId == currentUserId ||
-                attachment.OwnerUserId == currentUserId ||
-                effectiveGrantFileObjectIds.Contains(attachment.FileObjectId));
+            query = query.ApplyWorkspaceAudience(dbContext, workspaceId, userId.Value, canManageSharing);
         }
 
         var total = await query.CountAsync(cancellationToken);
@@ -395,7 +372,8 @@ public sealed class FileRepository(AppDbContext dbContext) : IFileRepository
         return dbContext.Messages
             .AsNoTracking()
             .Where(message => message.Id == messageId && !message.DeletedAt.HasValue)
-            .Select(message => new FileOwnerContext(message.Conversation!.WorkspaceId, null, message.ConversationId, null, message.AuthorUserId))
+            .Select(message => new FileOwnerContext(message.Conversation!.WorkspaceId, null, message.ConversationId,
+                null, message.AuthorUserId, message.Conversation.Type))
             .FirstOrDefaultAsync(cancellationToken);
     }
 

@@ -42,7 +42,7 @@ class FunctionalEvidenceTests(unittest.TestCase):
         source = workflow.read_text(encoding="utf-8").split("          python3 - <<'PY'\n", 1)[1].split("          PY", 1)[0]
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "producer-output"
-            environment = {"GITHUB_API_URL": "https://api.github.com", "GITHUB_REPOSITORY": "NYGsatoshi/Coglatas",
+            environment = {"GITHUB_API_URL": "https://api.github.com", "GITHUB_REPOSITORY": "Coglatate/Coglatas",
                            "TARGET_SHA": target_sha, "GITHUB_TOKEN": "synthetic-token", "GITHUB_OUTPUT": str(output)}
             clock = [0]
             observations = snapshots or [runs]
@@ -246,11 +246,12 @@ class FunctionalEvidenceTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("quarantine", Path(__file__).with_name("validate-functional-quarantine.py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        entry = {"issue": "https://github.com/NYGsatoshi/Coglatas/issues/611", "reason": "Tracked synthetic instability",
+        entry = {"issue": "https://github.com/Coglatate/Coglatas/issues/611", "reason": "Tracked synthetic instability",
                  "owner": "ci-maintainers", "domain": "core", "quarantinedAt": "2026-10-01", "reviewBy": "2026-10-10",
                  "journeyId": "FUNC-TASK-001", "p0ReadinessImpact": "Required owner remains blocked"}
         self.assertEqual(module.validate({"schemaVersion": 1, "entries": [entry]}, date(2026, 10, 4)), 1)
-        for altered in (dict(entry, reviewBy="2026-10-03"), {key: value for key, value in entry.items() if key != "issue"}):
+        for altered in (dict(entry, issue="https://github.com/other/Coglatas/issues/611"),
+                        dict(entry, reviewBy="2026-10-03"), {key: value for key, value in entry.items() if key != "issue"}):
             with self.assertRaises(ValueError):
                 module.validate({"schemaVersion": 1, "entries": [altered]}, date(2026, 10, 4))
 
@@ -260,7 +261,7 @@ class FunctionalEvidenceTests(unittest.TestCase):
         spec.loader.exec_module(module)
         check = {"id": 1000, "name": "functional-full", "head_sha": SHA, "status": "completed", "conclusion": "success",
                  "app": {"id": module.GITHUB_ACTIONS_APP_ID, "slug": module.GITHUB_ACTIONS_APP_SLUG},
-                 "details_url": "https://github.com/NYGsatoshi/Coglatas/actions/runs/100/job/200"}
+                 "details_url": "https://github.com/Coglatate/Coglatas/actions/runs/100/job/200"}
         run = {"head_sha": SHA, "event": "push", "head_branch": "main", "path": ".github/workflows/main-build-artifacts.yml",
                "status": "completed", "conclusion": "success", "run_attempt": 1}
         buffer = io.BytesIO()
@@ -273,13 +274,13 @@ class FunctionalEvidenceTests(unittest.TestCase):
             def open(self, *args, **kwargs):
                 return io.BytesIO(archive)
         with patch.object(module, "fetch_page", side_effect=[run, {"artifacts": [artifact], "total_count": 1}]), patch.object(module.urllib.request, "build_opener", return_value=Opener()):
-            module.verify_functional_evidence([check], "NYGsatoshi/Coglatas", SHA, "synthetic-token", "https://api.github.com")
+            module.verify_functional_evidence([check], "Coglatate/Coglatas", SHA, "synthetic-token", "https://api.github.com")
         for altered in (dict(run, head_sha="b" * 40), dict(run, event="pull_request"), dict(run, conclusion="cancelled"), dict(run, status="in_progress")):
             with patch.object(module, "fetch_page", return_value=altered), self.assertRaises(RuntimeError):
-                module.verify_functional_evidence([check], "NYGsatoshi/Coglatas", SHA, "synthetic-token", "https://api.github.com")
+                module.verify_functional_evidence([check], "Coglatate/Coglatas", SHA, "synthetic-token", "https://api.github.com")
         newer = dict(check, id=1001, status="queued", conclusion=None)
         with self.assertRaises(RuntimeError):
-            module.verify_functional_evidence([check, newer], "NYGsatoshi/Coglatas", SHA, "synthetic-token", "https://api.github.com")
+            module.verify_functional_evidence([check, newer], "Coglatate/Coglatas", SHA, "synthetic-token", "https://api.github.com")
 
 
 class FunctionalLaneSummaryCliTests(unittest.TestCase):

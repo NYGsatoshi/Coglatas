@@ -27,6 +27,8 @@ public sealed partial class WorkspaceMemberManagementHostedHttpTests
             await db.WorkspaceMembers.Where(member => member.WorkspaceId == host.Workspace.Id && member.UserId == host.Actor.Id)
                 .ExecuteDeleteAsync();
         });
+        await AssertBothReadsAsync(host, HttpStatusCode.Unauthorized);
+        await host.LoginAsync();
         await AssertBothReadsAsync(host, HttpStatusCode.OK);
         await WithDbAsync(host, db => db.Workspaces.Where(workspace => workspace.Id == host.Workspace.Id)
             .ExecuteUpdateAsync(update => update.SetProperty(workspace => workspace.Status, WorkspaceStatus.Archived)));
