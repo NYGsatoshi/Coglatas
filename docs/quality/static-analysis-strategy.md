@@ -94,13 +94,15 @@ The new Sonar workflow declares `contents: read` and
 permission grants are not used; this resolves the SonarCloud finding
 about globally declared GitHub Actions permissions.
 
-The new Sonar workflow uses only **`push` events in this repository**.
-A read-only routing job first distinguishes:
+The Sonar workflow uses only **`push` events in this repository**.
+The read-only router and downstream analysis jobs pin the immutable repository
+ID and current owning organization ID before routing. The router distinguishes:
 
 - `main`: scan the exact pushed Main SHA.
 - Another branch: only owner-initiated pushes are eligible. Query GitHub
   for an open PR targeting `main` and require the exact same upstream
-  repository, head branch and pushed SHA. Only one uniquely verified PR
+  repository (both full name and immutable ID for head and base), head branch
+  and pushed SHA. Only one uniquely verified PR
   is eligible; explicit Sonar PR identifiers are then supplied by the workflow.
   Renovate/other GitHub App branch pushes are intentionally skipped.
 - No matching PR (including fork PRs and obsolete heads): skip analysis,
