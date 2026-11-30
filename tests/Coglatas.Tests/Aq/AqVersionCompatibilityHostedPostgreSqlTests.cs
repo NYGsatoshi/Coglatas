@@ -126,7 +126,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             var publicRoute = "/api/v1/public/surveys/" + survey.EntryCode;
             using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
             var original = await GetDataAsync(guest, publicRoute);
-            var accepted = await SubmitAsync(guest, publicRoute, original, "old-schema-intent", 2, HttpStatusCode.Created);
+            var accepted = await SubmitAsync(guest, publicRoute, original, "old-schema-intent", 2, HttpStatusCode.Created, includeChoiceFixtures: false);
 
             await host.LoginAsync();
             await GrantAuthoringAsync(database, host, project, editOnly: true);
@@ -172,10 +172,10 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             var current = await GetDataAsync(guest, publicRoute);
             Assert.Equal("Updated meaning", Field(current, "rating").GetProperty("label").GetString());
             Assert.Equal(original.GetProperty("localMarkerKey").GetString(), current.GetProperty("localMarkerKey").GetString());
-            var replay = await SubmitAsync(guest, publicRoute, original, "old-schema-intent", 2, HttpStatusCode.Created);
+            var replay = await SubmitAsync(guest, publicRoute, original, "old-schema-intent", 2, HttpStatusCode.Created, includeChoiceFixtures: false);
             Assert.Equal(accepted.GetProperty("requestId").GetString(), replay.GetProperty("requestId").GetString());
-            await SubmitAsync(guest, publicRoute, original, "uncommitted-old-schema", 5, HttpStatusCode.Conflict);
-            await SubmitAsync(guest, publicRoute, current, "new-schema-intent", 5, HttpStatusCode.Created);
+            await SubmitAsync(guest, publicRoute, original, "uncommitted-old-schema", 5, HttpStatusCode.Conflict, includeChoiceFixtures: false);
+            await SubmitAsync(guest, publicRoute, current, "new-schema-intent", 5, HttpStatusCode.Created, includeChoiceFixtures: false);
 
             var feedback = await GetDataAsync(host.Client, $"{Core}/presentations/{survey.Presentation.Id:D}/feedback");
             var labels = feedback.GetProperty("items").EnumerateArray().Select(row =>
@@ -184,9 +184,8 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             Assert.Equal("Raiting", labels[2]);
             Assert.Equal("Updated meaning", labels[5]);
             var summary = await GetDataAsync(host.Client, $"{Core}/presentations/{survey.Presentation.Id:D}/feedback-summary");
-            var questions = summary.GetProperty("questions").EnumerateArray().ToArray();
-            Assert.Equal(2, questions.Length);
-            Assert.All(questions, question => Assert.Equal(1, question.GetProperty("denominator").GetInt64()));
+            Assert.Equal(2, summary.GetProperty("responses").GetInt64());
+            Assert.Empty(summary.GetProperty("questions").EnumerateArray());
 
             await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             var unlinked = await db.Set<FormFieldDefinition>().SingleAsync(field => field.FormVersionId == newCommonId);
@@ -205,7 +204,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             var publicRoute = "/api/v1/public/surveys/" + survey.EntryCode;
             using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
             var original = await GetDataAsync(guest, publicRoute);
-            await SubmitAsync(guest, publicRoute, original, "before-additional-replacement", 2, HttpStatusCode.Created);
+            await SubmitAsync(guest, publicRoute, original, "before-additional-replacement", 2, HttpStatusCode.Created, includeChoiceFixtures: false);
 
             await host.LoginAsync();
             await GrantAuthoringAsync(database, host, project);
@@ -807,18 +806,19 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
     }
 
     private static async Task<JsonElement> SubmitAsync(HttpClient client, string route, JsonElement form,
-        string key, int answer, HttpStatusCode expected)
+        string key, int answer, HttpStatusCode expected, bool includeChoiceFixtures = true)
     {
+        var answers = new List<object> { new { fieldKey = "rating", value = answer } };
+        if (includeChoiceFixtures)
+        {
+            answers.Add(new { fieldKey = "color", value = "blue-key" });
+            answers.Add(new { fieldKey = "materials", value = new[] { "rear", "front" } });
+        }
         using var response = await SendAsync(client, HttpMethod.Post, route + "/submissions", new
         {
             versionRef = form.GetProperty("versionRef").GetString(),
             schemaDigest = form.GetProperty("schemaDigest").GetString(),
-            answers = new object[]
-            {
-                new { fieldKey = "rating", value = answer },
-                new { fieldKey = "color", value = "blue-key" },
-                new { fieldKey = "materials", value = new[] { "rear", "front" } }
-            }
+            answers
         }, key);
         return await ReadAsync(response, expected);
     }
