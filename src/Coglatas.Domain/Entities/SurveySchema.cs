@@ -281,12 +281,14 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
             return new SurveyBranchPathResult([], SurveyBranchAnswerError.Empty);
 
         var remaining = answers.ToDictionary(answer => answer.Key, answer => answer.Value, StringComparer.Ordinal);
+        var unmatchedCount = remaining.Count;
         var reached = new List<string>();
         foreach (var field in fields)
         {
             reached.Add(field.FieldKey);
             if (remaining.Remove(field.FieldKey, out var value))
             {
+                unmatchedCount--;
                 if (!field.ToSurveyField().Accepts(value))
                     return new SurveyBranchPathResult(reached.AsReadOnly(), SurveyBranchAnswerError.Invalid, field.FieldKey);
             }
@@ -297,7 +299,7 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
         }
 
         return new SurveyBranchPathResult(reached.AsReadOnly(),
-            remaining.Count != 0 ? SurveyBranchAnswerError.OutsidePath : null);
+            unmatchedCount != 0 ? SurveyBranchAnswerError.OutsidePath : null);
     }
 
     public static PublishedSurveySchema AssembleInactiveBranch(

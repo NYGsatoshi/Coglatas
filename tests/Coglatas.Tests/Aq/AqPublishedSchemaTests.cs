@@ -295,6 +295,12 @@ public sealed class AqPublishedSchemaTests
         var legacy = FormSubmission.SubmitSurvey(definition, target, previous, answers, PublishedAt);
         Assert.Equal(2, legacy.Values.Count);
 
+        answers["unpublished"] = JsonSerializer.SerializeToElement("outside the linear schema");
+        Assert.Equal(SurveyBranchAnswerError.OutsidePath, previous.ValidateSubmissionAnswers(answers).Error);
+        Assert.Throws<ArgumentException>(() =>
+            FormSubmission.SubmitSurvey(definition, target, previous, answers, PublishedAt));
+        answers.Remove("unpublished");
+
         answers.Remove("details");
         answers["rating"] = JsonSerializer.SerializeToElement(2);
         var missing = inactive.ValidateSubmissionAnswers(answers, components);

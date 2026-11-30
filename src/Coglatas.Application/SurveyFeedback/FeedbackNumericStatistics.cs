@@ -59,8 +59,8 @@ public sealed record FeedbackNumericStatistics(
 
     private static BigInteger ToScaledInteger(decimal value)
     {
-        Span<int> bits = stackalloc int[4];
-        decimal.GetBits(value, bits);
+        Span<int> buffer = stackalloc int[4];
+        ReadOnlySpan<int> bits = buffer[..decimal.GetBits(value, buffer)];
         var coefficient = ((BigInteger)(uint)bits[2] << 64) | ((BigInteger)(uint)bits[1] << 32) | (uint)bits[0];
         var scale = (bits[3] >> 16) & 0xFF;
         var magnitude = coefficient * ScaleFactors[MaximumDecimalScale - scale];
