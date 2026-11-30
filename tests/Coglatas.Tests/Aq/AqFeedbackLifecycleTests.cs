@@ -107,6 +107,8 @@ public sealed class AqFeedbackLifecycleTests
         [
             Value("score", "Number", "scale-v1", "2"),
             Value("score", "Number", "scale-v1", "4"),
+            Value("comment", "Text", "comment-v1", "\"Text\"") with { Label = "Visible label" },
+            Value("comment", "Text", "comment-v1", "true") with { IsHidden = true, Label = "Hidden label" },
             Value("color", "SingleChoice", "choices-v1", "\"green\""),
             Value("color", "SingleChoice", "choices-v1", "\"blue\""),
             Value("changed", "Number", "old-meaning", "10"),
@@ -117,6 +119,10 @@ public sealed class AqFeedbackLifecycleTests
         var score = Assert.Single(result.Questions, row => row.FieldKey == "score");
         Assert.Equal(2, score.Denominator);
         Assert.Equal(3m, score.Mean);
+        Assert.Null(score.Labels);
+        var comment = Assert.Single(result.Questions, row => row.FieldKey == "comment");
+        Assert.Equal(2, comment.Denominator);
+        Assert.Equal(["Visible label"], comment.Labels);
         var color = Assert.Single(result.Questions, row => row.FieldKey == "color");
         Assert.Equal(2, color.Denominator);
         Assert.Equal([new FeedbackOptionCount("blue", 1), new FeedbackOptionCount("green", 1)], color.Distribution);

@@ -1,5 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of, Subject, throwError } from 'rxjs';
+import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
+import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
+import { MessagingApi } from '../messaging/messaging.api';
 import { AqApi } from './aq-api';
 import { AQ_QR_ARTIFACTS, AqQrShare, AqQrShareData, validAqQrShare } from './aq-qr-share';
 
@@ -13,7 +16,6 @@ const share = (code: string, title = '発表 A'): AqQrShareData => ({
 describe('AqQrShare', () => {
   let fixture: ComponentFixture<AqQrShare>;
   const read = vi.fn();
-  const download = vi.fn();
   const readLogo = vi.fn<(file: File) => Promise<string>>();
   const createPoster = vi.fn<(title: string, qr: string, logo: string) => Promise<Blob>>();
   let clipboardDescriptor: PropertyDescriptor | undefined;
@@ -21,13 +23,12 @@ describe('AqQrShare', () => {
 
   beforeEach(() => {
     read.mockReset();
-    download.mockReset();
     readLogo.mockReset();
     createPoster.mockReset();
     clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     shareDescriptor = Object.getOwnPropertyDescriptor(navigator, 'share');
     TestBed.configureTestingModule({ providers: [
-      { provide: AqApi, useValue: { read, download } },
+      { provide: AqApi, useValue: { read } },
       { provide: AQ_QR_ARTIFACTS, useValue: { readLogo, createPoster } },
     ] });
   });
@@ -42,11 +43,10 @@ describe('AqQrShare', () => {
     vi.unstubAllGlobals();
   });
 
-  async function mount(target = 'target-a', eventId = '') {
+  async function mount(target = 'target-a') {
     fixture = TestBed.createComponent(AqQrShare);
     fixture.componentRef.setInput('campaignId', 'campaign');
     fixture.componentRef.setInput('targetId', target);
-    fixture.componentRef.setInput('eventId', eventId);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -69,58 +69,76 @@ describe('AqQrShare', () => {
     expect(button(root, 'A4ポスター PDFを保存')).toBeTruthy();
   });
 
-  it('uses the selected Event program URL and discards a download after changing Events', async () => {
-    const programUrl = 'https://example.test/app/aq/events/' + 'a'.repeat(64);
-    const replacement = 'https://example.test/app/aq/events/' + 'b'.repeat(64);
-    read.mockReturnValueOnce(of({ title: '', programUrl, pngBase64: png }))
-      .mockReturnValueOnce(of({ title: 'Event B', programUrl: replacement, pngBase64: png }));
-    const pending = new Subject<Blob>();
-    download.mockReturnValueOnce(pending);
-    const root = await mount('', 'event a');
-    expect(read).toHaveBeenCalledWith('events/event%20a/program-code/qr-share');
-    expect(root.querySelector('.qr-title')?.textContent).toBe('発表一覧');
-    expect(root.querySelector<HTMLInputElement>('input[type=url]')?.value).toBe(programUrl);
-    expect(root.querySelector('img.qr-preview')?.getAttribute('alt')).toBe('発表一覧のQRコード');
-    expect(root.querySelector('.qr-poster')).toBeNull();
-    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:program-qr');
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-    button(root, '発表一覧QR画像 PNG').click();
-    expect(download).toHaveBeenCalledWith('events/event%20a/program-code/qr-export', { format: 'png' });
+  it('loads Event program links and discards stale snapshots after a revision or Event change', async () => {
+    const first = new Subject<{ title: string; programUrl: string; pngBase64: string }>();
+    const second = new Subject<{ title: string; programUrl: string; pngBase64: string }>();
+    const nextEvent = new Subject<{ title: string; programUrl: string; pngBase64: string }>();
+    const program = (code: string) => ({ title: 'Event program', pngBase64: png,
+      programUrl: 'https://example.test/app/aq/events/' + code.repeat(64) });
+    read.mockReturnValueOnce(first).mockReturnValueOnce(second).mockReturnValueOnce(nextEvent);
+    fixture = TestBed.createComponent(AqQrShare);
+    fixture.componentRef.setInput('eventId', 'event-a');
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith('events/event-a/program-code/qr-share');
+    const root = fixture.nativeElement as HTMLElement;
+    const url = () => root.querySelector<HTMLInputElement>('input[type=url]')?.value;
+    first.next(program('a'));
+    fixture.detectChanges();
+    expect(url()).toBe(program('a').programUrl);
+    expect(root.querySelector('fieldset.qr-poster')).toBeNull();
+
+    fixture.componentRef.setInput('programRevision', 2);
+    fixture.detectChanges();
+    first.next(program('a'));
+    expect(url()).toBeUndefined();
+    second.next(program('b'));
+    fixture.detectChanges();
+    expect(url()).toBe(program('b').programUrl);
+
     fixture.componentRef.setInput('eventId', 'event-b');
-    await settle();
-    pending.next(new Blob(['obsolete'], { type: 'image/png' }));
-    pending.complete();
-    expect(click).not.toHaveBeenCalled();
-    expect(createUrl).not.toHaveBeenCalled();
-    expect(root.querySelector<HTMLInputElement>('input[type=url]')?.value).toBe(replacement);
-    expect(validAqQrShare(share('a'), true)).toBe(false);
-    expect(validAqQrShare({ ...share('a'), surveyUrl: programUrl })).toBe(false);
+    fixture.detectChanges();
+    second.next(program('b'));
+    expect(url()).toBeUndefined();
+    expect(read).toHaveBeenLastCalledWith('events/event-b/program-code/qr-share');
+    nextEvent.next({ ...program('a'), programUrl: share('a').surveyUrl });
+    fixture.detectChanges();
+    expect(url()).toBeUndefined();
+    expect(root.querySelector('[role=alert]')).not.toBeNull();
   });
 
-  it('saves a current Event program export and announces a later failed export', async () => {
-    const programUrl = 'https://example.test/app/aq/events/' + 'a'.repeat(64);
-    const pdf = new Blob(['%PDF-1.4'], { type: 'application/pdf' });
-    read.mockReturnValue(of({ title: 'Event A', programUrl, pngBase64: png }));
-    download.mockReturnValueOnce(of(pdf)).mockReturnValueOnce(throwError(() => new Error('unavailable')));
-    const root = await mount('', 'event-a');
-    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:program-qr');
-    const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
-    const names: string[] = [];
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
-      names.push(this.download);
-    });
-    vi.useFakeTimers();
-    button(root, '発表一覧QR 印刷用PDF').click();
+  it('rechecks the selected survey through its protected share route before posting to Coglatas', async () => {
+    const channel = { id: 'channel', workspaceId: 'workspace', projectId: 'project', type: 1,
+      title: 'Project channel', isArchived: false };
+    const messaging = {
+      listConversations: vi.fn(() => of({ items: [channel] })),
+      getConversation: vi.fn(() => of({ ...channel, isLocked: false,
+        members: [{ userId: 'operator', canRead: true, canPost: true }] })),
+      sendMessage: vi.fn(),
+    };
+    TestBed.overrideProvider(MessagingApi, { useValue: messaging });
+    TestBed.overrideProvider(AuthSessionFacade, { useValue: {
+      currentTenant: () => ({ tenantId: 'tenant', isAvailable: true }), currentUser: () => ({ userId: 'operator' }),
+    } });
+    TestBed.overrideProvider(ActiveWorkspaceFacade, { useValue: { activeWorkspace: () => ({ id: 'workspace' }) } });
+    read.mockReturnValueOnce(of(share('a'))).mockReturnValueOnce(of(share('b')));
+    const root = await mount();
+    fixture.componentRef.setInput('projectId', 'project');
     fixture.detectChanges();
-    expect(createUrl).toHaveBeenCalledWith(pdf);
-    expect(names).toEqual(['event-program-qr.pdf']);
-    expect(root.textContent).toContain('発表一覧のQR資料を保存しました');
-    vi.advanceTimersByTime(1000);
-    expect(revokeUrl).toHaveBeenCalledWith('blob:program-qr');
-    button(root, '発表一覧QR画像 SVG').click();
+    button(root, 'Coglatasで共有').click();
     fixture.detectChanges();
-    expect(names).toEqual(['event-program-qr.pdf']);
-    expect(root.querySelector('[role=alert]')?.textContent).toContain('発表一覧のQR資料を保存できませんでした');
+    const destination = root.querySelector('select')!;
+    destination.value = channel.id;
+    destination.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(messaging.sendMessage).not.toHaveBeenCalled();
+    button(root, '公開リンクを送信').click();
+    fixture.detectChanges();
+    expect(read.mock.calls).toEqual([
+      ['survey-campaigns/campaign/qr-share', { targetId: 'target-a' }],
+      ['survey-campaigns/campaign/qr-share', { targetId: 'target-a' }],
+    ]);
+    expect(messaging.sendMessage).not.toHaveBeenCalled();
+    expect(root.querySelector('app-aq-project-link-share [role=alert]')).not.toBeNull();
   });
 
   it('clears the previous URL and ignores a late response on target change', async () => {

@@ -4,6 +4,8 @@ using Net.Codecrete.QrCodeGenerator;
 
 namespace Coglatas.Web.Models;
 
+public enum AqQrPrintLayout { Compact, Poster }
+
 public static class AqQrDocuments
 {
     public static byte[] Png(string surveyUrl) =>
@@ -16,7 +18,7 @@ public static class AqQrDocuments
         return Encoding.UTF8.GetBytes(svg[svg.IndexOf("<svg ", StringComparison.Ordinal)..]);
     }
 
-    public static byte[] Pdf(IReadOnlyList<(string Title, string SurveyUrl)> entries)
+    public static byte[] Pdf(IReadOnlyList<(string Title, string SurveyUrl)> entries, AqQrPrintLayout layout)
     {
         using var document = new MemoryStream();
         var offsets = new List<long> { 0 };
@@ -27,7 +29,7 @@ public static class AqQrDocuments
             Write(FormattableString.Invariant($"{offsets.Count - 1} 0 obj\n{body}\nendobj\n"));
         }
 
-        const int cardsPerPage = 4;
+        var cardsPerPage = layout == AqQrPrintLayout.Poster ? 1 : 4;
         var pageCount = (entries.Count + cardsPerPage - 1) / cardsPerPage;
         Write("%PDF-1.4\n");
         Object("<< /Type /Catalog /Pages 2 0 R >>");
@@ -41,7 +43,7 @@ public static class AqQrDocuments
         {
             var contents = new StringBuilder();
             foreach (var (entry, index) in entries.Skip(page * cardsPerPage).Take(cardsPerPage).Select((entry, index) => (entry, index)))
-                AppendCard(contents, entry.Title, entry.SurveyUrl, index);
+                AppendCard(contents, entry.Title, entry.SurveyUrl, index, layout);
 
             var contentObject = 6 + page * 2;
             Object($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents {contentObject} 0 R >>");
@@ -56,14 +58,20 @@ public static class AqQrDocuments
         return document.ToArray();
     }
 
-    private static void AppendCard(StringBuilder drawing, string title, string url, int index)
+    private static void AppendCard(StringBuilder drawing, string title, string url, int index, AqQrPrintLayout layout)
     {
-        var x = index % 2 == 0 ? 40 : 315;
-        var y = index < 2 ? 490 : 105;
+        var poster = layout == AqQrPrintLayout.Poster;
+        var x = poster ? 125 : index % 2 == 0 ? 40 : 315;
+        var y = poster ? 230 : index < 2 ? 490 : 105;
+        var (size, titleTop, titleWidth, fontSize, lineHeight) = poster
+            ? (345, 740, 28, 12, 15)
+            : (190, y + 311, 22, 10, 11);
         var qr = Encode(url);
-        var step = 190 / (qr.Size + 8);
-        var left = x + 4 * step;
-        var bottom = y + 4 * step;
+        // Retain whole-point module sizing and use PDF coordinates for offsets.
+        var step = Math.Floor((double)size / (qr.Size + 8));
+        var inset = poster ? (size - step * (qr.Size + 8)) / 2d : 0;
+        var left = x + inset + 4 * step;
+        var bottom = y + inset + 4 * step;
         drawing.AppendLine("0 g");
         for (var row = 0; row < qr.Size; row++)
         {
@@ -75,11 +83,11 @@ public static class AqQrDocuments
         }
         drawing.AppendLine("f");
         var lineNumber = 0;
-        foreach (var line in title.EnumerateRunes().Chunk(22))
+        foreach (var line in title.EnumerateRunes().Chunk(titleWidth))
         {
             var text = string.Concat(line.Select(rune => Rune.IsControl(rune) ? " " : rune.ToString()));
             var hex = Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(text));
-            drawing.Append(FormattableString.Invariant($"BT /F1 10 Tf 1 0 0 1 {x} {y + 212 + (9 - lineNumber++) * 11} Tm <{hex}> Tj ET\n"));
+            drawing.Append(FormattableString.Invariant($"BT /F1 {fontSize} Tf 1 0 0 1 {x} {titleTop - lineNumber++ * lineHeight} Tm <{hex}> Tj ET\n"));
         }
     }
 

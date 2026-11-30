@@ -401,7 +401,20 @@ No reminder field or endpoint exists. Adding a reminder requires a separate
 scheduler, delivery, timezone, retry, and cancellation contract; clients must
 not infer one from `savedAt`.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4cb2503ac86b2b172ad964a982b1e23ad8390a539ab192fd7eedf3266991260c -->
+
+## User search
+
+`GET /api/search` matches User results by display name only, including when
+`type=All`. Email addresses are neither search terms for User results nor
+returned as User snippets. Workspace member management routes continue to
+require workspace visibility and member management authority to return email.
+
 ## Issue #367 advanced Message filters
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 `GET /api/search` accepts additive Message-only fields when `type=Message`:
 `authorUserId`, `fromDate`, exclusive `toDateExclusive`, `messageRead` (`All`,
@@ -1385,6 +1398,16 @@ Storage and metadata are separate failure domains. Upload implementations must c
 
 Messaging must reference canonical, authorized file or attachment IDs. It must not accept client-supplied storage keys, stored filenames, or internal file paths as proof of an uploaded file.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:113c1191670e7af5279695083145717e4a03527231445fc563d5b4444b856e2c -->
+
+## Attachment details
+
+After authorizing access to the attachment, `GET /api/attachments/{attachmentId}` applies the canonical `FileMetadata` field policy. The standard policy returns `originalFileName` as `[redacted:file]` and `uploadedByUserId` as `null`. Attachment and file IDs remain available to authorized readers.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 ## CSRF And Browser Calls
 
 When cookie auth and `Security:EnableCsrfProtection` are enabled, unsafe browser requests must include the `X-CSRF-Token` header obtained from `GET /api/security/csrf-token`.
@@ -1400,3 +1423,11 @@ For API changes, update or add tests according to risk:
 - Tenant isolation tests for tenant-owned resources.
 - Upload tests for validation and authorization.
 - API smoke examples in `docs/API_SMOKE_TESTS.http` when endpoint behavior changes.
+
+## Presentation feedback export attachments
+
+The protected download route `GET /api/v1/core/presentation-feedback-exports/{id}/download-grants/{grantId}/content` accepts the optional query parameter `format`. Omit it or use `csv` for the UTF-8 CSV attachment. Use `json` for `presentation-feedback.json` or `xlsx` for `presentation-feedback.xlsx`. All representations use the same export request, selected columns, snapshot fingerprint, requester-bound grant, expiry and current-access checks.
+
+The JSON attachment contains `schemaVersion` with value `1`, `mode`, `timeZone` with value `UTC`, the ordered `columns` array and the `rows` array. Each row contains only the selected columns. Counts and numeric means are JSON numbers. Detail answer values retain their scalar or array type. An unavailable cell is JSON null. Labels come from the stored field definitions, with existing compatible-question grouping. Formula-like text remains literal JSON text. CSV keeps spreadsheet-safe text escaping.
+
+The XLSX attachment contains a Feedback worksheet with a header and the selected rows. The workbook preserves text as literal cells, including formula-like strings. Values beyond spreadsheet numeric precision use text to preserve their digits. A cell may contain at most 32,767 characters.

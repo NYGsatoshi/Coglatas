@@ -21,7 +21,7 @@ public sealed class UserSessionService(
         CancellationToken cancellationToken = default)
     {
         var now = clock.UtcNow;
-        var session = await sessions.GetByIdWithUserAsync(sessionId, cancellationToken);
+        var session = await sessions.GetCurrentByIdWithUserAsync(sessionId, cancellationToken);
         if (session is null || session.UserId != userId)
         {
             return await FailAsync(userId, "SessionNotFound", cancellationToken);
@@ -57,11 +57,17 @@ public sealed class UserSessionService(
 
         if (!session.LastSeenAt.HasValue || now - session.LastSeenAt.Value >= LastSeenUpdateInterval)
         {
-            session.LastSeenAt = now;
+            var trackedSession = await sessions.GetByIdWithUserAsync(sessionId, cancellationToken);
+            if (trackedSession is null)
+            {
+                return await FailAsync(userId, "SessionNotFound", cancellationToken);
+            }
+
+            trackedSession.LastSeenAt = now;
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        return SessionValidationResult.Success();
+        return SessionValidationResult.Success(session.User.SystemRole);
     }
 
     public async Task<Result> RevokeSessionAsync(

@@ -35,6 +35,7 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         typeof(SurveyFeedbackExportRequest),
         typeof(SurveyProgramEntry),
         typeof(SurveyPublicCode),
+        typeof(SurveyQuestionDraft),
         typeof(SurveyRespondentIdentity),
         typeof(SurveyTarget),
         typeof(TargetQuestionSetVersion),
@@ -42,9 +43,10 @@ internal static partial class SecurityArchitectureRlsRowFixtures
     ];
 
     private sealed record SurveySourceRows(
-        IReadOnlyList<AuditableEntity> Rows, SurveyTarget PublishedTarget, User FeedbackRecipient);
+        IReadOnlyList<Entity> Rows, SurveyTarget PublishedTarget, User FeedbackRecipient);
 
-    private static SurveySourceRows CreateSurveySourceRows(Dictionary<string, object> rows, Guid tenant)
+    private static SurveySourceRows CreateSurveySourceRows(
+        Dictionary<string, object> rows, Guid tenant, bool hasQuestionDrafts)
     {
         var project = (Project)rows["projects"];
         var user = (User)rows["users"];
@@ -107,7 +109,9 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         foreach (var entity in entities)
             entity.CreatedAt = startsAt;
         publishedTarget.CreatedAt = target.CreatedAt;
-        return new SurveySourceRows(entities, publishedTarget, recipient);
+        var draft = SurveyQuestionDraft.Create(definition);
+        draft.ReplaceQuestions([field]);
+        return new SurveySourceRows(hasQuestionDrafts ? [.. entities, draft] : entities, publishedTarget, recipient);
     }
 
     private static IReadOnlyList<AuditableEntity> CreateFeedbackSourceRows(Guid tenant, ActivityEvent activityEvent,

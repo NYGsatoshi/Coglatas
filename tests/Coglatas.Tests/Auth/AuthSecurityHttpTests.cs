@@ -1,6 +1,7 @@
 ﻿using System.Net;
 using System.Text.Json;
 using Coglatas.Application;
+using Coglatas.Application.Announcements;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Notifications;
@@ -229,6 +230,29 @@ public sealed class AuthSecurityHttpTests
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         await ObserveInvalidatedCurrentUserAsync(response, controls, "CURRENT_ACCOUNT_SUSPENDED");
         await controls.SaveAsync();
+    }
+
+    [Fact]
+    public async Task PlatformAuditRejectsCookieWithStaleRoleEvenWhenSessionIsUnrevoked()
+    {
+        await using var app = await AuthSecurityTestApp.CreateAsync();
+        await app.UpdateUserAsync(user => user.SystemRole = SystemRole.PlatformAdmin);
+        await app.LoginAndReadAsync();
+
+        const string platformAuditPath = "/api/platform/audit-logs";
+        using var before = await app.Client.GetAsync(platformAuditPath);
+        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+
+        // Keep the session live to exercise role validation independently of revocation.
+        await app.UpdateUserAsync(user => user.SystemRole = SystemRole.User);
+        using var stale = await app.Client.GetAsync(platformAuditPath);
+        Assert.Equal(HttpStatusCode.Unauthorized, stale.StatusCode);
+
+        await app.LoginAndReadAsync();
+        using var current = await app.Client.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, current.StatusCode);
+        using var denied = await app.Client.GetAsync(platformAuditPath);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
     }
 
     private static async Task ObserveAuthorizedCurrentUserAsync(AuthSecurityTestApp app, SecurityArchitectureHttpControlRecorder controls)
@@ -485,6 +509,7 @@ public sealed class AuthSecurityHttpTests
             services.AddScoped<IPlanningRepository, PlanningRepository>();
             services.AddScoped<IUiShellRepository, UiShellRepository>();
             services.AddScoped<IAnnouncementRepository, AnnouncementRepository>();
+            services.AddScoped<IAnnouncementDistributionStore, AnnouncementDistributionStore>();
             services.AddScoped<Coglatas.Application.Realtime.IOutboxEventRepository, OutboxEventRepository>();
             services.AddScoped<Coglatas.Application.Realtime.ITransactionalOutbox, Coglatas.Application.Realtime.TransactionalOutbox>();
             services.AddScoped<IUnitOfWork, EfUnitOfWork>();

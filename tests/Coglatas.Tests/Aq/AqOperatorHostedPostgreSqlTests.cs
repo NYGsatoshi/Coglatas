@@ -1,4 +1,6 @@
+using System.IO.Compression;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Coglatas.Application.Forms.SurveyManagement;
@@ -6,6 +8,7 @@ using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Tests.PostgreSql;
 using Coglatas.Web.Configuration;
+using Coglatas.Web.Models;
 using Microsoft.EntityFrameworkCore;
 using AdmissionHost = Coglatas.Tests.PostgreSql.ConversationAdmissionHostedHttpTests.AdmissionHost;
 
@@ -16,6 +19,105 @@ namespace Coglatas.Tests.Aq;
 public sealed class AqOperatorHostedPostgreSqlTests
 {
     [PostgreSqlFact]
+    public Task StandardTemplateCreatesIndependentProjectDraftsUnderExistingCreationAuthority() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, _) =>
+        {
+            const string forms = "/api/v1/core/forms";
+            await host.LoginAsync();
+            var request = new AqCreateFormRequest(new("project", project.Id), "survey", "Template draft", null,
+                StandardTemplateVersion: "presentation-feedback-v1");
+            using (var denied = await SendAsync(host.Client, HttpMethod.Post, forms, request))
+                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+
+            await GrantOperatorAsync(database, host, project);
+            using (var unknown = await SendAsync(host.Client, HttpMethod.Post, forms,
+                       request with { StandardTemplateVersion = "presentation-feedback-v2" }))
+                Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+            using (var ambiguous = await SendAsync(host.Client, HttpMethod.Post, forms,
+                       request with { CopyFrom = new(Guid.NewGuid(), Guid.NewGuid()) }))
+                Assert.Equal(HttpStatusCode.BadRequest, ambiguous.StatusCode);
+
+            var first = await WriteAsync(host.Client, HttpMethod.Post, forms, request, HttpStatusCode.Created);
+            var second = await WriteAsync(host.Client, HttpMethod.Post, forms, request with { Title = "Second draft" }, HttpStatusCode.Created);
+            var firstId = first.GetProperty("id").GetGuid();
+            var secondId = second.GetProperty("id").GetGuid();
+            Assert.NotEqual(firstId, secondId);
+            Assert.Equal("draft", first.GetProperty("state").GetString());
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var drafts = await db.Set<SurveyQuestionDraft>().AsNoTracking().Where(draft =>
+                draft.FormDefinitionId == firstId || draft.FormDefinitionId == secondId).ToArrayAsync();
+            Assert.Equal(2, drafts.Length);
+            var firstFields = drafts.Single(draft => draft.FormDefinitionId == firstId).ReadQuestions();
+            var secondFields = drafts.Single(draft => draft.FormDefinitionId == secondId).ReadQuestions();
+            Assert.Equal(2, firstFields.Count);
+            Assert.Equal("What stood out from the presentation?", firstFields[0].Field.Constraints?.LabelTranslations?.En);
+            Assert.Empty(firstFields.Select(question => question.Field.FieldKey)
+                .Intersect(secondFields.Select(question => question.Field.FieldKey), StringComparer.Ordinal));
+            Assert.False(await db.Set<FormVersion>().AnyAsync(row => row.FormDefinitionId == firstId || row.FormDefinitionId == secondId));
+        });
+
+    [PostgreSqlFact]
+    public Task CopiesAnAuthorizedCommonVersionIntoAnIndependentDraft() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, _) =>
+        {
+            const string forms = "/api/v1/core/forms";
+            await host.LoginAsync();
+            await GrantOperatorAsync(database, host, project);
+            var owner = new AqFormOwnerRequest("project", project.Id);
+            var source = await WriteAsync(host.Client, HttpMethod.Post, forms,
+                new AqCreateFormRequest(owner, "survey", "Source survey", "Synthetic description"), HttpStatusCode.Created);
+            var sourceId = source.GetProperty("id").GetGuid();
+            var sourcePath = $"{forms}/{sourceId:D}";
+            var published = await WriteAsync(host.Client, HttpMethod.Post, sourcePath + "/versions", new
+            {
+                expectedVersionNo = 1,
+                action = "publish",
+                fields = new[] { new
+                {
+                    fieldKey = "source-question", label = "Synthetic choice", type = "singleChoice", required = true,
+                    options = new[] { new { optionKey = "source-option", label = "Synthetic option" } },
+                    constraints = new { labelTranslations = new { en = "Translated synthetic choice" } }
+                } }
+            }, HttpStatusCode.Created);
+            var versionId = published.GetProperty("id").GetGuid();
+            var request = new AqCreateFormRequest(owner, "survey", "Copied survey", null, new(sourceId, versionId));
+            using (var unknownDestination = await SendAsync(host.Client, HttpMethod.Post, forms,
+                request with { Owner = new AqFormOwnerRequest("project", Guid.NewGuid()) }))
+                Assert.Equal(HttpStatusCode.NotFound, unknownDestination.StatusCode);
+            using (var unknownVersion = await SendAsync(host.Client, HttpMethod.Post, forms,
+                request with { CopyFrom = new(sourceId, Guid.NewGuid()) }))
+                Assert.Equal(HttpStatusCode.NotFound, unknownVersion.StatusCode);
+
+            var copied = await WriteAsync(host.Client, HttpMethod.Post, forms, request, HttpStatusCode.Created);
+            var copyId = copied.GetProperty("id").GetGuid();
+            Assert.NotEqual(sourceId, copyId);
+            Assert.Equal("draft", copied.GetProperty("state").GetString());
+            Assert.Equal(1, copied.GetProperty("versionNo").GetInt64());
+            var copyPath = $"{forms}/{copyId:D}";
+            var draft = await GetAsync(host.Client, copyPath + "/question-draft");
+            Assert.Equal(1, draft.GetProperty("revision").GetInt64());
+            var field = Assert.Single(draft.GetProperty("questions").EnumerateArray()).GetProperty("field");
+            Assert.NotEqual("source-question", field.GetProperty("fieldKey").GetString());
+            Assert.Equal("Synthetic choice", field.GetProperty("label").GetString());
+            Assert.True(field.GetProperty("required").GetBoolean());
+            Assert.Equal("Translated synthetic choice", field.GetProperty("constraints").GetProperty("labelTranslations").GetProperty("en").GetString());
+            var option = Assert.Single(field.GetProperty("options").EnumerateArray());
+            Assert.NotEqual("source-option", option.GetProperty("optionKey").GetString());
+            Assert.Equal("Synthetic option", option.GetProperty("label").GetString());
+            Assert.Empty((await GetAsync(host.Client, copyPath + "/versions")).GetProperty("items").EnumerateArray());
+            var original = await GetAsync(host.Client, $"{sourcePath}/versions/{versionId:D}");
+            Assert.Equal("source-question", Assert.Single(original.GetProperty("fields").EnumerateArray()).GetProperty("fieldKey").GetString());
+
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var duplicate = await db.Set<FormDefinition>().SingleAsync(row => row.Id == copyId);
+            Assert.Equal(project.Id, duplicate.ProjectId);
+            Assert.Equal("Copied survey", duplicate.Title);
+            Assert.Equal("Synthetic description", duplicate.Description);
+            Assert.False(await db.Set<SurveyCampaign>().AnyAsync(row => row.FormDefinitionId == copyId));
+            Assert.False(await db.Set<FormSubmission>().AnyAsync(row => row.FormDefinitionId == copyId));
+        });
+
+    [PostgreSqlFact]
     public Task OperatorBuildsSurveyAndRotatesTheSameTargetThroughHostedRoutes() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {
@@ -24,8 +126,15 @@ public sealed class AqOperatorHostedPostgreSqlTests
             await host.LoginAsync();
             using (var denied = await host.Client.GetAsync(eventRoute + "/presentations"))
                 Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+            using (var denied = await host.Client.GetAsync(eventRoute + "/program-readiness"))
+                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
 
             await GrantOperatorAsync(database, host, project);
+            var missingSettings = await GetAsync(host.Client, eventRoute + "/program-readiness");
+            Assert.False(missingSettings.GetProperty("ready").GetBoolean());
+            Assert.Contains(missingSettings.GetProperty("issues").EnumerateArray(), issue =>
+                issue.GetProperty("code").GetString() == "ReceptionConfigurationMissing" && issue.GetProperty("blocking").GetBoolean());
+
             var settings = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
             {
                 expectedVersionNo = 1L,
@@ -35,6 +144,11 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 nameMode = "anonymous"
             });
             Assert.Equal(2, settings.GetProperty("versionNo").GetInt64());
+            using (var denied = await SendAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = settings.GetProperty("versionNo").GetInt64(), programPublished = true,
+            }))
+                Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
 
             var primary = await CreatePresentationAsync(host.Client, eventRoute, activity, "合成発表");
             var alternate = await CreatePresentationAsync(host.Client, eventRoute, activity, "Synthetic alternate");
@@ -91,12 +205,6 @@ public sealed class AqOperatorHostedPostgreSqlTests
             {
                 Assert.Equal(HttpStatusCode.Conflict, deniedRetention.StatusCode);
             }
-            await WriteAsync(host.Client, HttpMethod.Patch, campaignRoute, new
-            {
-                expectedVersionNo = campaign.GetProperty("versionNo").GetInt64(),
-                enabled = true,
-                published = true
-            });
             var target = await WriteAsync(host.Client, HttpMethod.Post, campaignRoute + "/targets", new
             {
                 presentationId,
@@ -106,23 +214,174 @@ public sealed class AqOperatorHostedPostgreSqlTests
             var targetId = target.GetProperty("id").GetGuid();
             var code = target.GetProperty("surveyEntryRef").GetString();
 
-            var configuredProgram = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            // A presentation can have one target in each of several campaigns.
+            var otherCampaign = await WriteAsync(host.Client, HttpMethod.Post, eventRoute + "/survey-campaigns", new
+            {
+                formDefinitionId = formId,
+                policyRef = activity.Id
+            }, HttpStatusCode.Created);
+            var otherCampaignRoute = $"{core}/survey-campaigns/{otherCampaign.GetProperty("id").GetGuid():D}";
+            await WriteAsync(host.Client, HttpMethod.Patch, otherCampaignRoute, new
+            {
+                expectedVersionNo = otherCampaign.GetProperty("versionNo").GetInt64(),
+                enabled = true,
+                published = true
+            });
+            var otherTarget = await WriteAsync(host.Client, HttpMethod.Post, otherCampaignRoute + "/targets", new
+            {
+                presentationId,
+                commonVersionId = common.GetProperty("id").GetGuid(),
+                settings = new { enabled = true, resultsStopped = false }
+            }, HttpStatusCode.Created);
+            var otherTargetId = otherTarget.GetProperty("id").GetGuid();
+            var otherCode = otherTarget.GetProperty("surveyEntryRef").GetString();
+            Assert.NotEqual(targetId, otherTargetId);
+            Assert.NotEqual(code, otherCode);
+
+            var draft = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
             {
                 expectedVersionNo = settings.GetProperty("versionNo").GetInt64(),
-                programPublished = true,
-                publicFields = new[] { "title" },
+                startAt = activity.StartsAt.ToOffset(TimeSpan.FromHours(9)),
+                endAt = activity.EndsAt.ToOffset(TimeSpan.FromHours(9)),
+                timeZone = "Asia/Tokyo",
+                publicFields = new[] { "presenterNames" },
                 programTargets = new[] { new { presentationId, targetId } }
             });
+            Assert.Equal(activity.StartsAt.ToUniversalTime(), draft.GetProperty("settings").GetProperty("startAt").GetDateTimeOffset());
+            var blocked = await GetAsync(host.Client, eventRoute + "/program-readiness");
+            Assert.False(blocked.GetProperty("ready").GetBoolean());
+            var blockingIssues = blocked.GetProperty("issues").EnumerateArray().Where(issue => issue.GetProperty("blocking").GetBoolean())
+                .Select(issue => issue.GetProperty("code").GetString()).ToArray();
+            Assert.Contains("PresenterNamesApprovalRequired", blockingIssues);
+            Assert.Contains("ProgramCampaignUnpublished", blockingIssues);
+            Assert.NotNull(code);
+            Assert.DoesNotContain(code, blocked.GetRawText(), StringComparison.Ordinal);
+
+            using (var denied = await SendAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = draft.GetProperty("versionNo").GetInt64(), programPublished = true, publicFields = new[] { "title" }
+            }))
+                Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+            var scoped = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = draft.GetProperty("versionNo").GetInt64(), publicFields = new[] { "title" }
+            });
+            var publishedCampaign = await WriteAsync(host.Client, HttpMethod.Patch, campaignRoute, new
+            {
+                expectedVersionNo = campaign.GetProperty("versionNo").GetInt64(),
+                enabled = true,
+                published = true,
+                responseCapacity = new { limit = 2L }
+            });
+            Assert.Equal(2L, publishedCampaign.GetProperty("responseCapacity").GetProperty("limit").GetInt64());
+            using (var ambiguous = await SendAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = scoped.GetProperty("versionNo").GetInt64(),
+                programPublished = true,
+                publicFields = new[] { "title" },
+                programTargets = new[] { new { presentationId, targetId }, new { presentationId, targetId = otherTargetId } }
+            }))
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, ambiguous.StatusCode);
+            }
+
+            var ready = await GetAsync(host.Client, eventRoute + "/program-readiness");
+            Assert.True(ready.GetProperty("ready").GetBoolean());
+            Assert.Equal(scoped.GetProperty("versionNo").GetInt64(), ready.GetProperty("expectedVersionNo").GetInt64());
+            Assert.Contains(ready.GetProperty("issues").EnumerateArray(), issue =>
+                issue.GetProperty("code").GetString() == "ProgramReviewerAssignmentMissing" && !issue.GetProperty("blocking").GetBoolean());
+            using (var denied = await SendAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = ready.GetProperty("expectedVersionNo").GetInt64(), programPublished = true,
+                startAt = activity.EndsAt, endAt = activity.StartsAt,
+            }))
+                Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+            var configuredProgram = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = ready.GetProperty("expectedVersionNo").GetInt64(), programPublished = true
+            });
+            using (var invalidOffset = await SendAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = configuredProgram.GetProperty("versionNo").GetInt64(),
+                startAt = activity.StartsAt.ToOffset(TimeSpan.FromHours(8))
+            }))
+                Assert.Equal(HttpStatusCode.BadRequest, invalidOffset.StatusCode);
+            var programSharePath = eventRoute + "/program-code/qr-share";
+            using (var unissuedShare = await host.Client.GetAsync(programSharePath))
+                Assert.Equal(HttpStatusCode.NotFound, unissuedShare.StatusCode);
+            var programQrPath = eventRoute + "/program-code/qr-export";
+            var programPdfPath = programQrPath + "?format=pdf";
+            using (var unissuedQr = await host.Client.GetAsync(programQrPath))
+                Assert.Equal(HttpStatusCode.NotFound, unissuedQr.StatusCode);
+            using (var unissuedPdf = await host.Client.GetAsync(programPdfPath))
+                Assert.Equal(HttpStatusCode.NotFound, unissuedPdf.StatusCode);
             var program = await WriteAsync(host.Client, HttpMethod.Post, eventRoute + "/program-code/rotate", new
             {
                 expectedVersionNo = configuredProgram.GetProperty("versionNo").GetInt64()
             });
             var publicProgramPath = "/api/v1/public/events/" + program.GetProperty("entryRef").GetString() + "/presentations";
             using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            using (var guestProgramShare = await guest.GetAsync(programSharePath))
+                Assert.Equal(HttpStatusCode.Unauthorized, guestProgramShare.StatusCode);
+            using (var programShare = await host.Client.GetAsync(programSharePath))
+            {
+                Assert.Equal(HttpStatusCode.OK, programShare.StatusCode);
+                Assert.True(programShare.Headers.CacheControl?.NoStore is true);
+                using var document = JsonDocument.Parse(await programShare.Content.ReadAsStringAsync());
+                var data = document.RootElement.GetProperty("data");
+                var expectedUrl = new Uri(host.Client.BaseAddress!,
+                    "/app/aq/events/" + program.GetProperty("entryRef").GetString()).AbsoluteUri;
+                Assert.Equal(expectedUrl, data.GetProperty("programUrl").GetString());
+                Assert.Equal(AqQrDocuments.Png(expectedUrl), Convert.FromBase64String(data.GetProperty("pngBase64").GetString()!));
+            }
+            using (var guestQr = await guest.GetAsync(programQrPath))
+                Assert.Equal(HttpStatusCode.Unauthorized, guestQr.StatusCode);
+            using (var programQr = await host.Client.GetAsync(programQrPath))
+            {
+                Assert.Equal(HttpStatusCode.OK, programQr.StatusCode);
+                Assert.Equal("image/png", programQr.Content.Headers.ContentType?.MediaType);
+                Assert.True(programQr.Headers.CacheControl?.NoStore is true);
+                var programUrl = new Uri(host.Client.BaseAddress!, "/app/aq/events/" + program.GetProperty("entryRef").GetString());
+                Assert.Equal(AqQrDocuments.Png(programUrl.AbsoluteUri), await programQr.Content.ReadAsByteArrayAsync());
+                using var svgQr = await host.Client.GetAsync(programQrPath + "?format=svg");
+                Assert.Equal(HttpStatusCode.OK, svgQr.StatusCode);
+                Assert.Equal("image/svg+xml", svgQr.Content.Headers.ContentType?.MediaType);
+                Assert.True(svgQr.Headers.CacheControl?.NoStore is true);
+                Assert.Equal("event-program-qr.svg", svgQr.Content.Headers.ContentDisposition?.FileNameStar);
+                Assert.Equal(AqQrDocuments.Svg(programUrl.AbsoluteUri), await svgQr.Content.ReadAsByteArrayAsync());
+            }
+            using (var guestPdf = await guest.GetAsync(programPdfPath))
+                Assert.Equal(HttpStatusCode.Unauthorized, guestPdf.StatusCode);
+            foreach (var invalidQuery in new[] { "?format=pdf&layout=unknown", "?format=svg&layout=poster", "?format=jpg" })
+            {
+                using var invalidQr = await host.Client.GetAsync(programQrPath + invalidQuery);
+                Assert.Equal(HttpStatusCode.BadRequest, invalidQr.StatusCode);
+            }
+            var otherPublicPath = "/api/v1/public/surveys/" + otherCode;
+            var otherForm = await GetAsync(guest, otherPublicPath);
             var listing = await GetAsync(guest, publicProgramPath);
-            Assert.Equal(code, Assert.Single(listing.GetProperty("presentations").EnumerateArray()).GetProperty("surveyEntryRef").GetString());
+            var programTitle = listing.TryGetProperty("title", out var title) ? title.GetString() : null;
+            var pdfTitle = string.IsNullOrWhiteSpace(programTitle) ? "Event program" : $"Event program: {programTitle}";
+            var pdfUrl = new Uri(host.Client.BaseAddress!, "/app/aq/events/" + program.GetProperty("entryRef").GetString()).AbsoluteUri;
+            foreach (var layout in new[] { AqQrPrintLayout.Compact, AqQrPrintLayout.Poster })
+            {
+                var route = layout == AqQrPrintLayout.Poster ? programPdfPath + "&layout=poster" : programPdfPath;
+                using var pdf = await host.Client.GetAsync(route);
+                Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
+                Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
+                Assert.True(pdf.Headers.CacheControl?.NoStore is true);
+                Assert.Equal("event-program-qr.pdf", pdf.Content.Headers.ContentDisposition?.FileNameStar);
+                Assert.Equal(AqQrDocuments.Pdf([(pdfTitle, pdfUrl)], layout), await pdf.Content.ReadAsByteArrayAsync());
+            }
+            var publicPresentation = Assert.Single(listing.GetProperty("presentations").EnumerateArray());
+            Assert.Equal(code, publicPresentation.GetProperty("surveyEntryRef").GetString());
+            Assert.Equal("合成発表", publicPresentation.GetProperty("title").GetString());
+            Assert.False(publicPresentation.TryGetProperty("presenterDisplayNames", out _));
+            Assert.False(publicPresentation.TryGetProperty("startAt", out _));
 
             var shareRoute = campaignRoute + $"/qr-share?targetId={targetId:D}";
+            var pngRoute = campaignRoute + $"/qr-export?format=png&targetId={targetId:D}";
+            var svgRoute = campaignRoute + $"/qr-export?format=svg&targetId={targetId:D}";
             var share = await GetAsync(host.Client, shareRoute);
             using (var cache = await host.Client.GetAsync(shareRoute))
             {
@@ -134,25 +393,27 @@ public sealed class AqOperatorHostedPostgreSqlTests
             using (var unknownCampaign = await host.Client.GetAsync(core + $"/survey-campaigns/{Guid.NewGuid():D}/qr-share?targetId={targetId:D}"))
                 Assert.Equal(HttpStatusCode.NotFound, unknownCampaign.StatusCode);
             Assert.Equal("合成発表", share.GetProperty("title").GetString());
-            Assert.Equal("/app/aq/surveys/" + code, new Uri(share.GetProperty("surveyUrl").GetString()!).AbsolutePath);
+            var surveyUrl = new Uri(host.Client.BaseAddress!, "/app/aq/surveys/" + code).AbsoluteUri;
+            Assert.Equal(surveyUrl, share.GetProperty("surveyUrl").GetString());
             using (var deniedShare = await guest.GetAsync(shareRoute))
                 Assert.Equal(HttpStatusCode.Unauthorized, deniedShare.StatusCode);
             using (var missingShare = await host.Client.GetAsync(campaignRoute + $"/qr-share?targetId={Guid.NewGuid():D}"))
                 Assert.Equal(HttpStatusCode.NotFound, missingShare.StatusCode);
-            using (var png = await host.Client.GetAsync(campaignRoute + $"/qr-export?format=png&targetId={targetId:D}"))
+            var pngBytes = await AssertTargetQrAsync(host.Client, pngRoute, "image/png", "survey-qr.png");
+            Assert.Equal(AqQrDocuments.Png(surveyUrl), pngBytes);
+            Assert.Equal(pngBytes, Convert.FromBase64String(share.GetProperty("pngBase64").GetString()!));
+            Assert.Equal(AqQrDocuments.Svg(surveyUrl),
+                await AssertTargetQrAsync(host.Client, svgRoute, "image/svg+xml", "survey-qr.svg"));
+            foreach (var path in new[] { pngRoute, svgRoute })
             {
-                Assert.Equal(HttpStatusCode.OK, png.StatusCode);
-                Assert.Equal("image/png", png.Content.Headers.ContentType?.MediaType);
-                byte[] signature = [137, 80, 78, 71, 13, 10, 26, 10];
-                var pngBytes = await png.Content.ReadAsByteArrayAsync();
-                Assert.Equal(signature, pngBytes.Take(8));
-                Assert.Equal(pngBytes, Convert.FromBase64String(share.GetProperty("pngBase64").GetString()!));
+                using var deniedDownload = await guest.GetAsync(path);
+                Assert.Equal(HttpStatusCode.Unauthorized, deniedDownload.StatusCode);
             }
-            using (var svg = await host.Client.GetAsync(campaignRoute + $"/qr-export?format=svg&targetId={targetId:D}"))
+            foreach (var format in new[] { "png", "svg" })
             {
-                Assert.Equal(HttpStatusCode.OK, svg.StatusCode);
-                Assert.Equal("image/svg+xml", svg.Content.Headers.ContentType?.MediaType);
-                Assert.Contains("<svg", await svg.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+                using var otherCampaignDownload = await host.Client.GetAsync(
+                    campaignRoute + $"/qr-export?format={format}&targetId={otherTargetId:D}");
+                Assert.Equal(HttpStatusCode.NotFound, otherCampaignDownload.StatusCode);
             }
             using (var pdf = await host.Client.GetAsync(campaignRoute + "/qr-export?format=pdf"))
             {
@@ -161,13 +422,27 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 Assert.StartsWith("%PDF-1.4", Encoding.ASCII.GetString(await pdf.Content.ReadAsByteArrayAsync()), StringComparison.Ordinal);
             }
 
+            var posterRoute = campaignRoute + "/qr-export?format=pdf&layout=poster";
+            using (var poster = await host.Client.GetAsync(posterRoute + $"&targetId={targetId:D}"))
+            {
+                Assert.Equal(HttpStatusCode.OK, poster.StatusCode);
+                Assert.True(poster.Headers.CacheControl?.NoStore is true);
+                var document = await poster.Content.ReadAsStringAsync();
+                Assert.Contains("/MediaBox [0 0 595 842]", document, StringComparison.Ordinal);
+                Assert.Contains("BT /F1 12 Tf", document, StringComparison.Ordinal);
+            }
+            using (var anonymousPoster = await guest.GetAsync(posterRoute))
+                Assert.Equal(HttpStatusCode.Unauthorized, anonymousPoster.StatusCode);
+            using (var invalidLayout = await host.Client.GetAsync(campaignRoute + "/qr-export?format=pdf&layout=unknown"))
+                Assert.Equal(HttpStatusCode.BadRequest, invalidLayout.StatusCode);
+
             var activeCampaign = await GetAsync(host.Client, campaignRoute);
             var unpublishedCampaign = await WriteAsync(host.Client, HttpMethod.Patch, campaignRoute, new
             {
                 expectedVersionNo = activeCampaign.GetProperty("versionNo").GetInt64(),
                 published = false
             });
-            foreach (var path in new[] { shareRoute, campaignRoute + "/qr-export?format=pdf" })
+            foreach (var path in new[] { shareRoute, pngRoute, svgRoute, campaignRoute + "/qr-export?format=pdf", posterRoute })
             {
                 using var unavailableQr = await host.Client.GetAsync(path);
                 Assert.Equal(HttpStatusCode.NotFound, unavailableQr.StatusCode);
@@ -185,20 +460,70 @@ public sealed class AqOperatorHostedPostgreSqlTests
 
             var previousForm = await GetAsync(guest, "/api/v1/public/surveys/" + code);
             var targetRoute = $"{core}/survey-targets/{targetId:D}";
+            var limited = await WriteAsync(host.Client, HttpMethod.Patch, targetRoute, new
+            {
+                expectedVersionNo = target.GetProperty("versionNo").GetInt64(),
+                responseCapacity = new { limit = 0L }
+            });
+            Assert.Equal(0L, limited.GetProperty("responseCapacity").GetProperty("limit").GetInt64());
+            var fullForm = await GetAsync(guest, "/api/v1/public/surveys/" + code);
+            Assert.Equal("closed", fullForm.GetProperty("receptionState").GetString());
+            Assert.Equal("responseCapacityExhausted", fullForm.GetProperty("receptionReason").GetString());
+            var unlimited = await WriteAsync(host.Client, HttpMethod.Patch, targetRoute, new
+            {
+                expectedVersionNo = limited.GetProperty("versionNo").GetInt64(),
+                responseCapacity = new { limit = (long?)null }
+            });
+            Assert.Equal(JsonValueKind.Null, unlimited.GetProperty("responseCapacity").GetProperty("limit").ValueKind);
+            var stopped = await WriteAsync(host.Client, HttpMethod.Patch, targetRoute, new
+            {
+                expectedVersionNo = unlimited.GetProperty("versionNo").GetInt64(),
+                receptionStopped = true,
+                requiresConfirmation = true
+            });
+            Assert.False(stopped.GetProperty("settings").GetProperty("resultsStopped").GetBoolean());
+            var pausedForm = await GetAsync(guest, "/api/v1/public/surveys/" + code);
+            Assert.Equal("manualStop", pausedForm.GetProperty("receptionReason").GetString());
+            Assert.True(pausedForm.GetProperty("requiresConfirmation").GetBoolean());
+            var pausedReadiness = await GetAsync(host.Client, eventRoute + "/program-readiness");
+            Assert.True(pausedReadiness.GetProperty("ready").GetBoolean());
+            var stoppedIssue = Assert.Single(pausedReadiness.GetProperty("issues").EnumerateArray(), issue =>
+                issue.GetProperty("code").GetString() == "ProgramTargetReceptionDisabled");
+            Assert.False(stoppedIssue.GetProperty("blocking").GetBoolean());
+            Assert.Equal(presentationId, stoppedIssue.GetProperty("presentationId").GetGuid());
+            var resumed = await WriteAsync(host.Client, HttpMethod.Patch, targetRoute, new
+            {
+                expectedVersionNo = stopped.GetProperty("versionNo").GetInt64(),
+                receptionStopped = false
+            });
+            Assert.True(resumed.GetProperty("settings").GetProperty("requiresConfirmation").GetBoolean());
+            var resumedForm = await GetAsync(guest, "/api/v1/public/surveys/" + code);
+            Assert.Equal("open", resumedForm.GetProperty("receptionState").GetString());
+            var resumedReadiness = await GetAsync(host.Client, eventRoute + "/program-readiness");
+            Assert.True(resumedReadiness.GetProperty("ready").GetBoolean());
+            Assert.DoesNotContain(resumedReadiness.GetProperty("issues").EnumerateArray(), issue =>
+                issue.GetProperty("code").GetString() == "ProgramTargetReceptionDisabled");
             var rotation = await WriteAsync(host.Client, HttpMethod.Post, targetRoute + "/public-code/rotate", new
             {
-                expectedVersionNo = target.GetProperty("versionNo").GetInt64()
+                expectedVersionNo = resumed.GetProperty("versionNo").GetInt64()
             });
             var newCode = rotation.GetProperty("entryRef").GetString();
             Assert.NotEqual(code, newCode);
             var rotatedShare = await GetAsync(host.Client, shareRoute);
-            Assert.Equal("/app/aq/surveys/" + newCode, new Uri(rotatedShare.GetProperty("surveyUrl").GetString()!).AbsolutePath);
+            var rotatedUrl = new Uri(host.Client.BaseAddress!, "/app/aq/surveys/" + newCode).AbsoluteUri;
+            Assert.Equal(rotatedUrl, rotatedShare.GetProperty("surveyUrl").GetString());
+            Assert.Equal(AqQrDocuments.Png(rotatedUrl),
+                await AssertTargetQrAsync(host.Client, pngRoute, "image/png", "survey-qr.png"));
+            Assert.Equal(AqQrDocuments.Svg(rotatedUrl),
+                await AssertTargetQrAsync(host.Client, svgRoute, "image/svg+xml", "survey-qr.svg"));
             Assert.NotEqual(share.GetProperty("pngBase64").GetString(), rotatedShare.GetProperty("pngBase64").GetString());
             using (var revoked = await guest.GetAsync("/api/v1/public/surveys/" + code))
                 Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
             var currentForm = await GetAsync(guest, "/api/v1/public/surveys/" + newCode);
             Assert.Equal(previousForm.GetProperty("versionRef").GetString(), currentForm.GetProperty("versionRef").GetString());
+            Assert.Equal(previousForm.GetProperty("schemaDigest").GetString(), currentForm.GetProperty("schemaDigest").GetString());
             Assert.Equal(previousForm.GetProperty("localMarkerKey").GetString(), currentForm.GetProperty("localMarkerKey").GetString());
+            Assert.NotEqual(otherForm.GetProperty("localMarkerKey").GetString(), currentForm.GetProperty("localMarkerKey").GetString());
             var rotatedProgram = await GetAsync(guest, publicProgramPath);
             Assert.Equal(newCode, Assert.Single(rotatedProgram.GetProperty("presentations").EnumerateArray())
                 .GetProperty("surveyEntryRef").GetString());
@@ -208,103 +533,82 @@ public sealed class AqOperatorHostedPostgreSqlTests
             });
             using (var revoked = await guest.GetAsync("/api/v1/public/surveys/" + newCode))
                 Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
+            var revokedReadiness = await GetAsync(host.Client, eventRoute + "/program-readiness");
+            Assert.False(revokedReadiness.GetProperty("ready").GetBoolean());
+            Assert.Contains(revokedReadiness.GetProperty("issues").EnumerateArray(), issue =>
+                issue.GetProperty("code").GetString() == "ProgramTargetLinkMissing" && issue.GetProperty("blocking").GetBoolean());
 
-            using (var revokedShare = await host.Client.GetAsync(shareRoute))
-                Assert.Equal(HttpStatusCode.NotFound, revokedShare.StatusCode);
+            foreach (var path in new[] { shareRoute, pngRoute, svgRoute })
+            {
+                using var revokedQr = await host.Client.GetAsync(path);
+                Assert.Equal(HttpStatusCode.NotFound, revokedQr.StatusCode);
+            }
+
+            var revokedProgram = await GetAsync(guest, publicProgramPath);
+            Assert.Empty(revokedProgram.GetProperty("presentations").EnumerateArray());
+            var remainingForm = await GetAsync(guest, otherPublicPath);
+            Assert.Equal(otherForm.GetProperty("localMarkerKey").GetString(), remainingForm.GetProperty("localMarkerKey").GetString());
+            var currentProgramSettings = await GetAsync(host.Client, eventRoute + "/feedback-settings");
+            await WriteAsync(host.Client, HttpMethod.Post, eventRoute + "/program-code/revoke", new
+            {
+                expectedVersionNo = currentProgramSettings.GetProperty("versionNo").GetInt64()
+            });
+            using (var revokedProgramShare = await host.Client.GetAsync(programSharePath))
+                Assert.Equal(HttpStatusCode.NotFound, revokedProgramShare.StatusCode);
+            using (var revokedQr = await host.Client.GetAsync(programQrPath))
+                Assert.Equal(HttpStatusCode.NotFound, revokedQr.StatusCode);
+            using (var revokedSvgQr = await host.Client.GetAsync(programQrPath + "?format=svg"))
+                Assert.Equal(HttpStatusCode.NotFound, revokedSvgQr.StatusCode);
+            using (var revokedPdf = await host.Client.GetAsync(programPdfPath + "&layout=poster"))
+                Assert.Equal(HttpStatusCode.NotFound, revokedPdf.StatusCode);
+            using (var revokedLink = await guest.GetAsync(publicProgramPath))
+                Assert.Equal(HttpStatusCode.NotFound, revokedLink.StatusCode);
 
             await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var storedSelection = await db.Set<SurveyProgramEntry>().SingleAsync(x => x.PresentationId == presentationId);
+            Assert.Equal(targetId, storedSelection.SurveyTargetId);
             Assert.Equal(2, await db.Set<SurveyPublicCode>().CountAsync(x => x.SurveyTargetId == targetId && x.RevokedAtUtc.HasValue));
             Assert.Equal(2, await db.Set<PresentationParticipant>().CountAsync(x => x.PresentationId == presentationId));
-        });
 
-    [PostgreSqlFact]
-    public Task ProgramQrArtifactsFollowThePublicProgramAndItsCurrentCode() =>
-        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
-        {
-            var eventRoute = $"/api/v1/core/events/{activity.Id:D}";
-            var codeRoute = eventRoute + "/program-code";
-            var shareRoute = codeRoute + "/qr-share";
-            var exportRoute = codeRoute + "/qr-export?format=";
-            await host.LoginAsync();
-            using (var denied = await host.Client.GetAsync(shareRoute))
-                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
-            await GrantOperatorAsync(database, host, project);
-
-            var settings = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            var generated = await db.AuditLogs.AsNoTracking()
+                .Where(row => row.Action == "aq.distribution.qr.generate").ToArrayAsync();
+            foreach (var row in generated)
             {
-                expectedVersionNo = 1L, startAt = activity.StartsAt, endAt = activity.EndsAt, timeZone = "UTC"
-            });
-            var issued = await WriteAsync(host.Client, HttpMethod.Post, codeRoute + "/rotate", new
-            {
-                expectedVersionNo = settings.GetProperty("versionNo").GetInt64()
-            });
-            using (var unpublished = await host.Client.GetAsync(shareRoute))
-                Assert.Equal(HttpStatusCode.NotFound, unpublished.StatusCode);
-            using (var unpublished = await host.Client.GetAsync(exportRoute + "pdf"))
-                Assert.Equal(HttpStatusCode.NotFound, unpublished.StatusCode);
-
-            var published = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
-            {
-                expectedVersionNo = issued.GetProperty("versionNo").GetInt64(), programPublished = true,
-                publicFields = Array.Empty<string>()
-            });
-            var code = issued.GetProperty("entryRef").GetString()!;
-            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
-            using (var unauthorized = await guest.GetAsync(shareRoute))
-                Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
-            using (var unauthorized = await guest.GetAsync(exportRoute + "png"))
-                Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
-            using (var badFormat = await host.Client.GetAsync(exportRoute + "unknown"))
-                Assert.Equal(HttpStatusCode.BadRequest, badFormat.StatusCode);
-
-            var share = await GetAsync(host.Client, shareRoute);
-            Assert.Equal(string.Empty, share.GetProperty("title").GetString());
-            Assert.Equal("/app/aq/events/" + code, new Uri(share.GetProperty("programUrl").GetString()!).AbsolutePath);
-            using (var png = await host.Client.GetAsync(exportRoute + "png"))
-            {
-                Assert.Equal(HttpStatusCode.OK, png.StatusCode);
-                Assert.True(png.Headers.CacheControl?.NoStore is true);
-                Assert.Equal("event-program-qr.png", png.Content.Headers.ContentDisposition?.FileName);
-                Assert.Equal(Convert.FromBase64String(share.GetProperty("pngBase64").GetString()!), await png.Content.ReadAsByteArrayAsync());
+                Assert.Equal(host.Actor.Id, row.ActorUserId);
+                Assert.Equal(project.TenantId, row.TenantId);
+                Assert.Equal(project.WorkspaceId, row.WorkspaceId);
+                Assert.Equal(project.GroupId, row.GroupId);
+                Assert.Equal(project.Id, row.ProjectId);
             }
-            using (var svg = await host.Client.GetAsync(exportRoute + "svg"))
+            var history = generated.Select(row =>
             {
-                Assert.Equal(HttpStatusCode.OK, svg.StatusCode);
-                Assert.Equal("image/svg+xml", svg.Content.Headers.ContentType?.MediaType);
-                Assert.StartsWith("<svg", await svg.Content.ReadAsStringAsync(), StringComparison.Ordinal);
-            }
-            using (var pdf = await host.Client.GetAsync(exportRoute + "pdf"))
-            {
-                Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
-                Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
-                Assert.StartsWith("%PDF-1.4", Encoding.ASCII.GetString(await pdf.Content.ReadAsByteArrayAsync()), StringComparison.Ordinal);
-            }
-            var publicRoute = "/api/v1/public/events/";
-            Assert.Empty((await GetAsync(guest, publicRoute + code + "/presentations")).GetProperty("presentations").EnumerateArray());
+                using var metadata = JsonDocument.Parse(row.MetadataJson!);
+                var payload = metadata.RootElement;
+                Assert.Equal(["format", "outcome"], payload.EnumerateObject().Select(property => property.Name).Order());
+                Assert.Equal("generated", payload.GetProperty("outcome").GetString());
+                return (row.EntityType, row.EntityId, Format: payload.GetProperty("format").GetString());
+            }).ToArray();
+            Assert.Equal(["pdf", "pdf", "png", "preview", "svg"], history
+                .Where(row => row.EntityType == nameof(ActivityEvent) && row.EntityId == activity.Id)
+                .Select(row => row.Format).Order());
+            Assert.Equal(["pdf", "png", "png", "preview", "preview", "preview", "preview", "svg", "svg"], history
+                .Where(row => row.EntityType == nameof(SurveyTarget) && row.EntityId == targetId)
+                .Select(row => row.Format).Order());
+            Assert.Equal((nameof(SurveyCampaign), (Guid?)campaignId, "pdf"), Assert.Single(history,
+                row => row.EntityType == nameof(SurveyCampaign)));
+            Assert.Equal(15, history.Length);
 
-            var titled = await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
-            {
-                expectedVersionNo = published.GetProperty("versionNo").GetInt64(), publicFields = new[] { "title" }
-            });
-            Assert.Equal(activity.Title, (await GetAsync(host.Client, shareRoute)).GetProperty("title").GetString());
-            var replacement = await WriteAsync(host.Client, HttpMethod.Post, codeRoute + "/rotate", new
-            {
-                expectedVersionNo = titled.GetProperty("versionNo").GetInt64()
-            });
-            var newCode = replacement.GetProperty("entryRef").GetString()!;
-            using (var oldProgram = await guest.GetAsync(publicRoute + code + "/presentations"))
-                Assert.Equal(HttpStatusCode.NotFound, oldProgram.StatusCode);
-            var newShare = await GetAsync(host.Client, shareRoute);
-            Assert.EndsWith("/app/aq/events/" + newCode, newShare.GetProperty("programUrl").GetString(), StringComparison.Ordinal);
-            Assert.NotEqual(share.GetProperty("pngBase64").GetString(), newShare.GetProperty("pngBase64").GetString());
-            await WriteAsync(host.Client, HttpMethod.Post, codeRoute + "/revoke", new
-            {
-                expectedVersionNo = replacement.GetProperty("versionNo").GetInt64()
-            });
-            using (var revoked = await host.Client.GetAsync(shareRoute))
-                Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
-            using (var revoked = await guest.GetAsync(publicRoute + newCode + "/presentations"))
-                Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
+            var historyRoute = campaignRoute + "/qr-history";
+            var targetHistory = await GetAsync(host.Client, historyRoute + $"?targetId={targetId:D}&pageSize=2");
+            Assert.Equal(2, targetHistory.GetProperty("items").GetArrayLength());
+            var historyCursor = Uri.EscapeDataString(targetHistory.GetProperty("nextCursor").GetString()!);
+            using (var wrongCursor = await host.Client.GetAsync(historyRoute + "?cursor=" + historyCursor))
+                Assert.Equal(HttpStatusCode.BadRequest, wrongCursor.StatusCode);
+            using (var unknownTarget = await host.Client.GetAsync(historyRoute + $"?targetId={Guid.NewGuid():D}"))
+                Assert.Equal(HttpStatusCode.NotFound, unknownTarget.StatusCode);
+            var batch = await GetAsync(host.Client, historyRoute);
+            Assert.Equal("pdf", Assert.Single(batch.GetProperty("items").EnumerateArray()).GetProperty("format").GetString());
+            await AssertProgramHistoryIsolationAsync(database, host, guest, project, activity.Id, eventRoute + "/program-code/qr-history");
         });
 
     [PostgreSqlFact]
@@ -374,6 +678,41 @@ public sealed class AqOperatorHostedPostgreSqlTests
             Assert.Equal(1, await db.Set<PresentationParticipant>().CountAsync(x => x.PresentationId == presentationId));
         });
 
+    [PostgreSqlFact]
+    public Task PresentationSearchUsesAnAuthorizedEventAndKeepsTheQueryAcrossPages() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var eventRoute = $"/api/v1/core/events/{activity.Id:D}";
+            var presentations = eventRoute + "/presentations";
+            await host.LoginAsync();
+            using (var denied = await host.Client.GetAsync(presentations + "?search=poster"))
+                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+
+            await GrantOperatorAsync(database, host, project);
+            var first = await CreatePresentationAsync(host.Client, eventRoute, activity, "Poster session");
+            var second = await WriteAsync(host.Client, HttpMethod.Post, presentations, new
+            {
+                schedule = new AqPresentationSchedule("Room introduction", activity.StartsAt, activity.EndsAt, "POSTER hall"),
+            }, HttpStatusCode.Created);
+            await CreatePresentationAsync(host.Client, eventRoute, activity, "Other session");
+
+            var firstPage = await GetAsync(host.Client, presentations + "?search=%20POSTER%20&pageSize=1");
+            var cursor = Uri.EscapeDataString(firstPage.GetProperty("nextCursor").GetString()!);
+            var nextPage = await GetAsync(host.Client, presentations + "?search=poster&pageSize=1&cursor=" + cursor);
+            var actual = new[] { firstPage, nextPage }.Select(page =>
+                Assert.Single(page.GetProperty("items").EnumerateArray()).GetProperty("presentation").GetProperty("id").GetGuid());
+            var expected = new[] { first, second }.Select(row => row.GetProperty("presentation").GetProperty("id").GetGuid());
+            Assert.Equal(expected.Order(), actual.Order());
+            Assert.False(nextPage.TryGetProperty("nextCursor", out var next) && next.ValueKind != JsonValueKind.Null);
+
+            using (var different = await host.Client.GetAsync(presentations + "?search=other&cursor=" + cursor))
+                Assert.Equal(HttpStatusCode.BadRequest, different.StatusCode);
+            using (var unfiltered = await host.Client.GetAsync(presentations + "?cursor=" + cursor))
+                Assert.Equal(HttpStatusCode.BadRequest, unfiltered.StatusCode);
+            using (var tooLong = await host.Client.GetAsync(presentations + "?search=" + new string('a', 101)))
+                Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+        });
+
     private static async Task<JsonElement> PreviewAsync(HttpClient client, string eventRoute, string csv)
     {
         using var multipart = new MultipartFormDataContent();
@@ -388,7 +727,176 @@ public sealed class AqOperatorHostedPostgreSqlTests
         return document.RootElement.GetProperty("data").Clone();
     }
 
-    private static async Task GrantOperatorAsync(string database, AdmissionHost host, Project project)
+    [PostgreSqlFact]
+    public Task WorkbookRosterPreviewAndCommitUseSharedAndInlineText() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            const string core = "/api/v1/core";
+            var eventRoute = $"{core}/events/{activity.Id:D}";
+            await host.LoginAsync();
+            using (var denied = await PreviewWorkbookAsync(host.Client, eventRoute, Guid.NewGuid(), host.Actor.Id))
+                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+
+            await GrantOperatorAsync(database, host, project);
+            var presentation = await CreatePresentationAsync(host.Client, eventRoute, activity, "Synthetic workbook roster target");
+            var presentationId = presentation.GetProperty("presentation").GetProperty("id").GetGuid();
+            var participants = $"{core}/presentations/{presentationId:D}/participants";
+            using (var unsupported = await PreviewWorkbookAsync(host.Client, eventRoute, presentationId, host.Actor.Id, useNumericCell: true))
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, unsupported.StatusCode);
+                using var error = JsonDocument.Parse(await unsupported.Content.ReadAsStringAsync());
+                Assert.Equal("ValidationFailed", error.RootElement.GetProperty("error").GetProperty("code").GetString());
+            }
+
+            using var response = await PreviewWorkbookAsync(host.Client, eventRoute, presentationId, host.Actor.Id);
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"Workbook preview: {(int)response.StatusCode} {body}");
+            using var document = JsonDocument.Parse(body);
+            var preview = document.RootElement.GetProperty("data");
+            Assert.Empty(preview.GetProperty("diagnostics").EnumerateArray());
+            var proposed = Assert.Single(preview.GetProperty("proposedAssignments").EnumerateArray());
+            Assert.Equal(4, proposed.GetProperty("row").GetInt32());
+            Assert.Equal(presentationId, proposed.GetProperty("presentationId").GetGuid());
+            Assert.Equal("reviewer", proposed.GetProperty("role").GetString());
+            Assert.Equal(host.Actor.Id, proposed.GetProperty("personRef").GetGuid());
+            Assert.Empty((await GetAsync(host.Client, participants)).GetProperty("assignments").EnumerateArray());
+
+            var receipt = await WriteAsync(host.Client, HttpMethod.Post, eventRoute + "/presentations/import-commit", new
+            {
+                previewRef = preview.GetProperty("previewRef").GetString(),
+                confirmedAssignments = new[]
+                {
+                    new AqRosterConfirmation(4, new AqParticipantAssignment("reviewer", host.Actor.Id), PendingPresenter: null)
+                },
+                expectedSourceVersions = preview.GetProperty("expectedSourceVersions")
+            }, idempotencyKey: "synthetic-workbook-roster");
+            Assert.Equal(1, receipt.GetProperty("assignmentsApplied").GetInt32());
+            var saved = Assert.Single((await GetAsync(host.Client, participants)).GetProperty("assignments").EnumerateArray());
+            Assert.Equal(host.Actor.Id, saved.GetProperty("personRef").GetGuid());
+        });
+
+    private static async Task<HttpResponseMessage> PreviewWorkbookAsync(
+        HttpClient client, string eventRoute, Guid presentationId, Guid personRef, bool useNumericCell = false)
+    {
+        using var multipart = new MultipartFormDataContent();
+        var file = new ByteArrayContent(CreateRosterWorkbook(presentationId, personRef, useNumericCell));
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        multipart.Add(file, "file", "synthetic-roster.xlsx");
+        using var request = new HttpRequestMessage(HttpMethod.Post, eventRoute + "/presentations/import-preview");
+        request.Content = multipart;
+        request.Headers.Add(SecurityOptions.CsrfHeaderName, await ReadCsrfAsync(client));
+        return await client.SendAsync(request);
+    }
+
+    private static byte[] CreateRosterWorkbook(Guid presentationId, Guid personRef, bool useNumericCell)
+    {
+        const string spreadsheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        const string officeRelationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        const string packageRelationships = "http://schemas.openxmlformats.org/package/2006/relationships";
+        using var output = new MemoryStream();
+        using (var workbook = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            Part("[Content_Types].xml", """
+                <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+                  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+                  <Default Extension="xml" ContentType="application/xml"/>
+                  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+                  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+                  <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
+                </Types>
+                """);
+            Part("_rels/.rels", $"""
+                <Relationships xmlns="{packageRelationships}"><Relationship Id="rId1" Type="{officeRelationships}/officeDocument" Target="xl/workbook.xml"/></Relationships>
+                """);
+            Part("xl/workbook.xml", $"""
+                <workbook xmlns="{spreadsheet}" xmlns:r="{officeRelationships}"><sheets><sheet name="Roster" sheetId="1" r:id="rId1"/></sheets></workbook>
+                """);
+            Part("xl/_rels/workbook.xml.rels", $"""
+                <Relationships xmlns="{packageRelationships}">
+                  <Relationship Id="rId1" Type="{officeRelationships}/worksheet" Target="/xl/worksheets/sheet1.xml"/>
+                  <Relationship Id="rId2" Type="{officeRelationships}/sharedStrings" Target="sharedStrings.xml"/>
+                </Relationships>
+                """);
+            Part("xl/sharedStrings.xml", $"""
+                <sst xmlns="{spreadsheet}"><si><t>reviewer</t></si><si><t>{personRef:D}</t></si></sst>
+                """);
+            var presentation = useNumericCell ? "<c r=\"A4\"><v>42</v></c>"
+                : $"<c r=\"A4\" t=\"inlineStr\"><is><t>{presentationId:D}</t></is></c>";
+            Part("xl/worksheets/sheet1.xml", $"""
+                <worksheet xmlns="{spreadsheet}"><sheetData>
+                  <row r="1">
+                    <c r="A1" t="inlineStr"><is><t>presentationId</t></is></c><c r="B1" t="inlineStr"><is><t>role</t></is></c>
+                    <c r="C1" t="inlineStr"><is><t>personRef</t></is></c><c r="D1" t="inlineStr"><is><t>pendingRosterRef</t></is></c>
+                  </row>
+                  <row r="4">{presentation}<c r="B4" t="s"><v>0</v></c><c r="C4" t="s"><v>1</v></c></row>
+                </sheetData></worksheet>
+                """);
+
+            void Part(string name, string value)
+            {
+                using var writer = new StreamWriter(workbook.CreateEntry(name).Open());
+                writer.Write(value);
+            }
+        }
+        return output.ToArray();
+    }
+
+    private static async Task AssertProgramHistoryIsolationAsync(string database, AdmissionHost host,
+        HttpClient guest, Project project, Guid eventId, string historyRoute)
+    {
+        const string generation = "aq.distribution.qr.generate";
+        const string syntheticPrivateValue = "synthetic private audit metadata";
+        await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+        var otherTenant = new Tenant { Name = "Other synthetic tenant", Slug = "other-aq-history", DisplayName = "Other synthetic tenant" };
+        db.Tenants.Add(otherTenant);
+        await db.SaveChangesAsync();
+        AuditLog HistoryRow(Guid tenantId, Guid? workspaceId, Guid? projectId, string action, string type, Guid id) => new()
+        {
+            TenantId = tenantId, WorkspaceId = workspaceId, ProjectId = projectId, GroupId = project.GroupId,
+            Action = action, EntityType = type, EntityId = id, CreatedAt = DateTimeOffset.UtcNow,
+            Summary = syntheticPrivateValue,
+            MetadataJson = JsonSerializer.Serialize(new { format = syntheticPrivateValue, destination = syntheticPrivateValue })
+        };
+        const string eventType = nameof(ActivityEvent);
+        db.AuditLogs.AddRange(
+            HistoryRow(project.TenantId, project.WorkspaceId, project.Id, generation, eventType, eventId),
+            HistoryRow(otherTenant.Id, project.WorkspaceId, project.Id, generation, eventType, eventId),
+            HistoryRow(project.TenantId, null, project.Id, generation, eventType, eventId),
+            HistoryRow(project.TenantId, project.WorkspaceId, null, generation, eventType, eventId),
+            HistoryRow(project.TenantId, project.WorkspaceId, project.Id, "unrelated.audit.action", eventType, eventId),
+            HistoryRow(project.TenantId, project.WorkspaceId, project.Id, generation, nameof(SurveyTarget), eventId),
+            HistoryRow(project.TenantId, project.WorkspaceId, project.Id, generation, eventType, Guid.NewGuid()));
+        await db.SaveChangesAsync();
+
+        using (var unauthorized = await guest.GetAsync(historyRoute))
+            Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+        string? cursor = null;
+        var formats = new List<string?>();
+        for (var pageNo = 0; pageNo < 3; pageNo++)
+        {
+            var page = await GetAsync(host.Client, historyRoute + "?pageSize=2" +
+                (cursor is null ? string.Empty : "&cursor=" + Uri.EscapeDataString(cursor)));
+            Assert.DoesNotContain(syntheticPrivateValue, page.GetRawText(), StringComparison.Ordinal);
+            foreach (var row in page.GetProperty("items").EnumerateArray())
+            {
+                Assert.Equal(["format", "generatedAtUtc", "outcome"], row.EnumerateObject().Select(field => field.Name).Order());
+                Assert.Equal("generated", row.GetProperty("outcome").GetString());
+                formats.Add(row.GetProperty("format").GetString());
+            }
+            cursor = page.TryGetProperty("nextCursor", out var next) ? next.GetString() : null;
+        }
+        Assert.Equal([null, "pdf", "pdf", "png", "preview", "svg"], formats.Order());
+        Assert.Null(cursor);
+
+        var grant = await db.Set<CapabilityGrant>().SingleAsync(row => row.SubjectUserId == host.Actor.Id &&
+            row.ScopeId == project.WorkspaceId && row.CapabilityKey == "survey.manage");
+        grant.RevokedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        using var denied = await host.Client.GetAsync(historyRoute);
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+    }
+
+    internal static async Task GrantOperatorAsync(string database, AdmissionHost host, Project project)
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         foreach (var capability in new[] { "survey.manage", "survey.questions.edit", "presentation.assign", "survey.retention.manage" })
@@ -413,6 +921,16 @@ public sealed class AqOperatorHostedPostgreSqlTests
         {
             schedule = new AqPresentationSchedule(title, activity.StartsAt, activity.EndsAt, Venue: null)
         }, HttpStatusCode.Created);
+
+    private static async Task<byte[]> AssertTargetQrAsync(HttpClient client, string path, string mediaType, string fileName)
+    {
+        using var response = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore is true);
+        Assert.Equal(mediaType, response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(fileName, response.Content.Headers.ContentDisposition?.FileNameStar);
+        return await response.Content.ReadAsByteArrayAsync();
+    }
 
     private static async Task<JsonElement> GetAsync(HttpClient client, string path)
     {

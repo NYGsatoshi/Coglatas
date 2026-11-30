@@ -23,6 +23,14 @@
       <button type="button" [disabled]="sharing() || suspended()" (click)="shareUrl(urlField)">端末で共有</button>
       <button type="button" (click)="copyQr()">QR画像をコピー</button>
       <button type="button" (click)="showProjection(projection, projectionSurface)">全画面QR表示</button>
+      @if (projectId()) {
+        <button #projectShareButton type="button" [disabled]="suspended()" [attr.aria-expanded]="projectShareOpen()"
+          (click)="projectShareOpen.set(true)">Coglatasで共有</button>
+        @if (projectShareOpen()) {
+          <app-aq-project-link-share [projectId]="projectId()" [url]="current.surveyUrl" [refreshUrl]="refreshProjectShareUrl"
+            (dismissed)="projectShareOpen.set(false); projectShareButton.focus()" />
+        }
+      }
     </div>
     <dialog #projection class="qr-projection" [attr.aria-labelledby]="projectionTitleId"
       (cancel)="$event.preventDefault(); closeProjection(projection)" (close)="closeProjection(projection)">
@@ -35,13 +43,7 @@
         </div>
       </div>
     </dialog>
-    @if (program) {
-      <div class="qr-actions">
-        <button type="button" [disabled]="downloading()" (click)="downloadProgram('png')">発表一覧QR画像 PNG</button>
-        <button type="button" [disabled]="downloading()" (click)="downloadProgram('svg')">発表一覧QR画像 SVG</button>
-        <button type="button" [disabled]="downloading()" (click)="downloadProgram('pdf')">発表一覧QR 印刷用PDF</button>
-      </div>
-    } @else {
+    @if (!program) {
       <fieldset class="qr-poster">
         <legend>印刷用ポスター（A4・この発表）</legend>
         <p>発表タイトルとQRコードを配置したPDFを作成します。イベントロゴは任意です。</p>
