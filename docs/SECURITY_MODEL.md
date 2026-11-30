@@ -311,7 +311,22 @@ authorization runs; this does not promise linearizable cancellation of an event
 already past its final authorization query. Existing generic HTTP 400 denial,
 historical rows, and SEC-ARCH/specification activation holds remain unchanged.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:78658d16dd60b346c8c45916cfe3c034d7347fc800d1cffed9d75f900b32c53e -->
+
+### Attachment and artifact version metadata
+
+Attachment metadata and artifact version metadata, including versions nested in
+artifact responses, use the canonical `FileMetadata` projection after resource
+authorization. Without an explicit Confidential field grant, JSON metadata
+uses `[redacted:file]` for the filename and `null` for the uploader ID.
+Resource and version IDs remain available. File downloads use their separate
+authorization and content response.
+
 ### WPC-02B and WS-03 Workspace creation boundary
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Workspace creation is authorized against current persisted Tenant state. An
 active, non-deleted user may create in the current active Tenant when either:

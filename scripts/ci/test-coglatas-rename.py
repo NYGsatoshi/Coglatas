@@ -511,6 +511,37 @@ class LegacyNameGuardTests(unittest.TestCase):
         self.assertEqual(len(result.findings), 1)
         self.assertEqual(result.findings[0].path, "source.zip!/nested.zip!/README.md")
 
+    def test_byte_limit_is_shared_across_nested_siblings(self):
+        payload = b"Coglatas"
+        inner = io.BytesIO()
+        with zipfile.ZipFile(inner, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("README.md", payload)
+        child = inner.getvalue()
+        self.archive({"first.zip": child, "second.zip": child})
+        tree_size = 2 * (len(child) + len(payload))
+        with patch.object(GUARD, "MAX_ARCHIVE_BYTES", tree_size):
+            self.assertEqual(self.scan().findings, [])
+        with (patch.object(GUARD, "MAX_ARCHIVE_BYTES", tree_size - 1),
+              patch.object(zipfile.ZipFile, "read", autospec=True,
+                           side_effect=zipfile.ZipFile.read) as read):
+            self.assertEqual(self.scan().findings,
+                             [GUARD.Finding("source.zip!/second.zip", "archive-size")])
+            self.assertEqual([call.args[1].filename for call in read.call_args_list],
+                             ["first.zip", "README.md", "second.zip"])
+
+    def test_entry_limit_counts_nested_directories_and_stops_the_audit(self):
+        inner = io.BytesIO()
+        with zipfile.ZipFile(inner, "w") as archive:
+            archive.writestr("docs/", b"")
+        self.archive({"nested.zip": inner.getvalue()})
+        self.archive({"README.md": INITIALS[0]}, "subsequent.zip")
+        with patch.object(GUARD, "MAX_ARCHIVE_ENTRIES", 2):
+            self.assertEqual(self.scan().findings,
+                             [GUARD.Finding("subsequent.zip!/README.md", "content", 1, 1)])
+        with patch.object(GUARD, "MAX_ARCHIVE_ENTRIES", 1):
+            self.assertEqual(self.scan().findings,
+                             [GUARD.Finding("source.zip!/nested.zip", "archive-entry-count")])
+
     def test_archive_unsafe_paths_are_rejected_without_extraction(self):
         self.archive({"../outside.md": "Coglatas"})
         self.assertEqual(self.scan().findings[0].kind, "unsafe-archive-path")

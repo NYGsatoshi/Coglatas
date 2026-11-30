@@ -132,10 +132,8 @@ public sealed class TenantAdministrationHostedHttpTests
                 });
                 await host.LoginAsync();
 
-                using var request = new HttpRequestMessage(HttpMethod.Patch, $"/api/admin/users/{host.Actor.Id}/system-role")
-                {
-                    Content = JsonContent.Create(new ChangeSystemRoleRequest(SystemRole.User))
-                };
+                using var request = new HttpRequestMessage(HttpMethod.Patch, $"/api/admin/users/{host.Actor.Id}/system-role");
+                request.Content = JsonContent.Create(new ChangeSystemRoleRequest(SystemRole.User));
                 using var changed = await SendWithCsrfAsync(host.Client, request);
                 Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
                 await WithDbAsync(host, async db =>
