@@ -326,13 +326,13 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 Assert.Equal("image/png", programQr.Content.Headers.ContentType?.MediaType);
                 Assert.True(programQr.Headers.CacheControl?.NoStore is true);
                 var programUrl = new Uri(host.Client.BaseAddress!, "/app/aq/events/" + program.GetProperty("entryRef").GetString());
-                Assert.Equal(Coglatas.Web.Models.AqQrDocuments.Png(programUrl.AbsoluteUri), await programQr.Content.ReadAsByteArrayAsync());
+                Assert.Equal(AqQrDocuments.Png(programUrl.AbsoluteUri), await programQr.Content.ReadAsByteArrayAsync());
                 using var svgQr = await host.Client.GetAsync(programQrPath + "?format=svg");
                 Assert.Equal(HttpStatusCode.OK, svgQr.StatusCode);
                 Assert.Equal("image/svg+xml", svgQr.Content.Headers.ContentType?.MediaType);
                 Assert.True(svgQr.Headers.CacheControl?.NoStore is true);
                 Assert.Equal("event-program-qr.svg", svgQr.Content.Headers.ContentDisposition?.FileNameStar);
-                Assert.Equal(Coglatas.Web.Models.AqQrDocuments.Svg(programUrl.AbsoluteUri), await svgQr.Content.ReadAsByteArrayAsync());
+                Assert.Equal(AqQrDocuments.Svg(programUrl.AbsoluteUri), await svgQr.Content.ReadAsByteArrayAsync());
             }
             using (var guestPdf = await guest.GetAsync(programPdfPath))
                 Assert.Equal(HttpStatusCode.Unauthorized, guestPdf.StatusCode);
@@ -347,15 +347,15 @@ public sealed class AqOperatorHostedPostgreSqlTests
             var programTitle = listing.TryGetProperty("title", out var title) ? title.GetString() : null;
             var pdfTitle = string.IsNullOrWhiteSpace(programTitle) ? "Event program" : $"Event program: {programTitle}";
             var pdfUrl = new Uri(host.Client.BaseAddress!, "/app/aq/events/" + program.GetProperty("entryRef").GetString()).AbsoluteUri;
-            foreach (var layout in new[] { Coglatas.Web.Models.AqQrPrintLayout.Compact, Coglatas.Web.Models.AqQrPrintLayout.Poster })
+            foreach (var layout in new[] { AqQrPrintLayout.Compact, AqQrPrintLayout.Poster })
             {
-                var route = layout == Coglatas.Web.Models.AqQrPrintLayout.Poster ? programPdfPath + "&layout=poster" : programPdfPath;
+                var route = layout == AqQrPrintLayout.Poster ? programPdfPath + "&layout=poster" : programPdfPath;
                 using var pdf = await host.Client.GetAsync(route);
                 Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
                 Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
                 Assert.True(pdf.Headers.CacheControl?.NoStore is true);
                 Assert.Equal("event-program-qr.pdf", pdf.Content.Headers.ContentDisposition?.FileNameStar);
-                Assert.Equal(Coglatas.Web.Models.AqQrDocuments.Pdf([(pdfTitle, pdfUrl)], layout), await pdf.Content.ReadAsByteArrayAsync());
+                Assert.Equal(AqQrDocuments.Pdf([(pdfTitle, pdfUrl)], layout), await pdf.Content.ReadAsByteArrayAsync());
             }
             var publicPresentation = Assert.Single(listing.GetProperty("presentations").EnumerateArray());
             Assert.Equal(code, publicPresentation.GetProperty("surveyEntryRef").GetString());
