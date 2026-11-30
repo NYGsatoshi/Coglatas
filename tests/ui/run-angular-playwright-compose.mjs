@@ -36,11 +36,15 @@ const requestedProjectName =
   ].join('-');
 
 const projectName = sanitizeProjectName(requestedProjectName);
+// The bind-mounted checkout must accept reports and updated snapshots from this user.
+process.env.PLAYWRIGHT_UID ||= String(process.getuid?.() || 1000);
+process.env.PLAYWRIGHT_GID ||= String(process.getgid?.() || 1000);
+const cacheSuffix = `node24-u${process.env.PLAYWRIGHT_UID}-v2`;
 const npmCacheVolume = sanitizeProjectName(
-  process.env.PLAYWRIGHT_NPM_CACHE_VOLUME || 'coglatas-playwright-npm-cache-node24-v1',
+  process.env.PLAYWRIGHT_NPM_CACHE_VOLUME || `coglatas-playwright-npm-cache-${cacheSuffix}`,
 );
 const angularCacheVolume = sanitizeProjectName(
-  process.env.PLAYWRIGHT_ANGULAR_CACHE_VOLUME || 'coglatas-playwright-angular-cache-node24-v1',
+  process.env.PLAYWRIGHT_ANGULAR_CACHE_VOLUME || `coglatas-playwright-angular-cache-${cacheSuffix}`,
 );
 
 process.env.PLAYWRIGHT_NPM_CACHE_VOLUME = npmCacheVolume;
