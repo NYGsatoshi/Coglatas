@@ -32,9 +32,20 @@ or unknown binary formats fail closed rather than bypassing content checks.
 ZIP source archives receive member-path and text-content checks without extracting
 files. Nested ZIPs are checked too. A patent-like member directory inside an
 ordinary archive has no exemption; only the outer checkout path can qualify for
-the specification's exact legal exclusion. Unsafe member paths, unreadable
-archives and unsupported text encodings fail. Archives exceeding four levels,
-128 MiB total uncompressed size per level or 16 MiB per member also fail closed.
+the specification's exact legal exclusion.
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a092cda077ab2aa0703093938865d4fc31e66db14ee92d164a514472b6816a9d -->
+
+Unsafe member paths, unreadable archives and unsupported text encodings fail.
+The guard allows up to four archive levels and 16 MiB per member. Each top-level
+ZIP shares a budget of 128 MiB in declared uncompressed member sizes and 10,000
+entries across all levels. Directory entries count toward the entry limit, and
+nested ZIPs count both as members and as containers for their own entries.
+Exceeding either cumulative limit stops the audit with a failure.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 This implementation repository has **no patent-directory exclusion**. The
 specification repository's policy excludes only `docs/legal/patents/` and its

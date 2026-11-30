@@ -7,6 +7,7 @@ import datetime as dt
 import json
 import os
 import re
+import subprocess
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -310,107 +311,65 @@ def _has_workflow_run_source(lines: list[str], source: str) -> bool:
     return False
 
 
-def _jobs(lines: list[str]) -> tuple[dict[str, tuple[int, int, int]], set[str]]:
-    ji = next((i for i, line in enumerate(lines) if re.match(r"^jobs\s*:\s*$", line)), None)
-    if ji is None:
-        return {}, set()
-    base = _indent(lines[ji])
-    nested = []
-    for i in range(ji + 1, len(lines)):
-        if not lines[i].strip():
-            continue
-        if _indent(lines[i]) <= base:
-            break
-        nested.append(i)
-    if not nested:
-        return {}, set()
-    ind = min(_indent(lines[i]) for i in nested)
-    starts = []
-    for i in nested:
-        if _indent(lines[i]) == ind:
-            m = re.match(r"^([A-Za-z0-9_.-]+)\s*:\s*$", lines[i].strip())
-            if m:
-                starts.append((i, m.group(1)))
-    jobs = {}
-    duplicates = set()
-    for n, (start, job) in enumerate(starts):
-        if job in jobs:
-            duplicates.add(job)
-        end = starts[n + 1][0] if n + 1 < len(starts) else len(lines)
-        jobs[job] = (start, end, ind)
-    return jobs, duplicates
-
-
-JobFields = dict[str, list[tuple[int, str]]]
-
-
-def _direct_job_fields(lines: list[str], block: tuple[int, int, int]) -> JobFields:
-    start, end, ji = block
-    children = [i for i in range(start + 1, end) if lines[i].strip() and _indent(lines[i]) > ji]
-    if not children:
-        return {}
-    field_indent = min(_indent(lines[i]) for i in children)
-    fields: dict[str, list[tuple[int, str]]] = {}
-    for i in children:
-        if _indent(lines[i]) != field_indent:
-            continue
-        match = re.match(r"^([A-Za-z0-9_.-]+)\s*:\s*(.*)$", lines[i].strip())
-        if match:
-            fields.setdefault(match.group(1), []).append((i, match.group(2).strip()))
+def _workflow_mapping(value: Any, label: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError(f"{label} must be a mapping")
+    fields = {}
+    for key, item in value.items():
+        # Workflow schema keys are matched case insensitively.
+        normalized = key.lower()
+        if normalized in fields:
+            raise ValueError(f"{label} has duplicate mapping key {key!r}")
+        if key == "<<":
+            raise ValueError(f"{label} must not use YAML merge keys")
+        fields[normalized] = item
     return fields
 
 
-def _field(fields: JobFields, key: str) -> str | None:
-    entries = fields.get(key)
-    return entries[0][1] if entries else None
+def _jobs(text: str) -> dict[str, dict[str, Any]]:
+    # Use the same syntax tree as the workflow trust checker. YAML is passed
+    # as data on stdin; Psych does not construct objects from workflow tags.
+    parser = Path(__file__).with_name("workflow-trust-boundaries-lib.rb").resolve()
+    parsed = subprocess.run(
+        [
+            "ruby", "-E", "UTF-8", "-r", str(parser), "-e",
+            """
+begin
+  puts JSON.generate(WorkflowYamlParser.parse_text(STDIN.read, 'workflow').to_data)
+rescue WorkflowYamlParser::ParseError => e
+  abort e.message
+end
+""",
+        ],
+        input=text,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=30,
+        check=False,
+    )
+    if parsed.returncode:
+        raise ValueError(parsed.stderr.strip() or "workflow YAML parser failed")
+
+    root = _workflow_mapping(json.loads(parsed.stdout), "workflow")
+    jobs = _workflow_mapping(root.get("jobs", {}), "jobs")
+    return {job: _workflow_mapping(fields, f"job {job!r}") for job, fields in jobs.items()}
 
 
-def _duplicate_job_fields(fields: JobFields) -> set[str]:
-    return {key for key, entries in fields.items() if len(entries) > 1}
-
-
-def _needs_list(lines: list[str], end: int, fields: JobFields) -> list[str]:
-    entries = fields.get("needs", [])
-    if not entries:
+def _needs_list(fields: dict[str, Any]) -> list[str]:
+    if "needs" not in fields:
         return []
-    if len(entries) != 1:
-        raise ValueError("duplicate needs keys")
-
-    line_index, raw = entries[0]
-    value = raw.strip()
-    if value:
-        if value.startswith("[") and value.endswith("]"):
-            inner = value[1:-1].strip()
-            values = [] if not inner else [item.strip().strip("'\"") for item in inner.split(",") if item.strip()]
-        else:
-            values = [value.strip("'\"")]
-    else:
-        parent_indent = _indent(lines[line_index])
-        items: list[str] = []
-        for i in range(line_index + 1, end):
-            line = lines[i]
-            if not line.strip():
-                continue
-            indent = _indent(line)
-            if indent <= parent_indent:
-                break
-            stripped = line.strip()
-            match = re.match(r"^-\s*([A-Za-z0-9_.-]+)\s*$", stripped)
-            if not match:
-                raise ValueError("needs block must be a sequence of job identifiers")
-            items.append(match.group(1))
-        values = items
-
-    if len(values) != len(set(values)) or any(not re.fullmatch(r"[A-Za-z0-9_.-]+", item) for item in values):
-        raise ValueError("needs contains invalid or duplicate job identifiers")
+    value = fields["needs"]
+    values = value if isinstance(value, list) else [value]
+    if any(not isinstance(item, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", item) for item in values):
+        raise ValueError("needs contains invalid job identifiers")
+    if len(values) != len(set(values)):
+        raise ValueError("needs contains duplicate job identifiers")
     return values
 
 
 def _prerequisite_chain_errors(
     relative: str,
-    lines: list[str],
-    jobs: dict[str, tuple[int, int, int]],
-    job_fields: dict[str, JobFields],
+    jobs: dict[str, dict[str, Any]],
     prerequisites: list[str],
     conditional: dict[str, str],
 ) -> list[str]:
@@ -424,6 +383,7 @@ def _prerequisite_chain_errors(
 
     # Share traversal state across this gate's roots. Each gate has its own
     # conditional prerequisite contract, so it must validate independently.
+    conditions = {job.lower(): condition for job, condition in conditional.items()}
     visiting: set[str] = set()
     completed: set[str] = set()
     stack: list[tuple[str | None, Iterator[str]]] = [(None, iter(prerequisites))]
@@ -436,38 +396,32 @@ def _prerequisite_chain_errors(
                 visiting.remove(parent)
                 completed.add(parent)
             continue
-        if prerequisite in completed:
+        key = prerequisite.lower()
+        if key in completed:
             continue
-        if prerequisite in visiting:
+        if key in visiting:
             report(f"required check prerequisite dependency cycle detected: {parent} -> {prerequisite}")
             continue
 
-        block = jobs.get(prerequisite)
+        block = jobs.get(key)
         if block is None:
             report(f"required check prerequisite job '{prerequisite}' is missing")
-            completed.add(prerequisite)
+            completed.add(key)
             continue
 
-        fields = job_fields[prerequisite]
-        duplicates = _duplicate_job_fields(fields)
-        if duplicates:
-            report(
-                f"required check prerequisite job '{prerequisite}' has duplicate job keys: "
-                + ", ".join(sorted(duplicates))
-            )
-        if _field(fields, "if") != conditional.get(prerequisite):
+        if block.get("if") != conditions.get(key):
             report(f"required check prerequisite job '{prerequisite}' must not use job-level if")
-        if "continue-on-error" in fields:
+        if "continue-on-error" in block:
             report(f"required check prerequisite job '{prerequisite}' must not use continue-on-error")
 
         try:
-            upstream_jobs = _needs_list(lines, block[1], fields)
+            upstream_jobs = _needs_list(block)
         except ValueError as exc:
             report(f"required check prerequisite job '{prerequisite}' has invalid needs: {exc}")
             upstream_jobs = []
 
-        visiting.add(prerequisite)
-        stack.append((prerequisite, iter(upstream_jobs)))
+        visiting.add(key)
+        stack.append((key, iter(upstream_jobs)))
     return errors
 
 
@@ -477,63 +431,47 @@ def required_check_errors(relative: str, text: str, registry: dict[str, Any] | N
     if not entries:
         return []
     errors = []
+    try:
+        jobs = _jobs(text)
+    except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+        return [f"{relative}: unable to validate workflow job mappings: {exc}"]
     lines = _lines(text)
-    jobs, duplicate_jobs = _jobs(lines)
-    if duplicate_jobs:
-        errors.append(
-            f"{relative}: workflow has duplicate job identifiers: " + ", ".join(sorted(duplicate_jobs))
-        )
-    job_fields = {job: _direct_job_fields(lines, block) for job, block in jobs.items()}
     if any(c["kind"] == "workflow-job" and c["scope"] == "all-pr" for c in entries):
         if _event_state(lines, "pull_request") != (True, True):
             errors.append(f"{relative}: required workflow must use an unfiltered pull_request trigger")
         if _event_state(lines, "merge_group", activity="checks_requested") != (True, True):
             errors.append(f"{relative}: required workflow must run on merge_group checks_requested without filters")
     for item in entries:
-        fields = job_fields.get(item["job"])
-        if fields is None:
+        block = jobs.get(item["job"].lower())
+        if block is None:
             errors.append(f"{relative}: required check job '{item['job']}' is missing")
             continue
         if item["kind"] == "workflow-job":
-            duplicates = _duplicate_job_fields(fields)
-            if duplicates:
-                errors.append(
-                    f"{relative}: required check job '{item['job']}' has duplicate job keys: "
-                    + ", ".join(sorted(duplicates))
-                )
-            name = _field(fields, "name")
-            if name not in {item["context"], f'"{item["context"]}"', f"'{item['context']}'"}:
+            if block.get("name") != item["context"]:
                 errors.append(f"{relative}: required check job '{item['job']}' must keep name {item['context']!r}")
-            condition = _field(fields, "if")
-            unconditional = {"always()", "${{ always() }}"}
-            if condition is not None and condition not in unconditional:
+            condition = block.get("if")
+            unconditional = ("always()", "${{ always() }}")
+            if "if" in block and condition not in unconditional:
                 errors.append(f"{relative}: required check job '{item['job']}' must not use job-level if")
             conditional = item.get("conditional_prerequisites", {})
             if conditional and condition not in unconditional:
                 errors.append(f"{relative}: routed aggregate must use always() to reject failed/cancelled/missing prerequisites")
-            actual_needs = _field(fields, "needs")
             expected_needs = item.get("prerequisites", [])
             if expected_needs:
-                accepted = {
-                    expected_needs[0] if len(expected_needs) == 1 else "",
-                    "[" + ", ".join(expected_needs) + "]",
-                    "[" + ",".join(expected_needs) + "]",
-                }
-                if actual_needs not in accepted:
-                    errors.append(
-                        f"{relative}: required check job '{item['job']}' must depend exactly on "
-                        f"{expected_needs!r}"
-                    )
-                errors.extend(
-                    _prerequisite_chain_errors(relative, lines, jobs, job_fields, expected_needs, conditional)
-                )
-            elif actual_needs is not None:
+                try:
+                    if _needs_list(block) != expected_needs:
+                        errors.append(
+                            f"{relative}: required check job '{item['job']}' must depend exactly on "
+                            f"{expected_needs!r}"
+                        )
+                except ValueError as exc:
+                    errors.append(f"{relative}: required check job '{item['job']}' has invalid needs: {exc}")
+                errors.extend(_prerequisite_chain_errors(relative, jobs, expected_needs, conditional))
+            elif "needs" in block:
                 errors.append(f"{relative}: required check job '{item['job']}' must not depend on another job")
-        if _field(fields, "continue-on-error") is not None:
+        if "continue-on-error" in block:
             errors.append(f"{relative}: required check job '{item['job']}' must not use continue-on-error")
-        raw = _field(fields, "timeout-minutes")
-        timeout = int(raw) if raw and raw.isdigit() else None
-        if timeout != item["timeout_minutes"]:
+        if block.get("timeout-minutes") != str(item["timeout_minutes"]):
             errors.append(f"{relative}: required check job '{item['job']}' timeout-minutes must remain {item['timeout_minutes']}")
     for item in entries:
         if item["kind"] != "commit-status":
