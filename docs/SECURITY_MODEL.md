@@ -116,6 +116,7 @@ qualification record; an unqualified implementation candidate is not completion.
 - Cookie principal validation on authenticated requests rejects a cookie when
   its role claims do not match the persisted account role, even if the session
   has not been revoked.
+- When issuing a session for an existing account, login and invite acceptance lock the same PostgreSQL account row as system role changes. A session issued before the role change is revoked; a session issued after it uses the new role.
 - Logout and password-change session revocation behavior.
 - Suspended, archived, or deleted users cannot continue using an old cookie.
 
