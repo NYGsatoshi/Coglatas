@@ -10,8 +10,10 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
-import defusedxml.ElementTree as DefusedET
+
+# The packet dispatcher and its tests also run directly from this subdirectory.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ci_safe_xml import parse_xml_file
 
 HELPER_SHA256 = "305c7f54d04ea3b83ddcc807c7b462a5a194a4ecebdc2ffb5c814626d7415a15"
 PLAN_SHA256 = "c129f5f0e6a89fef4ef64cb1b52f2ab67b62dfd295244976a10bdb9256447424"
@@ -47,7 +49,7 @@ def resolve_source_baseline(repo: Path, configured: str, head: str, base: str) -
     return configured
 
 def trx_inventory(path: Path) -> collections.Counter:
-    root = DefusedET.parse(path).getroot()
+    root = parse_xml_file(path)
     summary = root.find("t:ResultSummary", NAMESPACE)
     if summary is None or summary.get("outcome") not in {"Completed", "Passed"}:
         raise ValueError(f"Incomplete TRX: {path}")
