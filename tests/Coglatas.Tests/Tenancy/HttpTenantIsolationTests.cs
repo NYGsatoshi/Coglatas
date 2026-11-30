@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Coglatas.Application;
+using Coglatas.Application.Announcements;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
@@ -4679,6 +4680,17 @@ public sealed class HttpTenantIsolationTests
         using var detail = JsonDocument.Parse(detailJson);
         var root = detail.RootElement;
         AssertDetailAggregateShape(root, data);
+        using (var fileResponse = await app.SendAsync(data.TenantAOwner, data.TenantA.Slug, $"/api/tasks/{data.TaskA.Id:D}/files"))
+        {
+            Assert.Equal(HttpStatusCode.OK, fileResponse.StatusCode);
+            using var filePage = JsonDocument.Parse(await fileResponse.Content.ReadAsStringAsync());
+            var embeddedFiles = root.GetProperty("files");
+            var file = Assert.Single(embeddedFiles.GetProperty("items").EnumerateArray());
+            Assert.Equal(data.FileA.Id, file.GetProperty("fileObjectId").GetGuid());
+            Assert.Equal("[redacted:file]", file.GetProperty("fileName").GetString());
+            Assert.True(JsonElement.DeepEquals(filePage.RootElement, embeddedFiles));
+        }
+
         var taskVersion = root.GetProperty("task").GetProperty("version").GetInt64();
         Assert.True(taskVersion > 0);
         controls.Observe(detailResponse, route, "AUTHORIZED_SAME_SCOPE", HttpStatusCode.OK,
@@ -6518,6 +6530,7 @@ public sealed class HttpTenantIsolationTests
             services.AddScoped<IPlanningRepository, PlanningRepository>();
             services.AddScoped<IUiShellRepository, UiShellRepository>();
             services.AddScoped<IAnnouncementRepository, AnnouncementRepository>();
+            services.AddScoped<IAnnouncementDistributionStore, AnnouncementDistributionStore>();
             services.AddScoped<Coglatas.Application.Realtime.IOutboxEventRepository, OutboxEventRepository>();
             services.AddScoped<Coglatas.Application.Realtime.ITransactionalOutbox, Coglatas.Application.Realtime.TransactionalOutbox>();
             services.AddScoped<IUnitOfWork, EfUnitOfWork>();

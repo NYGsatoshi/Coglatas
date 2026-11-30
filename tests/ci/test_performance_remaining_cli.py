@@ -101,12 +101,13 @@ class RemainingPerformanceCliTests(unittest.TestCase):
         self.assertEqual({'timeout': 3}, opener.open.call_args.kwargs)
 
     def github_environment(self, output):
-        return {'GITHUB_REPOSITORY': 'NYGsatoshi/Coglatas', 'GITHUB_REF': 'refs/heads/main',
+        return {'GITHUB_REPOSITORY': 'Coglatate/Coglatas', 'GITHUB_REPOSITORY_ID': '1261244608', 'GITHUB_REF': 'refs/heads/main',
                 'SOURCE_SHA': '1' * 40, 'BASE_SHA': '2' * 40, 'EVIDENCE_COMMIT_SHA': '3' * 40,
                 'PR_NUMBER': '7', 'GITHUB_OUTPUT': str(output)}
 
     def test_github_preflight_rejects_untrusted_workflow_before_api_or_git(self):
-        for changed in [{'GITHUB_REF': 'refs/pull/7/merge'}, {'GITHUB_REPOSITORY': 'foreign/repository'}, {'SOURCE_SHA': 'not-a-sha'}]:
+        for changed in [{'GITHUB_REPOSITORY_ID': '999'}, {'GITHUB_REF': 'refs/pull/7/merge'}, {'GITHUB_REPOSITORY': 'foreign/repository', 'GITHUB_REPOSITORY_ID': '7'},
+                        {'GITHUB_REPOSITORY': '../repository'}, {'SOURCE_SHA': 'not-a-sha'}]:
             with self.subTest(changed=changed), tempfile.TemporaryDirectory() as directory:
                 output = Path(directory) / 'output'
                 with patch.dict(os.environ, self.github_environment(output) | changed, clear=True), \
@@ -122,7 +123,7 @@ class RemainingPerformanceCliTests(unittest.TestCase):
             output = Path(directory) / 'output'
             environment = self.github_environment(output)
             replies = [{'commit': {'sha': '2' * 40}},
-                       {'state': 'open', 'head': {'repo': {'full_name': 'NYGsatoshi/Coglatas'}, 'sha': '1' * 40}, 'base': {'sha': '2' * 40}},
+                       {'state': 'open', 'head': {'repo': {'full_name': 'Coglatate/Coglatas'}, 'sha': '1' * 40}, 'base': {'sha': '2' * 40}},
                        {'status': 'ahead'}, {'commit': {'tree': {'sha': '4' * 40}}}, {}]
             with patch.dict(os.environ, environment, clear=True), patch.object(github, 'get', side_effect=replies) as get, \
                     patch.object(github, 'invoke', return_value='2' * 40) as invoke, contextlib.redirect_stdout(io.StringIO()):
@@ -133,7 +134,7 @@ class RemainingPerformanceCliTests(unittest.TestCase):
             self.assertEqual('tree_sha=' + '4' * 40 + '\ntrusted_sha=' + '2' * 40 + '\n', output.read_text())
 
     def test_github_preflight_rejects_live_identity_mismatches_before_source_or_output(self):
-        upstream = {'repo': {'full_name': 'NYGsatoshi/Coglatas'}, 'sha': '1' * 40}
+        upstream = {'repo': {'full_name': 'Coglatate/Coglatas'}, 'sha': '1' * 40}
         cases = [('trusted-head', '5' * 40, {}, 'ahead', 'trusted-main', 1),
                  ('pr-head', '2' * 40, {'head': upstream | {'sha': '5' * 40}}, 'ahead', 'live-pr-head', 2),
                  ('pr-base', '2' * 40, {'base': {'sha': '5' * 40}}, 'ahead', 'live-pr-head', 2),

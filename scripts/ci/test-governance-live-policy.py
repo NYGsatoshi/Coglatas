@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import json
 import unittest
 from pathlib import Path
 
@@ -12,15 +13,18 @@ if SPEC is None or SPEC.loader is None:
     raise RuntimeError("Unable to load Governance live-policy evaluator")
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
+TRACKED_POLICY = json.loads(
+    (MODULE_PATH.parents[2] / "governance/policy.json").read_text(encoding="utf-8")
+)
 
 
 def policy_fixture():
     return {
         "version": 1,
         "policy_id": "COGLATAS-GOVERNANCE",
-        "repository": "NYGsatoshi/Coglatas",
-        "repository_id": 1261244608,
-        "repository_aliases": ["Coglatas/Coglatas", "NYGsatoshi/Coglatas"],
+        "repository": TRACKED_POLICY["repository"],
+        "repository_id": TRACKED_POLICY["repository_id"],
+        "repository_aliases": TRACKED_POLICY["repository_aliases"],
         "default_branch": "main",
         "controls": [
             {
@@ -81,7 +85,7 @@ def policy_fixture():
     }
 
 
-def live_fixture():
+def live_fixture(repository="Coglatate/Coglatas"):
     required_checks = [
         {"context": "build-test", "integration_id": 15368},
         {"context": "frontend-test", "integration_id": 15368},
@@ -91,7 +95,7 @@ def live_fixture():
     return {
         "repository": {
             "id": 1261244608,
-            "full_name": "Coglatas/Coglatas",
+            "full_name": repository,
             "default_branch": "main",
         },
         "branch": {"name": "main", "protected": True},
@@ -101,7 +105,7 @@ def live_fixture():
                 "name": "Public Main Protection - Strict External Review",
                 "target": "branch",
                 "source_type": "Repository",
-                "source": "Coglatas/Coglatas",
+                "source": repository,
                 "enforcement": "active",
                 "conditions": {
                     "ref_name": {
@@ -128,7 +132,7 @@ def live_fixture():
                 "name": "PRreview",
                 "target": "branch",
                 "source_type": "Repository",
-                "source": "Coglatas/Coglatas",
+                "source": repository,
                 "enforcement": "active",
                 "conditions": {
                     "ref_name": {
@@ -164,7 +168,7 @@ def live_fixture():
                 "name": "BranchProtection",
                 "target": "branch",
                 "source_type": "Repository",
-                "source": "Coglatas/Coglatas",
+                "source": repository,
                 "enforcement": "disabled",
                 "conditions": {
                     "ref_name": {
@@ -194,13 +198,10 @@ class GovernanceLivePolicyTests(unittest.TestCase):
         self.assertEqual([], report["findings"])
         self.assertEqual(64, len(report["snapshot_sha256"]))
 
-    def test_post_transfer_repository_name_passes_with_same_id(self):
-        live = live_fixture()
-        live["repository"]["full_name"] = "NYGsatoshi/Coglatas"
-        for ruleset in live["rulesets"]:
-            if ruleset.get("source") == "Coglatas/Coglatas":
-                ruleset["source"] = "NYGsatoshi/Coglatas"
-        self.assertEqual("PASS", self.evaluate(live)["status"])
+    def test_pre_transfer_repository_names_pass_with_same_id(self):
+        for name in ("NYGsatoshi/Coglatas", "Coglatas/Coglatas"):
+            with self.subTest(repository=name):
+                self.assertEqual("PASS", self.evaluate(live_fixture(name))["status"])
 
     def test_wrong_repository_id_fails(self):
         live = live_fixture()
