@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using Coglatas.Application.Files;
 using Coglatas.Domain.Enums;
+using Coglatas.Web.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -9,6 +10,7 @@ namespace Coglatas.Web.Controllers;
 
 [ApiController]
 [Authorize]
+[CanonicalFileMetadataProjection]
 public sealed class AttachmentsController(IFileService files) : ApiResultControllerBase
 {
     [HttpPost("api/attachments")]

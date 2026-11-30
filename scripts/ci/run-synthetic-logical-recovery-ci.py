@@ -633,7 +633,7 @@ def admitted_run_revisions(environment: dict) -> tuple[str, str | None]:
                         and re.fullmatch(r"[a-f0-9]{40}", base) is not None)
         return head, base
     support.require(event == "push"
-                    and environment.get("GITHUB_REPOSITORY") == "NYGsatoshi/Coglatas"
+                    and environment.get("GITHUB_REPOSITORY_ID") == "1261244608"
                     and environment.get("GITHUB_REF") == "refs/heads/main"
                     and environment.get("COGLATAS_PR_HEAD_SHA", "") == ""
                     and environment.get("COGLATAS_PR_BASE_SHA", "") == "")
