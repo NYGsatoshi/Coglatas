@@ -36,6 +36,11 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
     public async Task<IActionResult> RevokeProgram(Guid eventId, AqChangeCodeRequest request, CancellationToken ct) =>
         Respond(await service.ChangeProgramCodeAsync(eventId, request, rotate: false, ct));
 
+    [HttpGet("events/{eventId:guid}/program-code/qr-history")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqQrGenerationHistoryItem>>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> ListProgramQrHistory(Guid eventId, string? cursor, CancellationToken ct, int pageSize = 25) =>
+        Respond(await service.ReadProgramQrHistoryAsync(eventId, cursor, pageSize, ct));
+
     [HttpGet("events/{eventId:guid}/program-code/qr-export")]
     [ProducesResponseType<Stream>(StatusCodes.Status200OK, "image/png", "image/svg+xml", "application/pdf")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
@@ -74,6 +79,11 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
     public async Task<IActionResult> RevokeTarget(Guid targetId, AqChangeCodeRequest request, CancellationToken ct) =>
         Respond(await service.ChangeTargetCodeAsync(targetId, request, rotate: false, ct));
+
+    [HttpGet("survey-campaigns/{campaignId:guid}/qr-history")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqQrGenerationHistoryItem>>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> ListSurveyQrHistory(Guid campaignId, Guid? targetId, string? cursor, CancellationToken ct, int pageSize = 25) =>
+        Respond(await service.ReadSurveyQrHistoryAsync(campaignId, targetId, cursor, pageSize, ct));
 
     [HttpGet("survey-campaigns/{campaignId:guid}/qr-share")]
     [ProducesResponseType<ApiSuccessEnvelope<AqQrShare>>(StatusCodes.Status200OK, "application/json")]

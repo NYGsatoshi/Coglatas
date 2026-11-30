@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(42, operations.Length);
+        Assert.Equal(44, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -107,6 +107,12 @@ public sealed class AqManagementOpenApiTests
             programQr.EnumerateObject().Select(item => item.Name).Order(StringComparer.Ordinal));
         foreach (var programImage in programQr.EnumerateObject())
             Assert.Equal("binary", Resolve(root, programImage.Value.GetProperty("schema")).GetProperty("format").GetString());
+        foreach (var path in new[] { "/api/v1/core/events/{eventId}/program-code/qr-history", "/api/v1/core/survey-campaigns/{campaignId}/qr-history" })
+        {
+            var history = paths.GetProperty(path).GetProperty("get").GetProperty("responses");
+            Assert.True(EnvelopeData(root, history, "200").TryGetProperty("items", out _));
+            Assert.True(EnvelopeData(root, history, "200").TryGetProperty("nextCursor", out _));
+        }
         var share = paths.GetProperty("/api/v1/core/survey-campaigns/{campaignId}/qr-share")
             .GetProperty("get").GetProperty("responses");
         var shareData = EnvelopeData(root, share, "200");

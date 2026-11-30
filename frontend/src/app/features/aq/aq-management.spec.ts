@@ -8,6 +8,7 @@ import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade, type RealtimeCatchUpCallback } from '../../core/realtime/realtime.facade';
 import { AqApi, SurveyField } from './aq-api';
 import { AqManagement } from './aq-management';
+import { AqQrHistory } from './aq-qr-history';
 
 describe('AqManagement workspace navigation', () => {
   const fields: SurveyField[] = [
@@ -223,6 +224,65 @@ describe('AqManagement workspace navigation', () => {
     expect(read).toHaveBeenCalledWith('forms/copied/question-draft');
     expect([...root.querySelectorAll('input')].map(input => input.value)).toContain('Copied draft question');
     expect(confirmation()).toBeNull();
+  });
+
+  it('opens history on demand and pages an unpublished program through its authorized route', async () => {
+    const path = 'events/event/program-code/qr-history';
+    read.mockImplementation((route, params) => route === path
+      ? params?.['cursor']
+        ? of({ items: [{ generatedAtUtc: '2026-11-29T00:00:00Z', format: 'svg', outcome: 'generated' }] })
+        : of({ items: [{ generatedAtUtc: '2026-11-28T00:00:00Z', format: 'png', outcome: 'generated' }], nextCursor: 'second-page' })
+      : readDefault(route));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement as HTMLElement;
+    const history = root.querySelector('app-aq-qr-history')!;
+    const button = (text: string) => Array.from(history.querySelectorAll('button')).find(item => item.textContent?.trim() === text)!;
+    expect(read.mock.calls.some(([route]) => route === path)).toBe(false);
+    button('発表一覧のQR作成履歴').click();
+    harness.detectChanges();
+    expect(read).toHaveBeenCalledWith(path, {});
+    expect(history.textContent).toContain('PNG');
+    button('次のページ').click();
+    harness.detectChanges();
+    expect(read).toHaveBeenCalledWith(path, { cursor: 'second-page' });
+    expect(history.textContent).toContain('SVG');
+    expect(history.textContent).not.toContain('PNG');
+  });
+
+  it('starts at the first page on a target change and ignores the previous target response', () => {
+    const path = 'survey-campaigns/campaign/qr-history';
+    const stale = new Subject();
+    const active = new Subject();
+    const generated = (format: string) => ({ generatedAtUtc: '2026-11-29T00:00:00Z', format, outcome: 'generated' });
+    const readHistory = vi.fn()
+      .mockReturnValueOnce(of({ items: [generated('png')], nextCursor: 'target-page' }))
+      .mockReturnValueOnce(stale)
+      .mockReturnValueOnce(active);
+    TestBed.overrideProvider(AqApi, { useValue: { read: readHistory } });
+    const fixture = TestBed.createComponent(AqQrHistory);
+    fixture.componentRef.setInput('path', path);
+    fixture.componentRef.setInput('label', 'History');
+    fixture.componentRef.setInput('targetId', 'target');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (text: string) => Array.from(root.querySelectorAll('button')).find(item => item.textContent?.trim() === text);
+    button('History')!.click();
+    fixture.detectChanges();
+    button('次のページ')!.click();
+    fixture.detectChanges();
+    expect(readHistory).toHaveBeenLastCalledWith(path, { targetId: 'target', cursor: 'target-page' });
+
+    fixture.componentRef.setInput('targetId', 'other-target');
+    fixture.detectChanges();
+    expect(readHistory).toHaveBeenLastCalledWith(path, { targetId: 'other-target' });
+    stale.next({ items: [generated('svg')] });
+    fixture.detectChanges();
+    expect(root.querySelector('[role="status"]')).not.toBeNull();
+    expect(root.textContent).not.toContain('SVG');
+    active.next({ items: [generated('pdf')] });
+    fixture.detectChanges();
+    expect(root.textContent).toContain('PDF');
+    expect(button('最初のページ')).toBeUndefined();
   });
 
   it('provides five keyboard-operable section shortcuts without hiding reception controls', async () => {
