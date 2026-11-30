@@ -44,7 +44,7 @@ public sealed class AuthService(
         var normalizedEmail = NormalizeEmail(request.Email);
         var user = await users.GetByNormalizedEmailAsync(normalizedEmail, cancellationToken);
         if (user is not null &&
-            (!await unitOfWork.LockAndReloadAccountAsync(user, cancellationToken) ||
+            (!await unitOfWork.LockCurrentAccountForSessionIssuanceAsync(user, cancellationToken) ||
              !string.Equals(user.NormalizedEmail, normalizedEmail, StringComparison.Ordinal)))
         {
             user = null;
@@ -94,7 +94,7 @@ public sealed class AuthService(
 
         ResetFailedLoginState(user);
         user.LastLoginAt = clock.UtcNow;
-        var session = CreateSession(user.Id);
+        var session = CreateSession(user);
         await sessions.AddAsync(session, cancellationToken);
         await auditLogger.LogAsync(new AuditLogEntry(user.Id, "LoginSuccess", "User", user.Id, "User logged in."), cancellationToken);
         await auditLogger.LogSecurityAsync("LoginSuccess", "User logged in.", LoginSecurityMetadata(user, request.Email), cancellationToken: cancellationToken);
@@ -223,9 +223,13 @@ public sealed class AuthService(
         }
 
         var existingUser = await users.GetByNormalizedEmailAsync(invite.NormalizedEmail, cancellationToken);
+        if (existingUser is not null && !await unitOfWork.LockCurrentAccountForSessionIssuanceAsync(existingUser, cancellationToken))
+        {
+            return await RejectInviteAcceptanceAsync(GenericInviteError, "AccountChanged", invite, cancellationToken);
+        }
+
         if (existingUser is not null &&
-            (!await unitOfWork.LockAndReloadAccountAsync(existingUser, cancellationToken) ||
-             !string.Equals(existingUser.NormalizedEmail, invite.NormalizedEmail, StringComparison.Ordinal) ||
+            (!string.Equals(existingUser.NormalizedEmail, invite.NormalizedEmail, StringComparison.Ordinal) ||
              !CanUserLogin(existingUser)))
         {
             return await RejectInviteAcceptanceAsync(
@@ -310,7 +314,7 @@ public sealed class AuthService(
         await EnsureWorkspaceMembershipAsync(invite, user.Id, now, cancellationToken);
         invite.AcceptedAt = now;
 
-        var session = CreateSession(user.Id);
+        var session = CreateSession(user);
         await sessions.AddAsync(session, cancellationToken);
         var acceptedMetadata = new Dictionary<string, object?>
         {
@@ -570,16 +574,17 @@ public sealed class AuthService(
             user.Email,
             user.SystemRole,
             user.Status,
-            BuildCapabilities(user.SystemRole),
+            AuthCapabilities.ForRole(user.SystemRole),
             workspaceContext.CurrentWorkspace,
             workspaceContext.Workspaces));
     }
 
-    private Session CreateSession(Guid userId)
+    private Session CreateSession(User user)
     {
         return new Session
         {
-            UserId = userId,
+            UserId = user.Id,
+            AccountGeneration = user.SessionGeneration,
             SessionKeyHash = tokenHasher.HashToken(Guid.NewGuid().ToString("N")),
             ExpiresAt = clock.UtcNow.Add(SessionLifetime),
             LastSeenAt = clock.UtcNow
@@ -597,7 +602,7 @@ public sealed class AuthService(
             user.Email,
             user.SystemRole,
             session.ExpiresAt,
-            BuildCapabilities(user.SystemRole),
+            AuthCapabilities.ForRole(user.SystemRole),
             workspaceContext.CurrentWorkspace,
             workspaceContext.Workspaces);
     }
@@ -622,32 +627,6 @@ public sealed class AuthService(
     private sealed record WorkspaceContext(
         AuthWorkspaceSummary? CurrentWorkspace,
         IReadOnlyList<AuthWorkspaceSummary> Workspaces);
-
-    private static IReadOnlyList<string> BuildCapabilities(SystemRole role)
-    {
-        var capabilities = new List<string>
-        {
-            "workspace:view",
-            "announcements:view",
-            "projects:view",
-            "files:view",
-            "account:view"
-        };
-
-        if (role is SystemRole.Admin or SystemRole.PlatformAdmin)
-        {
-            capabilities.Add("audit:view");
-        }
-
-        if (role is SystemRole.PlatformAdmin)
-        {
-            capabilities.Add("admin:access");
-            capabilities.Add("invite:read");
-            capabilities.Add("invite:create");
-        }
-
-        return capabilities;
-    }
 
     private bool IsLockedOut(User user)
     {
