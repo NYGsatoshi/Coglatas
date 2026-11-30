@@ -154,6 +154,37 @@ jobs:
         errors = guard.required_check_errors(".github/workflows/performance-api.yml", text, registry)
         self.assertTrue(any("must not use continue-on-error" in error for error in errors))
 
+    def test_shared_prerequisite_is_reported_once_across_routed_roots(self) -> None:
+        registry = registry_for_contexts("performance-fast")
+        workflow = ".github/workflows/performance-api.yml"
+        text = self.routed_workflow().replace("  route:\n", "  route:\n    needs: prepare\n")
+        text = text.replace("    needs: route\n", "    needs: [route, prepare]\n")
+        text += "  prepare:\n    runs-on: ubuntu-latest\n"
+        self.assertEqual([], guard.required_check_errors(workflow, text, registry))
+
+        errors = guard.required_check_errors(workflow, text + "    continue-on-error: true\n", registry)
+        self.assertEqual([
+            f"{workflow}: required check prerequisite job 'prepare' must not use continue-on-error"
+        ], errors)
+
+    def test_prerequisite_cycle_and_missing_job_both_fail(self) -> None:
+        registry = registry_for_contexts("performance-fast")
+        workflow = ".github/workflows/performance-api.yml"
+        text = self.routed_workflow().replace("  route:\n", "  route:\n    needs: [prepare, missing]\n")
+        text += "  prepare:\n    needs: route\n    runs-on: ubuntu-latest\n"
+        errors = guard.required_check_errors(workflow, text, registry)
+        self.assertEqual([
+            f"{workflow}: required check prerequisite dependency cycle detected: prepare -> route",
+            f"{workflow}: required check prerequisite job 'missing' is missing",
+        ], errors)
+
+        with mock.patch.object(required, "MAX_PREREQUISITE_ERRORS", 1):
+            capped = guard.required_check_errors(workflow, text, registry)
+        self.assertEqual([
+            errors[0],
+            f"{workflow}: additional required check prerequisite errors omitted",
+        ], capped)
+
     def test_unfiltered_required_job_passes(self) -> None:
         text = """
 name: Publication Readiness
