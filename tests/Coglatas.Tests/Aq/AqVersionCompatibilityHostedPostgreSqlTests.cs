@@ -7,6 +7,7 @@ using Coglatas.Tests.PostgreSql;
 using Coglatas.Web.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using AdmissionHost = Coglatas.Tests.PostgreSql.ConversationAdmissionHostedHttpTests.AdmissionHost;
 
 namespace Coglatas.Tests.Aq;
@@ -278,6 +279,91 @@ public sealed partial class AqVersionCompatibilityHostedPostgreSqlTests
             Assert.Null(saved.ArchivedAtUtc);
             Assert.False(await db.Set<AuditLog>().AnyAsync(x => x.Action == "aq.form.draft.archive"));
         });
+
+    [PostgreSqlFact]
+    public Task DraftArchivalMigrationKeepsLegacyDraftReadableAndWritableBeforeActivation() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            await GrantAuthoringAsync(database, host, project, editOnly: true);
+            await host.LoginAsync();
+            const string predecessor = "20261129092355_AddPublishedSurveyCompanions";
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database, predecessor);
+
+            var legacy = SurveyQuestionDraft.CreateFromPublication(survey.Definition, survey.Common);
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                INSERT INTO survey_question_drafts ("Id", "TenantId", "FormDefinitionId", "Revision", "QuestionsJson")
+                VALUES (@id, @tenant, @form, @revision, CAST(@questions AS jsonb))
+                """, ("id", legacy.Id), ("tenant", legacy.TenantId), ("form", survey.Definition.Id),
+                ("revision", legacy.Revision), ("questions", legacy.QuestionsJson));
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
+
+            var draftRoute = $"{Core}/forms/{survey.Definition.Id:D}/question-draft";
+            var migrated = await GetDataAsync(host.Client, draftRoute);
+            Assert.Equal(legacy.Revision, migrated.GetProperty("revision").GetInt64());
+            Assert.False(migrated.GetProperty("archiveEnabled").GetBoolean());
+            Assert.Equal("Raiting", migrated.GetProperty("questions")[0].GetProperty("field").GetProperty("label").GetString());
+
+            using var edit = await SendAsync(host.Client, HttpMethod.Patch, draftRoute + "/questions", new
+            {
+                expectedVersionNo = legacy.Revision,
+                field = new { fieldKey = "rating", label = "Edited after migration", type = "number", required = true }
+            });
+            await ReadAsync(edit, HttpStatusCode.OK);
+
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database, predecessor);
+            Assert.Equal(legacy.Revision + 1, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database,
+                """SELECT "Revision" FROM survey_question_drafts WHERE "Id" = @id""", ("id", legacy.Id)));
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
+            Assert.Equal(legacy.Revision + 1, (await GetDataAsync(host.Client, draftRoute)).GetProperty("revision").GetInt64());
+        });
+
+    [PostgreSqlFact]
+    public Task DraftArchivalAndEditRaceHasOneWinnerAndDowngradePreservesArchives() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            await GrantAuthoringAsync(database, host, project, editOnly: true);
+            await host.LoginAsync();
+            var draftRoute = $"{Core}/forms/{survey.Definition.Id:D}/question-draft";
+            var restore = new { expectedVersionNo = 0, restoreFromVersionId = survey.Common.Id };
+            using (var create = await SendAsync(host.Client, HttpMethod.Put, draftRoute, restore))
+                await ReadAsync(create, HttpStatusCode.OK);
+
+            var archiveAttempt = SendAsync(host.Client, HttpMethod.Put, draftRoute,
+                new { expectedVersionNo = 1, archive = true });
+            var editAttempt = SendAsync(host.Client, HttpMethod.Patch, draftRoute + "/questions", new
+            {
+                expectedVersionNo = 1,
+                field = new { fieldKey = "rating", label = "Concurrent edit", type = "number", required = true }
+            });
+            await Task.WhenAll(archiveAttempt, editAttempt);
+            using var archive = await archiveAttempt;
+            using var edit = await editAttempt;
+            if (archive.StatusCode == HttpStatusCode.OK)
+            {
+                await ReadAsync(edit, HttpStatusCode.Conflict);
+            }
+            else
+            {
+                await ReadAsync(archive, HttpStatusCode.Conflict);
+                await ReadAsync(edit, HttpStatusCode.OK);
+                using var retry = await SendAsync(host.Client, HttpMethod.Put, draftRoute,
+                    new { expectedVersionNo = 2, archive = true });
+                await ReadAsync(retry, HttpStatusCode.OK);
+            }
+
+            var downgrade = await Assert.ThrowsAsync<PostgresException>(() => PostgreSqlMigrationTestDatabase.MigrateAsync(
+                database, "20261129092355_AddPublishedSurveyCompanions"));
+            Assert.Contains("Cannot downgrade AQ drafts", downgrade.MessageText);
+            using var restored = await SendAsync(host.Client, HttpMethod.Put, draftRoute, restore);
+            var newRevision = (await ReadAsync(restored, HttpStatusCode.OK)).GetProperty("data").GetProperty("revision").GetInt64();
+            Assert.Equal(archive.StatusCode == HttpStatusCode.OK ? 2 : 3, newRevision);
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            Assert.Single(await db.Set<SurveyQuestionDraft>().Where(x =>
+                x.FormDefinitionId == survey.Definition.Id && x.ArchivedAtUtc != null).ToListAsync());
+            Assert.Single(await db.Set<AuditLog>().Where(x => x.Action == "aq.form.draft.archive").ToListAsync());
+        }, enableDraftArchival: true);
 
     [PostgreSqlFact]
     public Task SavedDraftsRetainIndependentEditsAndLeavePublishedSchemaUnchanged() =>
