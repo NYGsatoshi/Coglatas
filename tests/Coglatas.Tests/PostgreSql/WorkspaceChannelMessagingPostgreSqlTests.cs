@@ -389,7 +389,7 @@ public sealed partial class WorkspaceChannelMessagingPostgreSqlTests
             {
                 ["ConnectionStrings:DefaultConnection"] = database,
                 ["FileStorage:Provider"] = "LocalFileSystem",
-                ["FileStorage:RootPath"] = Path.Combine(Path.GetTempPath(), "coglatas-channel", Guid.NewGuid().ToString("N")),
+                ["FileStorage:RootPath"] = Path.Join(Path.GetTempPath(), "coglatas-channel", Guid.NewGuid().ToString("N")),
                 ["FileStorage:AllowedExtensions:0"] = ".txt",
                 ["FileStorage:AllowedContentTypes:0"] = "text/plain"
             }).Build();

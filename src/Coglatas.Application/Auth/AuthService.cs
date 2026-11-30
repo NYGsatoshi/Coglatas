@@ -222,6 +222,18 @@ public sealed class AuthService(
 
         if (existingUser is not null)
         {
+            NormalizeExpiredLockout(existingUser);
+            if (IsLockedOut(existingUser))
+            {
+                return await RejectInviteAcceptanceAsync(GenericInviteError, "AccountLocked", invite, cancellationToken);
+            }
+
+            if (!passwordHasher.VerifyPassword(existingUser.PasswordHash, password))
+            {
+                ApplyFailedLogin(existingUser);
+                return await RejectInviteAcceptanceAsync(GenericInviteError, "InvalidCredentials", invite, cancellationToken);
+            }
+
             await unitOfWork.LockInviteAcceptanceMembershipsAsync(
                 invite.TenantId,
                 invite.WorkspaceId,
@@ -245,6 +257,8 @@ public sealed class AuthService(
             {
                 return await RejectInviteAcceptanceAsync(GenericInviteError, "WorkspaceMembershipUnavailable", invite, cancellationToken);
             }
+
+            ResetFailedLoginState(existingUser);
         }
 
         return await AcceptInviteCoreAsync(invite, existingUser, displayName, password, cancellationToken);
@@ -605,12 +619,12 @@ public sealed class AuthService(
             "account:view"
         };
 
-        if (role is SystemRole.Admin or SystemRole.PlatformAdmin or SystemRole.SystemAdmin)
+        if (role is SystemRole.Admin or SystemRole.PlatformAdmin)
         {
             capabilities.Add("audit:view");
         }
 
-        if (role is SystemRole.PlatformAdmin or SystemRole.SystemAdmin)
+        if (role is SystemRole.PlatformAdmin)
         {
             capabilities.Add("admin:access");
             capabilities.Add("invite:read");

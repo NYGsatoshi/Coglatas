@@ -160,6 +160,12 @@ Group or Channel announcement management use this parent access check.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+Restricted Student Record reads and export grant issuance, build, and download
+check current Workspace membership and the current parent Workspace before
+applying the field policy. An active member may retain access in a normally
+archived Workspace. Administrative archival that sets `DeletedAt` denies
+access even if membership and a previously issued grant remain in place.
+
 Form authorization reads the active, undeleted actor and the complete parent
 authority graph through a scoped untracked query boundary. Existing Forms also
 require a current persisted Form snapshot whose Tenant, parent scope, creator,
