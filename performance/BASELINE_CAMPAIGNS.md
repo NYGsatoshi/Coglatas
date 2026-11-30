@@ -165,8 +165,9 @@ CAMPAIGN_ID <new-campaign-id>
 MANIFEST_SHA256 <new-canonical-digest>
 ```
 
-The author must be the repository owner, the exact ID/digest must match, and the
-comment's creation and latest edit must precede run creation. A placeholder,
+The author must be the designated maintainer, `NYGsatoshi` (GitHub user ID
+`285141121`). The campaign ID and digest must match, and both comment creation
+and its latest edit must precede run creation. A placeholder,
 revocation, old approval, changed count/source, mixed assignment, chained/cyclic
 transition, unobserved target or historical enrollment fails closed. The executor
 does not write this new human measurement authorization. Successful fresh capture

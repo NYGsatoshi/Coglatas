@@ -22,6 +22,7 @@ from typing import Any
 from common import DB_FIXTURE_VERSION, PerformanceContractError, fixture_hash, load_json, repository_root, write_json_atomic
 from compare import _compatibility_payload, legacy_environment_compatibility_key as environment_compatibility_key, summarize
 from db_gate import validate_capture, validate_contract
+from github_repository import PERFORMANCE_OWNER_ID, REPOSITORY, REPOSITORY_ID
 
 POLICY_VERSION = "perf05-db-campaign-v1"
 ASSIGNMENT_RULE_VERSION = "perf05-environment-assignment-v1"
@@ -239,7 +240,11 @@ def validate_artifact_identity(artifact: dict, campaign_id: str | None) -> None:
 
 def review_comment(repository: str, reference: str, api) -> dict:
     match = re.fullmatch(r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/(issues|pull)/[1-9][0-9]*#issuecomment-([1-9][0-9]*)", reference)
-    require(match is not None and match[1] == repository, "assignment-owner-reference-invalid")
+    # The rolled-out assignment rule retains its original URL and bytes.
+    # Read its immutable comment ID from the live repository, never the former owner.
+    retained_rule = (repository == REPOSITORY and reference ==
+                     "https://github.com/NYGsatoshi/Coglatas/issues/1105#issuecomment-6016721971")
+    require(match is not None and (match[1] == repository or retained_rule), "assignment-owner-reference-invalid")
     return api(repository, f"/issues/comments/{match[3]}")
 
 
@@ -254,10 +259,10 @@ def validate_assignment_policy(policy: dict, *, repository: str, api) -> None:
             and is_sha(policy["decisionProposalHeadSha"], 40), "assignment-policy-identity-invalid")
     auth = policy["authorization"]
     require(isinstance(auth, dict) and set(auth) == {"approver", "reference", "approvedAtUtc"}, "assignment-policy-approval-invalid")
-    owner = api(repository, "")["owner"]["login"]
+    require(api(repository, "").get("id") == REPOSITORY_ID, "assignment-repository-identity-invalid")
     review = review_comment(repository, auth["reference"], api)
     lines = review.get("body", "").splitlines()
-    require(auth["approver"] == owner == review.get("user", {}).get("login")
+    require(review.get("user", {}).get("id") == PERFORMANCE_OWNER_ID and auth["approver"] == review["user"]["login"]
             and "OWNER_RULE_APPROVAL_RECORDED" in lines and "RULE_VERSION " + ASSIGNMENT_RULE_VERSION in lines
             and policy["decisionProposalHeadSha"] in review.get("body", "")
             and not has_negative_approval_directive(lines)
@@ -271,7 +276,7 @@ def failed_archive(root: Path, artifact: dict, declaration: dict) -> dict:
     require(spec is not None and spec.loader is not None, "assignment-archive-validator-unavailable")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.trusted_failed_artifact(os.environ.get("GITHUB_REPOSITORY", "NYGsatoshi/Coglatas"), artifact, declaration)
+    return module.trusted_failed_artifact(os.environ.get("GITHUB_REPOSITORY", REPOSITORY), artifact, declaration)
 
 
 def git_file_digest(root: Path, sha: str, path: str) -> str:
@@ -308,7 +313,7 @@ def validate_assignment_transition(root: Path, manifest: dict, predecessor: dict
     documents = {n: load_json(evidence / n) for n in names}
     require(documents["manifest.json"] == predecessor, "assignment-predecessor-manifest-changed")
     if introduced:
-        validate_assignment_policy(policy, repository=os.environ.get("GITHUB_REPOSITORY", "NYGsatoshi/Coglatas"), api=github_api)
+        validate_assignment_policy(policy, repository=os.environ.get("GITHUB_REPOSITORY", REPOSITORY), api=github_api)
         for name in names:
             path = (evidence / name).relative_to(root).as_posix()
             require(git_document(root, base_ref, path) == documents[name], "assignment-predecessor-must-already-be-retained-main")
@@ -405,16 +410,17 @@ def validate_premeasurement_recovery(root: Path, manifest: dict, predecessor: di
     require(utc(manifest["createdAtUtc"]) > utc(recovery["failedRunCompletedAtUtc"]),
             "premeasurement-recovery-declared-before-failed-run-completed")
     if introduced:
-        repository = os.environ.get("GITHUB_REPOSITORY", "NYGsatoshi/Coglatas")
+        repository = os.environ.get("GITHUB_REPOSITORY", REPOSITORY)
         run = github_api(repository, f"/actions/runs/{recovery['failedRunId']}")
         jobs = github_api(repository, f"/actions/runs/{recovery['failedRunId']}/jobs?per_page=100").get("jobs", [])
         artifacts = github_api(repository, f"/actions/runs/{recovery['failedRunId']}/artifacts?per_page=100").get("artifacts", [])
         validate_zero_capture_recovery_run(recovery, run, jobs, artifacts)
 
 
-def validate_transition_review(manifest: dict, review: dict, run: dict, owner: str) -> None:
+def validate_transition_review(manifest: dict, review: dict, run: dict) -> None:
     lines = review.get("body", "").splitlines()
-    require(review.get("user", {}).get("login") == manifest["authorization"]["approver"] == owner
+    require(review.get("user", {}).get("id") == PERFORMANCE_OWNER_ID
+            and review["user"]["login"] == manifest["authorization"]["approver"]
             and "APPROVED_PREMEASUREMENT" in lines
             and "CAMPAIGN_ID " + manifest["campaignId"] in lines
             and "MANIFEST_SHA256 " + digest(manifest) in lines
@@ -713,7 +719,8 @@ def prepare(root: Path, output: Path) -> dict:
             and utc(review["created_at"]) < dt.datetime.now(dt.timezone.utc), "campaign-review-must-bind-fixed-manifest")
     run = github_api(os.environ["GITHUB_REPOSITORY"], f"/actions/runs/{os.environ['GITHUB_RUN_ID']}")
     if manifest["schemaVersion"] in (3, 4):
-        validate_transition_review(manifest, review, run, github_api(os.environ["GITHUB_REPOSITORY"], "")["owner"]["login"])
+        require(github_api(os.environ["GITHUB_REPOSITORY"], "").get("id") == REPOSITORY_ID, "assignment-repository-identity-invalid")
+        validate_transition_review(manifest, review, run)
     require(utc(review["created_at"]) <= utc(run["created_at"]) and utc(review["updated_at"]) <= utc(run["created_at"]),
             "campaign-review-created-or-changed-after-capture-run")
     declaration = validate_declaration(root, manifest_path, sha, run)
@@ -814,7 +821,7 @@ def validate_repository(root: Path, base_ref: str | None = None) -> None:
         for path in (root / POLICY_DIRECTORY).glob("*.json"):
             require(path.relative_to(root).as_posix() == ASSIGNMENT_POLICY_PATH, "unknown-assignment-policy")
             if path.relative_to(root).as_posix() not in prior_policies:
-                validate_assignment_policy(load_json(path), repository=os.environ.get("GITHUB_REPOSITORY", "NYGsatoshi/Coglatas"), api=github_api)
+                validate_assignment_policy(load_json(path), repository=os.environ.get("GITHUB_REPOSITORY", REPOSITORY), api=github_api)
 
 
 def main() -> int:

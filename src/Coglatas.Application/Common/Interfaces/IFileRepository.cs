@@ -9,7 +9,8 @@ public sealed record FileOwnerContext(
     Guid? ProjectId = null,
     Guid? ConversationId = null,
     Guid? ChannelId = null,
-    Guid? AuthorUserId = null);
+    Guid? AuthorUserId = null,
+    ConversationType? ConversationType = null);
 
 /// <summary>
 /// Immutable File-version projection. StorageKey stays inside the application

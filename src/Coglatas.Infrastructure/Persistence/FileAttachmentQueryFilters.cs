@@ -19,6 +19,29 @@ internal static class FileAttachmentQueryFilters
                 !attachment.FileObject.DeletedAt.HasValue &&
                 attachment.FileObject.Status != FileObjectStatus.Deleted);
 
+    internal static IQueryable<Attachment> ApplyWorkspaceAudience(
+        this IQueryable<Attachment> query,
+        AppDbContext dbContext,
+        Guid workspaceId,
+        Guid actorUserId,
+        bool canManageSharing)
+    {
+        if (canManageSharing)
+        {
+            return query;
+        }
+
+        var effectiveRecipientFileIds = EffectiveFileAccessGrantQuery.For(dbContext)
+            .Where(grant => grant.WorkspaceId == workspaceId && grant.RecipientUserId == actorUserId)
+            .Select(grant => grant.FileObjectId);
+
+        return query.Where(attachment =>
+            attachment.FileObject!.SharingPolicy == FileSharingPolicy.Workspace ||
+            attachment.UploadedByUserId == actorUserId ||
+            attachment.OwnerUserId == actorUserId ||
+            effectiveRecipientFileIds.Contains(attachment.FileObjectId));
+    }
+
     internal static IQueryable<Attachment> ApplyKind(
         IQueryable<Attachment> query,
         FileSearchKind fileKind) => fileKind switch

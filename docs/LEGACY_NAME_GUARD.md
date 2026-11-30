@@ -1,8 +1,13 @@
 # Coglatas naming policy enforcement
 
-`LegacyNameGuard` runs on every pull request, push and merge queue event. Run it
-locally with `python scripts/ci/check-coglatas-rename.py`; run the regression suite
-with `python scripts/ci/test-coglatas-rename.py`.
+`LegacyNameGuard` runs on every pull request, ordinary branch or tag push,
+merge-group check request, and manual dispatch. Pushes to GitHub's synthetic
+`gh-readonly-queue/**` branches are excluded from the push trigger because the
+same candidate is audited by the `merge_group` run. Concurrency is isolated by
+event, and merge groups use their candidate SHA without cancelling running
+checks. The guard tests and full checkout audit remain mandatory in each run.
+Run it locally with `python scripts/ci/check-coglatas-rename.py`; run the
+regression suite with `python scripts/ci/test-coglatas-rename.py`.
 
 The policy expression `[Aa][Ii][Pp]|[Nn][Yy][Gg]` uses explicit ASCII case
 classes to detect retired product initials and every longer identifier containing
@@ -32,9 +37,20 @@ or unknown binary formats fail closed rather than bypassing content checks.
 ZIP source archives receive member-path and text-content checks without extracting
 files. Nested ZIPs are checked too. A patent-like member directory inside an
 ordinary archive has no exemption; only the outer checkout path can qualify for
-the specification's exact legal exclusion. Unsafe member paths, unreadable
-archives and unsupported text encodings fail. Archives exceeding four levels,
-128 MiB total uncompressed size per level or 16 MiB per member also fail closed.
+the specification's exact legal exclusion.
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a092cda077ab2aa0703093938865d4fc31e66db14ee92d164a514472b6816a9d -->
+
+Unsafe member paths, unreadable archives and unsupported text encodings fail.
+The guard allows up to four archive levels and 16 MiB per member. Each top-level
+ZIP shares a budget of 128 MiB in declared uncompressed member sizes and 10,000
+entries across all levels. Directory entries count toward the entry limit, and
+nested ZIPs count both as members and as containers for their own entries.
+Exceeding either cumulative limit stops the audit with a failure.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 This implementation repository has **no patent-directory exclusion**. The
 specification repository's policy excludes only `docs/legal/patents/` and its
