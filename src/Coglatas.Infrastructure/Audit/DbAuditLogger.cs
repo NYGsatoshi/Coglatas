@@ -95,7 +95,8 @@ public sealed class DbAuditLogger(AppDbContext dbContext, IClock clock, ICurrent
                     "TaskExecutionRunFailed" or
                     "TaskExecutionRunStopped" or
                     "TaskExecutionRunRedirected" or
-                    "RealtimeOutboxReplay")
+                    "RealtimeOutboxReplay" or
+                    "aq.distribution.qr.generate")
             {
                 throw;
             }
