@@ -68,7 +68,7 @@ public static class AqQrDocuments
             : (190, y + 311, 22, 10, 11);
         var qr = Encode(url);
         // Retain whole-point module sizing and use PDF coordinates for offsets.
-        double step = size / (qr.Size + 8);
+        var step = Math.Floor((double)size / (qr.Size + 8));
         var inset = poster ? (size - step * (qr.Size + 8)) / 2d : 0;
         var left = x + inset + 4 * step;
         var bottom = y + inset + 4 * step;
