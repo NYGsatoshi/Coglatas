@@ -95,6 +95,10 @@ public sealed class DbAuditLogger(AppDbContext dbContext, IClock clock, ICurrent
                     "TaskExecutionRunFailed" or
                     "TaskExecutionRunStopped" or
                     "TaskExecutionRunRedirected" or
+                    "aq.form.draft.archive" or
+                    "aq.target.draft.archive" or
+                    "aq.form.draft.restore" or
+                    "aq.target.draft.restore" or
                     "RealtimeOutboxReplay")
             {
                 throw;

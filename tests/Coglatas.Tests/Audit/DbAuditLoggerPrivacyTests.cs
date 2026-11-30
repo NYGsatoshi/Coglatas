@@ -57,6 +57,10 @@ public sealed class DbAuditLoggerPrivacyTests
     [Theory]
     [InlineData("TaskExecutionRunRequested")]
     [InlineData("RealtimeOutboxReplay")]
+    [InlineData("aq.form.draft.archive")]
+    [InlineData("aq.target.draft.archive")]
+    [InlineData("aq.form.draft.restore")]
+    [InlineData("aq.target.draft.restore")]
     [Trait("Scope", "Issue357")]
     public async Task RequiredMutationAuditActionsFailClosedWhenAuditStagingIsUnavailable(string action)
     {
