@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "phase": "staged",
-  "repository": "NYGsatoshi/Coglatas",
+  "repository": "Coglatate/Coglatas",
   "signatureNamespace": "coglatas-local-performance-v1",
   "allowedSigners": [],
   "environmentApprovals": [],

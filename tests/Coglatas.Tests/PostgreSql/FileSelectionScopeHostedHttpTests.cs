@@ -17,6 +17,65 @@ public sealed partial class FileDownloadGrantLifecycleHostedHttpTests
 {
     [PostgreSqlFact]
     [Trait("Category", "PostgreSQLIntegration")]
+    public Task BatchSelectionHonorsPrivateFileAudienceAtCaptureAndConsumption() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+            {
+                await using var app = await SecurityArchitectureSignalRFixture.StartAsync(database);
+                using var owner = await app.LoginAsync("owner", SecurityCiFixtureSeed.TenantASlug,
+                    SecurityCiFixtureSeed.TenantAOwnerEmail);
+                using var member = await app.LoginAsync("member", SecurityCiFixtureSeed.TenantASlug,
+                    SecurityCiFixtureSeed.TenantAMemberEmail);
+
+                var workspace = await CreateSelectionWorkspaceAsync(owner);
+                using (var admitted = await owner.PostAsJsonAsync($"/api/workspaces/{workspace:D}/members",
+                           new AddWorkspaceMemberRequest(SecurityCiFixtureSeed.TenantAMemberUserId, WorkspaceRole.Member)))
+                    Assert.Equal(HttpStatusCode.OK, admitted.StatusCode);
+                var target = await UploadSelectionTargetAsync(owner, database, workspace);
+                var captureRoute = $"/api/files/selection-snapshots?workspaceId={workspace:D}&q={Uri.EscapeDataString(target.FileName)}";
+                var sharingRoute = $"/api/files/{target.FileId:D}/sharing";
+                var initial = await SharingAsync(owner, sharingRoute);
+                Assert.Equal("Private", initial.SharingPolicy);
+
+                async Task<FileSelectionSnapshotCaptureResponse> CaptureAsync(HttpClient actor)
+                {
+                    using var response = await actor.PostAsync(captureRoute, null);
+                    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                    return Assert.IsType<FileSelectionSnapshotCaptureResponse>(
+                        await response.Content.ReadFromJsonAsync<FileSelectionSnapshotCaptureResponse>());
+                }
+
+                var hidden = await CaptureAsync(member);
+                Assert.Equal("Empty", hidden.Outcome);
+                Assert.Equal(0, hidden.SelectedCount);
+                Assert.Null(hidden.SelectionSnapshotId);
+                Assert.Equal(1, (await CaptureAsync(owner)).SelectedCount);
+
+                var shared = await GrantSharingActorAsync(owner, sharingRoute,
+                    SecurityCiFixtureSeed.TenantAMemberUserId, initial.SharingVersion);
+                var retained = await CaptureAsync(member);
+                Assert.Equal("Captured", retained.Outcome);
+                Assert.Equal(1, retained.SelectedCount);
+                var snapshotId = Assert.IsType<Guid>(retained.SelectionSnapshotId);
+
+                await RevokeSharingActorAsync(owner, sharingRoute,
+                    Assert.Single(shared.Recipients).GrantId, shared.SharingVersion);
+                Assert.Equal("Empty", (await CaptureAsync(member)).Outcome);
+
+                var before = await SelectionFileStateAsync(database, [target.FileId]);
+                using var consumed = await member.PostAsync($"/api/files/selection-snapshots/{snapshotId:D}/delete", null);
+                Assert.Equal(HttpStatusCode.OK, consumed.StatusCode);
+                await AssertSafeEnvelopeAsync(consumed, [target.FileId.ToString("D"), target.FileName]);
+                var deleted = Assert.IsType<FileSelectionSnapshotDeleteResponse>(
+                    await consumed.Content.ReadFromJsonAsync<FileSelectionSnapshotDeleteResponse>());
+                Assert.Equal((1, 0, 1), (deleted.AttemptedCount, deleted.SucceededCount, deleted.FailedCount));
+                Assert.Equal(new FileSelectionSnapshotDeleteItemResponse(null, false, "NotDeleted"),
+                    Assert.Single(deleted.Items));
+                Assert.Equal(before, await SelectionFileStateAsync(database, [target.FileId]));
+            });
+
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
     [Trait("Scope", "SEC16")]
     public Task ServerOwnedBatchSelectionRejectsActorAndTenantTransferAndPreservesOriginalOneUse() =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
@@ -53,6 +112,9 @@ public sealed partial class FileDownloadGrantLifecycleHostedHttpTests
                         row.UserId == SecurityCiFixtureSeed.TenantAMemberUserId &&
                         row.Role == WorkspaceRole.Member && row.Status == MembershipStatus.Active));
 
+                var ownerSharingRoute = $"/api/files/{ownerFile.FileId:D}/sharing";
+                var ownerSharing = await SharingAsync(owner, ownerSharingRoute);
+                await PutPolicyAsync(owner, ownerSharingRoute, true, ownerSharing.SharingVersion);
                 var first = await UploadSelectionTargetAsync(member, database, workspace);
                 var second = await UploadSelectionTargetAsync(member, database, workspace);
                 Target[] selected = [ownerFile, first, second];
@@ -198,7 +260,7 @@ public sealed partial class FileDownloadGrantLifecycleHostedHttpTests
                     Assert.Equal(3, deleted.Items.Count);
                     Assert.True(
                         deleted.Items.Select(row => row.FileObjectId).Order()
-                            .SequenceEqual(selected.Select(target => target.FileId).Order()) &&
+                            .SequenceEqual(selected.Select(target => (Guid?)target.FileId).Order()) &&
                         deleted.Items.Count(row => row.FileObjectId == ownerFile.FileId && !row.Succeeded &&
                             string.Equals(row.Outcome, "NotDeleted", StringComparison.Ordinal)) == 1 &&
                         deleted.Items.Count(row => (row.FileObjectId == first.FileId || row.FileObjectId == second.FileId) &&

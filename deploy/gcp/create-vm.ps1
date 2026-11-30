@@ -7,7 +7,7 @@ param(
     [string]$ImageFamily = "ubuntu-2404-lts-amd64",
     [string]$ImageProject = "ubuntu-os-cloud",
     [string]$NetworkTag = "coglatas-web",
-    [string]$RepoUrl = "https://github.com/NYGsatoshi/Coglatas.git",
+    [string]$RepoUrl = "https://github.com/Coglatate/Coglatas.git",
     [switch]$RunBootstrap,
     [switch]$RunDeploy
 )

@@ -343,6 +343,7 @@ public sealed class EfAqPublicSurveyStore(
                       join member in context.TenantUsers on user.Id equals member.UserId
                       where session.Id == account.SessionId && user.Id == account.UserId &&
                             session.RevokedAt == null && session.ExpiresAt > now &&
+                            session.AccountGeneration == user.SessionGeneration &&
                             user.Status == UserStatus.Active && user.DeletedAt == null &&
                             member.Status == TenantUserStatus.Active
                       select user.Id).AnyAsync(token);

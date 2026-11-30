@@ -138,21 +138,21 @@ class PerformanceDbBuildResolverTests(unittest.TestCase):
         return fetch
 
     def test_exact_main_artifact_requires_its_successful_producer(self):
-        self.assertEqual("17", ci.resolve_build("NYGsatoshi/Coglatas", HEAD, self.api()))
+        self.assertEqual("17", ci.resolve_build("Coglatate/Coglatas", HEAD, self.api()))
         for status in ("failure", "cancelled", "skipped"):
             with self.assertRaises(PerformanceContractError):
-                ci.resolve_build("NYGsatoshi/Coglatas", HEAD, self.api(job_result=status))
+                ci.resolve_build("Coglatate/Coglatas", HEAD, self.api(job_result=status))
 
     def test_pr_wrong_sha_expired_and_wrong_workflow_artifacts_are_rejected(self):
         for changes in ({"event": "pull_request"}, {"head_sha": BASE}, {"head_branch": "feature"},
                         {"path": ".github/workflows/ci.yml"}, {"conclusion": "cancelled"}):
             with self.assertRaises(PerformanceContractError):
-                ci.resolve_build("NYGsatoshi/Coglatas", HEAD, self.api(run_change=changes))
+                ci.resolve_build("Coglatate/Coglatas", HEAD, self.api(run_change=changes))
         for changes in ({"expired": True}, {"workflow_run": {"id": 17, "head_sha": BASE}},
                         {"workflow_run": {"id": 18, "head_sha": HEAD}}, {"name": "other"},
                         {"size_in_bytes": 0}, {"digest": None}, {"id": True}):
             with self.assertRaises((PerformanceContractError, TypeError)):
-                ci.resolve_build("NYGsatoshi/Coglatas", HEAD, self.api(artifact_change=changes))
+                ci.resolve_build("Coglatate/Coglatas", HEAD, self.api(artifact_change=changes))
 
     def resolve_sequence(self, snapshots, jobs=None, artifacts=None, request_seconds=0):
         clock = [0.0]
@@ -179,7 +179,7 @@ class PerformanceDbBuildResolverTests(unittest.TestCase):
             self.sleeps.append(seconds)
             clock[0] += seconds
         try:
-            return ci.resolve_build("NYGsatoshi/Coglatas", HEAD, api, clock=lambda: clock[0],
+            return ci.resolve_build("Coglatate/Coglatas", HEAD, api, clock=lambda: clock[0],
                                     sleep=sleep, evidence=self.evidence)
         finally:
             self.elapsed = clock[0]
@@ -202,7 +202,7 @@ class PerformanceDbBuildResolverTests(unittest.TestCase):
         self.assertTrue(all("/attempts/1/jobs?" in path for path in self.calls if "/jobs?" in path))
 
     def test_successful_assembler_survives_unrelated_completed_consumer_failure(self):
-        self.assertEqual("17", ci.resolve_build("NYGsatoshi/Coglatas", HEAD,
+        self.assertEqual("17", ci.resolve_build("Coglatate/Coglatas", HEAD,
                          self.api(run_change={"conclusion": "failure"})))
 
     def test_latest_failed_cancelled_or_incomplete_never_uses_older_success(self):
@@ -263,7 +263,7 @@ class PerformanceDbBuildResolverTests(unittest.TestCase):
         for key, items in (("workflow_runs", [self.build_run()]),):
             api = Mock(return_value={key: items, "total_count": 101})
             with self.assertRaises(PerformanceContractError):
-                ci.resolve_build("NYGsatoshi/Coglatas", HEAD, api)
+                ci.resolve_build("Coglatate/Coglatas", HEAD, api)
         self.assertEqual(1, api.call_count)
 
     def test_collection_metadata_requires_explicit_integer_complete_count(self):
@@ -272,7 +272,7 @@ class PerformanceDbBuildResolverTests(unittest.TestCase):
             if count is not None:
                 response["total_count"] = count
             with self.subTest(count=count), self.assertRaises(PerformanceContractError):
-                ci.resolve_build("NYGsatoshi/Coglatas", HEAD, Mock(return_value=response))
+                ci.resolve_build("Coglatate/Coglatas", HEAD, Mock(return_value=response))
 
     def test_standalone_download_is_bound_to_the_resolved_immutable_artifact_id(self):
         workflow = (ROOT / ".github/workflows/performance-db.yml").read_text()

@@ -106,21 +106,35 @@ public sealed class SessionRepository(AppDbContext dbContext) : ISessionReposito
 
     public async Task<int> RevokeUserSessionsAsync(Guid userId, DateTimeOffset revokedAt, Guid? exceptSessionId = null, CancellationToken cancellationToken = default)
     {
-        var query = dbContext.Sessions
-            .Where(session => session.UserId == userId && !session.RevokedAt.HasValue);
-
-        if (exceptSessionId.HasValue)
+        var account = await dbContext.Users.FirstOrDefaultAsync(user => user.Id == userId, cancellationToken);
+        if (account is null)
         {
-            query = query.Where(session => session.Id != exceptSessionId.Value);
+            return 0;
         }
 
-        var activeSessions = await query.ToListAsync(cancellationToken);
+        var previousGeneration = account.SessionGeneration;
+        account.SessionGeneration = Guid.NewGuid();
+
+        // The account change, generation, and revocations are saved together.
+        // A session missed by this query still carries the previous generation.
+        var activeSessions = await dbContext.Sessions
+            .Where(session => session.UserId == userId && !session.RevokedAt.HasValue)
+            .ToListAsync(cancellationToken);
+        var count = 0;
         foreach (var session in activeSessions)
         {
-            session.RevokedAt = revokedAt;
+            if (session.Id == exceptSessionId && session.AccountGeneration == previousGeneration)
+            {
+                session.AccountGeneration = account.SessionGeneration;
+            }
+            else
+            {
+                session.RevokedAt = revokedAt;
+                count++;
+            }
         }
 
-        return activeSessions.Count;
+        return count;
     }
 }
 
@@ -353,6 +367,56 @@ public sealed class EfUnitOfWork(
             ClearTaskCommandTracking();
             throw;
         }
+    }
+
+    public async Task<bool> LockCurrentAccountForSessionIssuanceAsync(User user, CancellationToken cancellationToken = default)
+    {
+        if (dbContext.Database.IsRelational())
+        {
+            await LockAccountRowAsync(user.Id, cancellationToken);
+        }
+
+        // Compare before refreshing: an already tracked account may predate a committed security change.
+        var entry = dbContext.Entry(user);
+        var persisted = await entry.GetDatabaseValuesAsync(cancellationToken);
+        if (persisted is null || persisted.GetValue<Guid>(nameof(User.SessionGeneration)) != user.SessionGeneration ||
+            persisted.GetValue<SystemRole>(nameof(User.SystemRole)) != user.SystemRole ||
+            persisted.GetValue<string>(nameof(User.PasswordHash)) != user.PasswordHash ||
+            persisted.GetValue<string>(nameof(User.NormalizedEmail)) != user.NormalizedEmail)
+        {
+            return false;
+        }
+
+        // Use current lockout and lifecycle fields as well as the validated credential snapshot.
+        entry.CurrentValues.SetValues(persisted);
+        entry.OriginalValues.SetValues(persisted);
+        entry.State = EntityState.Unchanged;
+        return true;
+    }
+
+    public async Task<bool> LockAndReloadAccountAsync(User user, CancellationToken cancellationToken = default)
+    {
+        if (!dbContext.Database.IsRelational())
+        {
+            return true;
+        }
+
+        await LockAccountRowAsync(user.Id, cancellationToken);
+        var entry = dbContext.Entry(user);
+        await entry.ReloadAsync(cancellationToken);
+        return entry.State != EntityState.Detached;
+    }
+
+    private async Task LockAccountRowAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("Account locking requires an active transaction.");
+        }
+
+        await dbContext.Database.ExecuteSqlAsync(
+            $"SELECT 1 FROM users WHERE \"Id\" = {userId} FOR NO KEY UPDATE",
+            cancellationToken);
     }
 
     public async Task LockInviteAcceptanceMembershipsAsync(

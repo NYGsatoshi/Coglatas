@@ -50,10 +50,10 @@ jobs:
           from pathlib import Path
 
           def validate_candidate(pr, env, main):
-              repository = 'NYGsatoshi/Coglatas'
+              repository = env['GITHUB_REPOSITORY']
               ref = 'refs/heads/ci/issue-606-db-regression-gate'
               sha = env.get('GITHUB_SHA', '')
-              if (env.get('GITHUB_EVENT_NAME') != 'workflow_dispatch' or env.get('GITHUB_REPOSITORY') != repository
+              if (env.get('GITHUB_EVENT_NAME') != 'workflow_dispatch' or env.get('GITHUB_REPOSITORY_ID') != '1261244608'
                       or env.get('GITHUB_REF') != ref or not re.fullmatch(r'[0-9a-f]{40}', sha)
                       or env.get('EXPECTED_SHA') != sha
                       or env.get('GITHUB_WORKFLOW_REF') != repository + '/.github/workflows/performance-db-candidate.yml@' + ref):
@@ -81,12 +81,13 @@ jobs:
               path = Path('artifacts/perf05/candidate/candidate.json')
               path.parent.mkdir(parents=True, exist_ok=True)
               try:
-                  request = urllib.request.Request('https://api.github.com/repos/NYGsatoshi/Coglatas/pulls/1046',
+                  repository_url = 'https://api.github.com/repos/' + os.environ['GITHUB_REPOSITORY']
+                  request = urllib.request.Request(repository_url + '/pulls/1046',
                       headers={'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
                                'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
                   with urllib.request.urlopen(request, timeout=30) as response:
                       pr = json.load(response)
-                  main_request = urllib.request.Request('https://api.github.com/repos/NYGsatoshi/Coglatas/git/ref/heads/main', headers=request.headers)
+                  main_request = urllib.request.Request(repository_url + '/git/ref/heads/main', headers=request.headers)
                   with urllib.request.urlopen(main_request, timeout=30) as response:
                       identity = validate_candidate(pr, os.environ, json.load(response))
                   subprocess.run(['git', 'merge-base', '--is-ancestor', identity['baseSha'], identity['headSha']],
@@ -153,9 +154,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          current="$(gh api repos/NYGsatoshi/Coglatas/pulls/1046 \
+          current="$(gh api "repos/$GITHUB_REPOSITORY/pulls/1046" \
             --jq '[.number,.state,.merged,.base.ref,.base.repo.full_name,.head.repo.full_name,.head.repo.fork,.head.ref,.head.sha] | @tsv')"
-          expected="$(printf '1046\topen\tfalse\tmain\tNYGsatoshi/Coglatas\tNYGsatoshi/Coglatas\tfalse\tci/issue-606-db-regression-gate\t%s' "$TARGET_SHA")"
+          expected="$(printf '1046\topen\tfalse\tmain\t%s\t%s\tfalse\tci/issue-606-db-regression-gate\t%s' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$TARGET_SHA")"
           test "$current" = "$expected"
       - name: Build licensed production candidate and collect real PostgreSQL evidence
         env:
@@ -233,7 +234,7 @@ jobs:
 
           def validate_identity(identity, env):
               expected = {'schemaVersion': 1, 'headSha': env['GITHUB_SHA'], 'expectedSha': env['EXPECTED_SHA'],
-                  'repository': 'NYGsatoshi/Coglatas', 'pullRequestNumber': 1046,
+                  'repository': env['GITHUB_REPOSITORY'], 'pullRequestNumber': 1046,
                   'headRef': 'refs/heads/ci/issue-606-db-regression-gate', 'event': 'workflow_dispatch',
                   'workflowPath': '.github/workflows/performance-db-candidate.yml',
                   'workflowRunId': int(env['GITHUB_RUN_ID']), 'workflowRunAttempt': int(env['GITHUB_RUN_ATTEMPT']),
@@ -241,7 +242,7 @@ jobs:
               if (env.get('GUARD_RESULT') != 'success' or env.get('COLLECT_RESULT') != 'success'
                       or env.get('GITHUB_RUN_ATTEMPT') != '1'
                       or expected['headSha'] != expected['expectedSha']
-                      or env.get('GITHUB_REPOSITORY') != expected['repository'] or env.get('GITHUB_REF') != expected['headRef']
+                      or env.get('GITHUB_REPOSITORY_ID') != '1261244608' or env.get('GITHUB_REF') != expected['headRef']
                       or env.get('GITHUB_EVENT_NAME') != expected['event']
                       or not re.fullmatch(r'[0-9a-f]{40}', expected['headSha'])
                       or not re.fullmatch(r'[0-9a-f]{40}', identity.get('baseSha', ''))
@@ -276,9 +277,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          current="$(gh api repos/NYGsatoshi/Coglatas/pulls/1046 \
+          current="$(gh api "repos/$GITHUB_REPOSITORY/pulls/1046" \
             --jq '[.number,.state,.merged,.base.ref,.base.repo.full_name,.head.repo.full_name,.head.repo.fork,.head.ref,.head.sha] | @tsv')"
-          expected="$(printf '1046\topen\tfalse\tmain\tNYGsatoshi/Coglatas\tNYGsatoshi/Coglatas\tfalse\tci/issue-606-db-regression-gate\t%s' "$TARGET_SHA")"
+          expected="$(printf '1046\topen\tfalse\tmain\t%s\t%s\tfalse\tci/issue-606-db-regression-gate\t%s' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$TARGET_SHA")"
           test "$current" = "$expected"
       - name: Compare all structural and canonical duration evidence without retries
         run: |
