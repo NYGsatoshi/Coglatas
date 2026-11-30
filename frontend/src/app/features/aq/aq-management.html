@@ -146,10 +146,33 @@
             <li>
               <label>設問 {{ i + 1 }} <input type="text" [value]="field.label" (input)="renameField(field.fieldKey, $any($event.target).value)"></label>
               <p class="aq-meta">{{ copy.fieldTypes[field.type] }} · {{ field.required ? copy.required : copy.optional }}</p>
-              @if (field.options?.length) {
+              @if (isChoiceField(field)) {
                 <ul>
-                  @for (option of field.options; track option.optionKey) { <li>{{ option.label }}</li> }
+                  @for (option of field.options; track option.optionKey; let optionIndex = $index) {
+                    <li>
+                      <label>{{ copy.optionLabel }} {{ optionIndex + 1 }}
+                        <input type="text" required data-testid="aq-option-label" [value]="option.label"
+                          [disabled]="busy()" (input)="renameOption(field.fieldKey, option.optionKey, $any($event.target).value)">
+                      </label>
+                      <div class="aq-question-order">
+                        <button type="button" data-testid="aq-option-move-up"
+                          [attr.aria-label]="copy.moveUp + ' ' + copy.optionLabel + ' ' + (optionIndex + 1)"
+                          [disabled]="busy() || optionIndex === 0"
+                          (click)="moveOption(field.fieldKey, option.optionKey, -1)">{{ copy.moveUp }}</button>
+                        <button type="button"
+                          [attr.aria-label]="copy.moveDown + ' ' + copy.optionLabel + ' ' + (optionIndex + 1)"
+                          [disabled]="busy() || optionIndex === (field.options?.length ?? 0) - 1"
+                          (click)="moveOption(field.fieldKey, option.optionKey, 1)">{{ copy.moveDown }}</button>
+                        <button type="button" data-testid="aq-option-remove"
+                          [attr.aria-label]="copy.removeOption + ' ' + (optionIndex + 1)"
+                          [disabled]="busy() || !canRemoveOption(field)"
+                          (click)="removeOption(field.fieldKey, option.optionKey)">{{ copy.removeOption }}</button>
+                      </div>
+                    </li>
+                  }
                 </ul>
+                <button type="button" data-testid="aq-option-add" [disabled]="busy()"
+                  (click)="addOption(field.fieldKey)">{{ copy.addOption }}</button>
               }
               <div class="aq-question-order">
                 <button type="button" data-testid="aq-question-move-up"
@@ -158,6 +181,9 @@
                 <button type="button" data-testid="aq-question-move-down"
                   [attr.aria-label]="copy.moveDown + ': ' + field.label"
                   [disabled]="busy() || i === fields().length - 1" (click)="moveField(field.fieldKey, 1)">{{ copy.moveDown }}</button>
+                <button type="button" data-testid="aq-question-duplicate" [disabled]="busy()"
+                  [attr.aria-label]="copy.duplicateQuestion + ' ' + field.label"
+                  (click)="duplicateField(field.fieldKey)">{{ copy.duplicateQuestion }}</button>
                 <button type="button" [disabled]="busy()" (click)="removeField(field.fieldKey)">この設問を削除</button>
               </div>
             </li>
@@ -180,12 +206,31 @@
           <label><input type="checkbox" [checked]="questionRequired()" (change)="questionRequired.set($any($event.target).checked)"> 必須</label>
           <button type="submit" [disabled]="busy()">設問を追加</button>
         </form>
-        <label>版を更新する理由 <input type="text" [value]="versionReason()" (input)="versionReason.set($any($event.target).value)"></label>
+        <label>{{ copy.versionReason }}
+          <input type="text" data-testid="aq-version-reason" [value]="versionReason()"
+            (input)="versionReason.set($any($event.target).value)">
+        </label>
+        @if (previousFields().length) {
+          <label>
+            <input type="checkbox" data-testid="aq-compatible-correction" [checked]="compatibleCorrection()"
+              [disabled]="busy()" (change)="compatibleCorrection.set($any($event.target).checked)">
+            {{ copy.compatibleCorrection }}
+          </label>
+        }
+        @if (compatibleCorrection()) {
+          @if (!correctionAvailable()) {
+            <p role="status">{{ copy.incompatibleCorrection }}</p>
+          } @else if (!versionReason().trim()) {
+            <p role="status">{{ copy.correctionReasonRequired }}</p>
+          }
+        }
+        @if (invalidQuestionLabels()) { <p role="status">{{ copy.missingQuestionLabels }}</p> }
         <div class="aq-actions">
           @if (editingKind() === 'common') {
-            <button type="button" [disabled]="busy() || !fields().length" (click)="publishQuestions('common')">共通設問を公開</button>
+            <button type="button" data-testid="aq-publish-common"
+              [disabled]="busy() || !fields().length || invalidQuestionLabels() || invalidCorrection()" (click)="publishQuestions('common')">共通設問を公開</button>
           } @else {
-            <button type="button" [disabled]="busy() || !targetId()" (click)="publishQuestions('target')">この発表の追加設問を公開</button>
+            <button type="button" [disabled]="busy() || !targetId() || invalidQuestionLabels() || invalidCorrection()" (click)="publishQuestions('target')">この発表の追加設問を公開</button>
           }
           @if (editingKind() === 'common' && formId()) {
             <button type="button" [disabled]="busy()" (click)="createCampaign()">このフォームでアンケートを作る</button>

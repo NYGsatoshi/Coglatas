@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, distinctUntilChanged, forkJoin, map, Observable, of, switchMap } from 'rxjs';
@@ -44,6 +44,22 @@ interface Preview {
 function isAccessLost(error: unknown): boolean {
   const { httpStatus } = normalizeApiError(error);
   return httpStatus === 401 || httpStatus === 403 || httpStatus === 404;
+}
+
+function sameAnswerContract(previous: SurveyField, next: SurveyField): boolean {
+  if (previous.fieldKey !== next.fieldKey || previous.type !== next.type || previous.required !== next.required) return false;
+  const earlier = previous.constraints;
+  const later = next.constraints;
+  if (Boolean(earlier) !== Boolean(later)) return false;
+  if (earlier && later) {
+    const keys = new Set([...Object.keys(earlier), ...Object.keys(later)] as (keyof typeof earlier)[]);
+    if ([...keys].some(key => (earlier[key] ?? undefined) !== (later[key] ?? undefined))) return false;
+  }
+
+  const previousOptions = previous.options ?? [];
+  const nextOptions = next.options ?? [];
+  return previousOptions.length === nextOptions.length
+    && previousOptions.every((option, index) => option.optionKey === nextOptions[index].optionKey);
 }
 
 class ManagementList<T> {
@@ -127,8 +143,19 @@ export class AqManagement {
   protected readonly commonVersion = signal('');
   protected readonly versions = new ManagementList<QuestionVersion>(item => item.id, () => this.selectForm(''));
   protected readonly fields = signal<SurveyField[]>([]);
+  protected readonly invalidQuestionLabels = computed(() => this.fields().some(field =>
+    !field.label.trim() || field.options?.some(option => !option.label.trim())));
   protected readonly editingKind = signal<'common' | 'target'>('common');
-  protected readonly previousFieldKeys = signal<string[]>([]);
+  protected readonly previousFields = signal<SurveyField[]>([]);
+  protected readonly correctionAvailable = computed(() => {
+    const previous = this.previousFields();
+    const current = this.fields();
+    return previous.length > 0 && previous.length === current.length
+      && previous.every((field, index) => sameAnswerContract(field, current[index]));
+  });
+  protected readonly compatibleCorrection = signal(false);
+  protected readonly invalidCorrection = computed(() =>
+    this.compatibleCorrection() && (!this.versionReason().trim() || !this.correctionAvailable()));
   protected readonly questionLabel = signal('');
   protected readonly questionKind = signal<SurveyField['type']>('text');
   protected readonly options = signal('');
@@ -468,7 +495,8 @@ export class AqManagement {
     this.formId.set(id);
     this.versions.reset();
     this.fields.set([]);
-    this.previousFieldKeys.set([]);
+    this.previousFields.set([]);
+    this.compatibleCorrection.set(false);
     this.editingKind.set('common');
     if (!id) return;
     this.api.read<Page<QuestionVersion>>(this.versionsPath(id))
@@ -493,7 +521,8 @@ export class AqManagement {
       '公開版を読み込みました。', version => {
         this.editingKind.set('common');
         this.fields.set(version.fields);
-        this.previousFieldKeys.set(version.fields.map(field => field.fieldKey));
+        this.previousFields.set(version.fields);
+        this.compatibleCorrection.set(false);
       }, false);
   }
 
@@ -520,6 +549,67 @@ export class AqManagement {
     this.fields.update(items => items.map(item => item.fieldKey === key ? { ...item, label } : item));
   }
 
+  protected duplicateField(key: string): void {
+    if (this.busy()) return;
+    this.fields.update(fields => {
+      const index = fields.findIndex(field => field.fieldKey === key);
+      if (index < 0) return fields;
+      const field = fields[index];
+      const duplicate: SurveyField = {
+        ...field,
+        fieldKey: createCryptographicUuid(),
+        ...(field.options ? {
+          options: field.options.map(option => ({ ...option, optionKey: createCryptographicUuid() })),
+        } : {}),
+        ...(field.constraints ? { constraints: { ...field.constraints } } : {}),
+      };
+      return [...fields.slice(0, index + 1), duplicate, ...fields.slice(index + 1)];
+    });
+  }
+
+  protected renameOption(fieldKey: string, optionKey: string, label: string): void {
+    this.updateOptions(fieldKey, options =>
+      options.map(option => option.optionKey === optionKey ? { ...option, label } : option));
+  }
+
+  protected isChoiceField(field: SurveyField): boolean {
+    return field.type === 'singleChoice' || field.type === 'multipleChoice';
+  }
+
+  protected addOption(fieldKey: string): void {
+    this.updateOptions(fieldKey, options => [...options, { optionKey: createCryptographicUuid(), label: '' }]);
+  }
+
+  protected canRemoveOption(field: SurveyField): boolean {
+    const remaining = (field.options?.length ?? 0) - 1;
+    return remaining >= Math.max(1, field.constraints?.minChoices ?? 0, field.constraints?.maxChoices ?? 0);
+  }
+
+  protected removeOption(fieldKey: string, optionKey: string): void {
+    this.updateOptions(fieldKey, (options, field) => this.canRemoveOption(field)
+      ? options.filter(option => option.optionKey !== optionKey) : options);
+  }
+
+  protected moveOption(fieldKey: string, optionKey: string, offset: -1 | 1): void {
+    this.updateOptions(fieldKey, options => {
+      const index = options.findIndex(option => option.optionKey === optionKey);
+      const destination = index + offset;
+      if (index < 0 || destination < 0 || destination >= options.length) return options;
+
+      const reordered = [...options];
+      [reordered[index], reordered[destination]] = [reordered[destination], reordered[index]];
+      return reordered;
+    });
+  }
+
+  private updateOptions(fieldKey: string, update: (options: NonNullable<SurveyField['options']>, field: SurveyField) =>
+    NonNullable<SurveyField['options']>): void {
+    if (this.busy()) return;
+    this.fields.update(fields => fields.map(field => field.fieldKey === fieldKey && this.isChoiceField(field) ? {
+      ...field, options: update(field.options ?? [], field),
+    } : field));
+  }
+
   protected removeField(key: string): void {
     this.fields.update(items => items.filter(item => item.fieldKey !== key));
   }
@@ -543,7 +633,8 @@ export class AqManagement {
   protected editQuestions(kind: 'common' | 'target'): void {
     this.editingKind.set(kind);
     this.fields.set([]);
-    this.previousFieldKeys.set([]);
+    this.previousFields.set([]);
+    this.compatibleCorrection.set(false);
     this.versionReason.set('');
     if (kind !== 'target' || !this.targetId()) return;
     const target = this.targetId();
@@ -557,7 +648,8 @@ export class AqManagement {
           '発表の設問を読み込みました。', version => {
             if (this.editingKind() === 'target' && this.targetId() === target) {
               this.fields.set(version.fields);
-              this.previousFieldKeys.set(version.fields.map(field => field.fieldKey));
+              this.previousFields.set(version.fields);
+              this.compatibleCorrection.set(false);
             }
           }, false);
       },
@@ -570,17 +662,16 @@ export class AqManagement {
     const form = this.forms.items().find(item => item.id === this.formId());
     const target = this.targets.items().find(item => item.id === this.targetId());
     const version = kind === 'common' ? form?.versionNo : target?.versionNo;
-    if (!version || this.fields().some(field => !field.label.trim())) return;
+    if (!version || this.invalidQuestionLabels()) return;
     const path = kind === 'common' ? 'forms/' + aqSegment(form!.id) + '/versions'
       : 'survey-targets/' + aqSegment(target!.id) + '/question-set-versions';
-    const currentKeys = new Set(this.fields().map(field => field.fieldKey));
-    const compatibility = this.previousFieldKeys().filter(key => currentKeys.has(key))
-      .map(fieldKey => ({ previousFieldKey: fieldKey, fieldKey }));
+    if (this.invalidCorrection()) return;
     const reason = this.versionReason().trim();
+    const compatibility = this.previousFields().map(({ fieldKey }) => ({ previousFieldKey: fieldKey, fieldKey }));
     this.act(this.api.command('POST', path, {
       expectedVersionNo: version, action: 'publish', fields: this.fields(),
       ...(reason ? { changeReason: reason } : {}),
-      ...(reason && compatibility.length ? { compatibility } : {}),
+      ...(this.compatibleCorrection() ? { compatibility } : {}),
     }), '設問の版を公開しました。', () => {
       if (kind === 'common') this.selectForm(this.formId());
       this.versionReason.set('');
