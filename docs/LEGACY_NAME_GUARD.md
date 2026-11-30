@@ -1,8 +1,13 @@
 # Coglatas naming policy enforcement
 
-`LegacyNameGuard` runs on every pull request, push and merge queue event. Run it
-locally with `python scripts/ci/check-coglatas-rename.py`; run the regression suite
-with `python scripts/ci/test-coglatas-rename.py`.
+`LegacyNameGuard` runs on every pull request, ordinary branch or tag push,
+merge-group check request, and manual dispatch. Pushes to GitHub's synthetic
+`gh-readonly-queue/**` branches are excluded from the push trigger because the
+same candidate is audited by the `merge_group` run. Concurrency is isolated by
+event, and merge groups use their candidate SHA without cancelling running
+checks. The guard tests and full checkout audit remain mandatory in each run.
+Run it locally with `python scripts/ci/check-coglatas-rename.py`; run the
+regression suite with `python scripts/ci/test-coglatas-rename.py`.
 
 The policy expression `[Aa][Ii][Pp]|[Nn][Yy][Gg]` uses explicit ASCII case
 classes to detect retired product initials and every longer identifier containing
