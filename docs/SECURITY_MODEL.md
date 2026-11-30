@@ -32,7 +32,24 @@ completed queue work; it is not proof of browser receipt or access. Pending,
 processing, retry, dead-lettered and cancelled work do not qualify the handoff.
 No production authorization, cancellation or outbox behavior changes.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5d441cc6c0793cde8d7fd09682e168c36806ac3d99e1ededceedcad88c258d5c -->
+
+### Security runtime scanner state
+
+The security runtime launcher creates a private temporary directory for each
+scanner lane. Stages read validated lifecycle data from that directory and
+derive scanner paths and the target from the runtime configuration.
+
+For manual staged runs, set `COGLATAS_SECURITY_RUNTIME_STATE_DIR` to a fresh
+absolute directory created with `mktemp -d` under a trusted temporary parent.
+Pass the same directory to preparation, scanner stages, and cleanup. A single
+`all` invocation can allocate its own directory.
+
 ## Security Foundation boundary (#1117-#1121 completed; #1122 exit candidate)
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 The ProjectIDE Domain now defines immutable security subject/resource/policy/
 compiler references, separate execution/outcome types and non-authoritative
@@ -96,7 +113,10 @@ qualification record; an unqualified implementation candidate is not completion.
 - Generic login failures.
 - Configurable persisted lockout for existing users.
 - Database session records with expiry, revocation, and last-seen tracking.
-- Cookie principal validation on authenticated requests.
+- Cookie principal validation on authenticated requests rejects a cookie when
+  its role claims do not match the persisted account role, even if the session
+  has not been revoked.
+- When issuing a session for an existing account, login and invite acceptance lock the same PostgreSQL account row as system role changes. A session issued before the role change is revoked; a session issued after it uses the new role.
 - Logout and password-change session revocation behavior.
 - Suspended, archived, or deleted users cannot continue using an old cookie.
 
@@ -146,7 +166,25 @@ that is directly reachable from untrusted clients.
 
 ## Authorization
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0d9f74acf70f5b3e39118e448da775658565c1b52ac3007220b4353959318bb9 -->
+
 Controllers provide coarse `[Authorize]` checks. Resource authorization is generally implemented in application services.
+
+A Group Owner or Admin role grants management only while the actor can view the
+Group's stored parent Workspace. Workspace managers retain their existing
+authority, including the platform administrator exception on active Workspaces.
+Channel permissions inherited from Group management, Post attachment access, and
+Group or Channel announcement management use this parent access check.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+Restricted Student Record reads and export grant issuance, build, and download
+check current Workspace membership and the current parent Workspace before
+applying the field policy. An active member may retain access in a normally
+archived Workspace. Administrative archival that sets `DeletedAt` denies
+access even if membership and a previously issued grant remain in place.
 
 Form authorization reads the active, undeleted actor and the complete parent
 authority graph through a scoped untracked query boundary. Existing Forms also
@@ -168,6 +206,13 @@ Role layers:
 - `SystemRole.SystemAdmin` is a deprecated enum alias with the same numeric value.
 - `TenantUserRole.Owner/Admin` controls tenant administration.
 - Workspace, group, channel, conversation, and project roles control resource operations.
+
+Channel and Post Search share the SQL-translatable `ChannelReadScope`. An
+active Channel must belong to an active, undeleted Group in the same Workspace,
+and the caller must retain current Workspace read access before Workspace,
+Group, or Channel roles can grant visibility. Post Search derives its Channel
+IDs from that same scope, so stale GroupMember or ChannelMember rows cannot
+expose Channel metadata or Post snippets after parent access is revoked.
 
 Known limitation: controllers commonly return `400` for application authorization/not-found failures, so HTTP status semantics are inconsistent. The WPC canonical routes have a narrow full-envelope exception for Workspace capability/create and its pre-controller boundary, masked Project detail, canonical Project create/activation, and Project lifecycle conflicts; this is not a repository-wide migration.
 
@@ -254,8 +299,20 @@ participant ReadOnly changes override earlier tracked values. Canonical replies
 require a current non-deleted root in that same Conversation; the first durable
 reply requires current CanCreateThread. A soft-deleted existing reply still
 counts as durable, so it does not reset the thread to first-reply permission.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ebfdf7a730b681607b8a3d0b7ee998fc1c0c1f4868e66df9ca191641ad919560 -->
+
 These checks also precede replay of an existing client request identity. Mutable
 repository reads used by other commands retain their existing tracking behavior.
+
+Uploading or deleting an attachment owned by a WorkspaceChannel Message also
+requires current posting and Workspace contribution authority. Upload checks
+this before storing bytes and again before persisting metadata. Deletion still
+requires the existing attachment identity checks. Attachment reads retain the
+existing visibility rules.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 The existing active SystemAdmin contribution compatibility still requires
 current exact Workspace membership and authorized Conversation participation.
@@ -285,7 +342,22 @@ authorization runs; this does not promise linearizable cancellation of an event
 already past its final authorization query. Existing generic HTTP 400 denial,
 historical rows, and SEC-ARCH/specification activation holds remain unchanged.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:78658d16dd60b346c8c45916cfe3c034d7347fc800d1cffed9d75f900b32c53e -->
+
+### Attachment and artifact version metadata
+
+Attachment metadata and artifact version metadata, including versions nested in
+artifact responses, use the canonical `FileMetadata` projection after resource
+authorization. Without an explicit Confidential field grant, JSON metadata
+uses `[redacted:file]` for the filename and `null` for the uploader ID.
+Resource and version IDs remain available. File downloads use their separate
+authorization and content response.
+
 ### WPC-02B and WS-03 Workspace creation boundary
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Workspace creation is authorized against current persisted Tenant state. An
 active, non-deleted user may create in the current active Tenant when either:
@@ -554,6 +626,16 @@ error boundary uses fixed public messages, empty details, masked targets, and
 `redactionApplied`. The registered canonical `IRedactionService` is applied at
 the adopted WPC response and export boundaries after record-level
 authorization; redaction cannot widen access or substitute for that check.
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:48076376dd82a09257e1fc99fb2462c195b5ee273fc71957a8f7c78bd729d495 -->
+
+Task detail keeps the general detail policy for the aggregate and applies the
+same FileMetadata policy to its embedded file page as the dedicated Task files
+endpoint. Task read access alone does not grant access to filenames.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### Message notification preference boundary
 

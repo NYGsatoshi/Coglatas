@@ -35,8 +35,20 @@ public sealed class AuthService(
             return Result<LoginResponse>.Failure(GenericLoginError);
         }
 
+        return await unitOfWork.ExecuteInTransactionAsync(
+            token => LoginAccountAsync(request, token), cancellationToken);
+    }
+
+    private async Task<Result<LoginResponse>> LoginAccountAsync(LoginRequest request, CancellationToken cancellationToken)
+    {
         var normalizedEmail = NormalizeEmail(request.Email);
         var user = await users.GetByNormalizedEmailAsync(normalizedEmail, cancellationToken);
+        if (user is not null &&
+            (!await unitOfWork.LockAndReloadAccountAsync(user, cancellationToken) ||
+             !string.Equals(user.NormalizedEmail, normalizedEmail, StringComparison.Ordinal)))
+        {
+            user = null;
+        }
 
         if (user is not null && CanUserLogin(user))
         {
@@ -211,7 +223,10 @@ public sealed class AuthService(
         }
 
         var existingUser = await users.GetByNormalizedEmailAsync(invite.NormalizedEmail, cancellationToken);
-        if (existingUser is not null && !CanUserLogin(existingUser))
+        if (existingUser is not null &&
+            (!await unitOfWork.LockAndReloadAccountAsync(existingUser, cancellationToken) ||
+             !string.Equals(existingUser.NormalizedEmail, invite.NormalizedEmail, StringComparison.Ordinal) ||
+             !CanUserLogin(existingUser)))
         {
             return await RejectInviteAcceptanceAsync(
                 "Invite cannot be accepted for this account.",
@@ -222,6 +237,18 @@ public sealed class AuthService(
 
         if (existingUser is not null)
         {
+            NormalizeExpiredLockout(existingUser);
+            if (IsLockedOut(existingUser))
+            {
+                return await RejectInviteAcceptanceAsync(GenericInviteError, "AccountLocked", invite, cancellationToken);
+            }
+
+            if (!passwordHasher.VerifyPassword(existingUser.PasswordHash, password))
+            {
+                ApplyFailedLogin(existingUser);
+                return await RejectInviteAcceptanceAsync(GenericInviteError, "InvalidCredentials", invite, cancellationToken);
+            }
+
             await unitOfWork.LockInviteAcceptanceMembershipsAsync(
                 invite.TenantId,
                 invite.WorkspaceId,
@@ -245,6 +272,8 @@ public sealed class AuthService(
             {
                 return await RejectInviteAcceptanceAsync(GenericInviteError, "WorkspaceMembershipUnavailable", invite, cancellationToken);
             }
+
+            ResetFailedLoginState(existingUser);
         }
 
         return await AcceptInviteCoreAsync(invite, existingUser, displayName, password, cancellationToken);
@@ -605,12 +634,12 @@ public sealed class AuthService(
             "account:view"
         };
 
-        if (role is SystemRole.Admin or SystemRole.PlatformAdmin or SystemRole.SystemAdmin)
+        if (role is SystemRole.Admin or SystemRole.PlatformAdmin)
         {
             capabilities.Add("audit:view");
         }
 
-        if (role is SystemRole.PlatformAdmin or SystemRole.SystemAdmin)
+        if (role is SystemRole.PlatformAdmin)
         {
             capabilities.Add("admin:access");
             capabilities.Add("invite:read");

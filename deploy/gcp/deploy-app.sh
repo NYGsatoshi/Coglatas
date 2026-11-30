@@ -3,7 +3,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 APP_DIR="${APP_DIR:-/opt/coglatas}"
-REPO_URL="${REPO_URL:-https://github.com/NYGsatoshi/Coglatas.git}"
+REPO_URL="${REPO_URL:-https://github.com/Coglatate/Coglatas.git}"
 BRANCH="${BRANCH:-main}"
 COMPOSE="${COMPOSE:-docker compose}"
 
