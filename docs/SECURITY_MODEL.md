@@ -96,7 +96,9 @@ qualification record; an unqualified implementation candidate is not completion.
 - Generic login failures.
 - Configurable persisted lockout for existing users.
 - Database session records with expiry, revocation, and last-seen tracking.
-- Cookie principal validation on authenticated requests.
+- Cookie principal validation on authenticated requests rejects a cookie when
+  its role claims do not match the persisted account role, even if the session
+  has not been revoked.
 - Logout and password-change session revocation behavior.
 - Suspended, archived, or deleted users cannot continue using an old cookie.
 
