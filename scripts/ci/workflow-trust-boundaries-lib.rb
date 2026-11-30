@@ -123,6 +123,9 @@ class WorkflowTrustValidator
 
   def initialize(root)
     @root = Pathname.new(root).expand_path
+    if root.include?("..") || root.include?("/") || root.include?("\\")
+      raise "Invalid path: path traversal detected in #{root}"
+    end
     @findings = []
     @documents = {}
     @allowlist = []
