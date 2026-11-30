@@ -3,6 +3,8 @@ name: Publication Readiness
 on:
   workflow_dispatch:
   pull_request: # Required check: intentionally unfiltered.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: ["main"]
 
@@ -36,6 +38,8 @@ jobs:
             scripts/ci/verify-mvp-a-final-checks.py \
             scripts/ci/test-mvp-a-final-checks.py
           ruby scripts/ci/test-workflow-trust-boundaries-upper-bound.rb
+          python3 scripts/ci/test-required-pr-checks.py
+          python3 -B scripts/ci/test-setup-main-merge-queue.py
           python3 scripts/ci/test-publication-readiness.py
           python3 scripts/ci/test-ubuntu-hosted-runner-pins.py
           python3 scripts/ci/test_github_action_pins.py
@@ -58,6 +62,7 @@ jobs:
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
           set -euo pipefail
           # With no --log-opts, Gitleaks scans --all local refs. Full-history
@@ -70,6 +75,9 @@ jobs:
               exit 1
             }
             scan_log_opts="${merge_base}..${PR_HEAD_SHA}"
+          elif [[ "$GITHUB_EVENT_NAME" == "merge_group" ]]; then
+            git merge-base --is-ancestor "$MERGE_GROUP_BASE_SHA" "$GITHUB_SHA"
+            scan_log_opts="${MERGE_GROUP_BASE_SHA}..${GITHUB_SHA}"
           fi
           set +e
           docker run --rm \
