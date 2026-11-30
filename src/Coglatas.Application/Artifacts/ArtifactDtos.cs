@@ -53,7 +53,7 @@ public sealed record ArtifactVersionResponse(
     string OriginalFileName,
     string ContentType,
     long FileSize,
-    Guid UploadedByUserId,
+    Guid? UploadedByUserId,
     string? ChangeNote,
     DateTimeOffset CreatedAt,
     DateTimeOffset? DeletedAt);

@@ -5,7 +5,6 @@ import copy
 import datetime as dt
 import io
 import json
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,15 +13,11 @@ import zipfile
 
 from test_performance_db_campaign import ROOT, manifest, identity, group, rehash, campaign, approval, PerformanceContractError
 
-HISTORICAL_REPOSITORY = "NYGsatoshi/Coglatas"
+REPOSITORY = "Coglatate/Coglatas"
 
 
 class AssignmentTransitionTests(unittest.TestCase):
     def setUp(self):
-        # The mocked approval URLs and API use the repository recorded in the historical fixture.
-        repository = patch.dict(os.environ, {"GITHUB_REPOSITORY": HISTORICAL_REPOSITORY})
-        repository.start()
-        self.addCleanup(repository.stop)
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
@@ -36,11 +31,11 @@ class AssignmentTransitionTests(unittest.TestCase):
         workflow = self.root / campaign.WORKFLOW
         workflow.parent.mkdir(parents=True)
         workflow.write_bytes((ROOT / campaign.WORKFLOW).read_bytes())
-        self.rule_reference = "https://github.com/NYGsatoshi/Coglatas/issues/1105#issuecomment-789"
+        self.rule_reference = "https://github.com/Coglatate/Coglatas/issues/1105#issuecomment-789"
         self.policy = {"schemaVersion": 1, "ruleVersion": campaign.ASSIGNMENT_RULE_VERSION,
                        "decisionProposalHeadSha": "d" * 40,
                        "authorization": {"approver": "reviewer", "reference": self.rule_reference, "approvedAtUtc": "2026-10-05T00:04:00Z"}}
-        self.rule_review = {"user": {"login": "reviewer"}, "created_at": "2026-10-05T00:04:00Z", "updated_at": "2026-10-05T00:04:00Z",
+        self.rule_review = {"user": {"id": 285141121, "login": "reviewer"}, "created_at": "2026-10-05T00:04:00Z", "updated_at": "2026-10-05T00:04:00Z",
                             "body": "OWNER_RULE_APPROVAL_RECORDED\nRULE_VERSION " + campaign.ASSIGNMENT_RULE_VERSION + "\n" + "d" * 40}
         self.artifact = {"id": 77, "name": "perf05-campaign-" + self.predecessor["campaignId"], "digest": "sha256:" + "e" * 64,
                          "workflowRunId": self.declaration["workflowRunId"]}
@@ -51,7 +46,7 @@ class AssignmentTransitionTests(unittest.TestCase):
         self.value["createdAtUtc"] = "2026-10-05T01:00:00Z"
         self.value["expiresAtUtc"] = "2026-10-07T01:00:00Z"
         self.value["authorization"] |= {"cause": campaign.ASSIGNMENT_CAUSE, "supersedesCampaignId": self.predecessor["campaignId"],
-                                       "reference": "https://github.com/NYGsatoshi/Coglatas/issues/606#issuecomment-456"}
+                                       "reference": "https://github.com/Coglatate/Coglatas/issues/606#issuecomment-456"}
         self.value["environmentAssignmentTransition"] = {"ruleVersion": campaign.ASSIGNMENT_RULE_VERSION, "ruleSourceSha": self.rule_sha,
                                                         "ruleApprovalReference": self.rule_reference, "predecessorArtifact": self.artifact.copy(),
                                                         "predecessorRawGroupsSha256": "f" * 64}
@@ -78,9 +73,9 @@ class AssignmentTransitionTests(unittest.TestCase):
         self.value["environmentAssignmentTransition"]["predecessorRawGroupsSha256"] = campaign.digest(self.groups)
 
     def api(self, repository, path):
-        self.assertEqual(HISTORICAL_REPOSITORY, repository)
+        self.assertEqual(REPOSITORY, repository)
         if path == "":
-            return {"owner": {"login": "reviewer"}}
+            return {"id": 1261244608, "owner": {"type": "Organization", "login": "Coglatate"}}
         if path == "/issues/comments/789":
             return self.rule_review
         raise AssertionError("Unexpected API endpoint")
@@ -314,33 +309,42 @@ class AssignmentTransitionTests(unittest.TestCase):
 
     def test_unapproved_rule_and_late_edit_cannot_authorize(self):
         for edit in ({"body": "NOT APPROVED\n" + "d" * 40}, {"updated_at": "2026-10-05T01:00:00Z"},
-                     {"user": {"login": "another-user"}}):
+                     {"user": {"login": "another-user"}}, {"user": {"login": "reviewer", "id": 999}}):
             with self.subTest(edit=edit), patch.dict(self.rule_review, edit):
                 with self.assertRaisesRegex(PerformanceContractError, "owner-approval-missing-or-late"):
-                    campaign.validate_assignment_policy(self.policy, repository=HISTORICAL_REPOSITORY, api=self.api)
+                    campaign.validate_assignment_policy(self.policy, repository=REPOSITORY, api=self.api)
 
-    def test_review_cannot_use_a_different_repository_path(self):
-        for repository in ("Coglatate/Coglatas", "someone/Coglatas"):
-            with self.subTest(repository=repository):
-                reference = self.rule_reference.replace(HISTORICAL_REPOSITORY, repository)
-                with self.assertRaisesRegex(PerformanceContractError, "assignment-owner-reference-invalid"):
-                    campaign.review_comment(HISTORICAL_REPOSITORY, reference, self.api)
+    def test_assignment_rule_rejects_another_repository_with_the_same_reviewer(self):
+        def api(repository, path):
+            return {"id": 999} if not path else self.api(repository, path)
+
+        with self.assertRaisesRegex(PerformanceContractError, "assignment-repository-identity-invalid"):
+            campaign.validate_assignment_policy(self.policy, repository=REPOSITORY, api=api)
+
+    def test_retained_rule_resolves_the_original_comment_on_the_transferred_repository(self):
+        reference = "https://github.com/NYGsatoshi/Coglatas/issues/1105#issuecomment-6016721971"
+        calls = []
+        campaign.review_comment(REPOSITORY, reference, lambda repo, path: calls.append((repo, path)))
+        self.assertEqual([(REPOSITORY, "/issues/comments/6016721971")], calls)
+        for invalid in (reference.replace("6016721971", "111"), "https://github.com/foreign/Coglatas/issues/1105#issuecomment-6016721971"):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(PerformanceContractError, "owner-reference-invalid"):
+                campaign.review_comment(REPOSITORY, invalid, self.api)
 
     def test_new_campaign_requires_positive_exact_owner_authorization(self):
-        review = {"user": {"login": "reviewer"}, "created_at": "2026-10-05T01:00:30Z", "updated_at": "2026-10-05T01:00:30Z",
+        review = {"user": {"id": 285141121, "login": "reviewer"}, "created_at": "2026-10-05T01:00:30Z", "updated_at": "2026-10-05T01:00:30Z",
                   "body": "APPROVED_PREMEASUREMENT\nCAMPAIGN_ID " + self.value["campaignId"] + "\nMANIFEST_SHA256 " + campaign.digest(self.value)}
         run = {"created_at": "2026-10-05T01:01:00Z"}
-        campaign.validate_transition_review(self.value, review, run, "reviewer")
+        campaign.validate_transition_review(self.value, review, run)
         narrative = copy.deepcopy(review)
         narrative["body"] += "\n- predecessor result remains REJECTED historical evidence"
-        campaign.validate_transition_review(self.value, narrative, run, "reviewer")
+        campaign.validate_transition_review(self.value, narrative, run)
         for edit in ({"body": "NOT APPROVED " + self.value["campaignId"] + " " + campaign.digest(self.value)},
-                     {"updated_at": "2026-10-05T01:02:00Z"}, {"user": {"login": "another-user"}},
+                     {"updated_at": "2026-10-05T01:02:00Z"}, {"user": {"login": "another-user"}}, {"user": {"login": "reviewer", "id": 999}},
                      {"body": review["body"] + "\nREVOKED"}, {"body": review["body"] + "\nREJECTED successor"},
                      {"body": review["body"].replace(self.value["campaignId"], "foreign-campaign")}):
             with self.subTest(edit=edit), patch.dict(review, edit):
                 with self.assertRaisesRegex(PerformanceContractError, "explicit-owner-premeasurement-approval-missing"):
-                    campaign.validate_transition_review(self.value, review, run, "reviewer")
+                    campaign.validate_transition_review(self.value, review, run)
 
     def test_failed_archive_reader_never_changes_baseline_success_requirement(self):
         raw_stream = io.BytesIO()
@@ -356,10 +360,10 @@ class AssignmentTransitionTests(unittest.TestCase):
                     "path": campaign.WORKFLOW, "run_attempt": 1, "status": "completed", "conclusion": "failure",
                     "created_at": self.declaration["runCreatedAtUtc"]}
         with self.assertRaisesRegex(PerformanceContractError, "workflow-provenance-invalid"):
-            approval.trusted_artifact(HISTORICAL_REPOSITORY, {"artifact": artifact}, self.declaration, api)
+            approval.trusted_artifact(REPOSITORY, {"artifact": artifact}, self.declaration, api)
         with patch.object(approval.urllib.request, "build_opener") as opener, patch.dict(approval.os.environ, {"GH_TOKEN": "synthetic-test"}):
             opener.return_value.open.return_value.__enter__.return_value.read.return_value = raw_stream.getvalue()
-            self.assertEqual(self.documents, approval.trusted_failed_artifact(HISTORICAL_REPOSITORY, artifact, self.declaration, api))
+            self.assertEqual(self.documents, approval.trusted_failed_artifact(REPOSITORY, artifact, self.declaration, api))
 
 class ZeroCaptureRecoveryTests(unittest.TestCase):
     def setUp(self):
@@ -372,12 +376,12 @@ class ZeroCaptureRecoveryTests(unittest.TestCase):
         self.consumed["authorization"] |= {
             "cause": campaign.ASSIGNMENT_CAUSE,
             "supersedesCampaignId": "db-campaign-intel-predecessor",
-            "reference": "https://github.com/NYGsatoshi/Coglatas/issues/606#issuecomment-1001",
+            "reference": "https://github.com/Coglatate/Coglatas/issues/606#issuecomment-1001",
         }
         self.consumed["environmentAssignmentTransition"] = {
             "ruleVersion": campaign.ASSIGNMENT_RULE_VERSION,
             "ruleSourceSha": "a" * 40,
-            "ruleApprovalReference": "https://github.com/NYGsatoshi/Coglatas/issues/1105#issuecomment-1002",
+            "ruleApprovalReference": "https://github.com/Coglatate/Coglatas/issues/1105#issuecomment-1002",
             "predecessorArtifact": {
                 "id": 77,
                 "name": "perf05-campaign-db-campaign-intel-predecessor",
@@ -394,7 +398,7 @@ class ZeroCaptureRecoveryTests(unittest.TestCase):
         self.recovery["authorization"] |= {
             "cause": campaign.RECOVERY_CAUSE,
             "supersedesCampaignId": self.consumed["campaignId"],
-            "reference": "https://github.com/NYGsatoshi/Coglatas/issues/606#issuecomment-1003",
+            "reference": "https://github.com/Coglatate/Coglatas/issues/606#issuecomment-1003",
         }
         self.recovery["premeasurementRecovery"] = {
             "ruleVersion": campaign.RECOVERY_RULE_VERSION,

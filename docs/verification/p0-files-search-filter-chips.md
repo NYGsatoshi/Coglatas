@@ -25,6 +25,16 @@ readable, then constrains direct Workspace Attachments, applies filename/type/
 modified/uploader predicates, and only then pages the result. Revoked or
 mismatched Workspaces contribute zero rows and zero count.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0cba0eb51053c47944d704631dcfb81701e8b6bf4f3225643874abae5c76b30a -->
+
+File result titles and author display names retain the Confidential classification
+of filenames and uploader display names. The response redacts these values unless
+the field policy explicitly permits Confidential metadata, including in mixed search results.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 The Angular adapter rejects the complete projection, including its count, when
 any row has a non-File type, mismatched Workspace, malformed identity, or an
 invalid paging envelope. It never maps `snippet`, storage keys, internal paths,
