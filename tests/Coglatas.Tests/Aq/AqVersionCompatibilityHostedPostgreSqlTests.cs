@@ -7,6 +7,7 @@ using Coglatas.Tests.PostgreSql;
 using Coglatas.Web.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using AdmissionHost = Coglatas.Tests.PostgreSql.ConversationAdmissionHostedHttpTests.AdmissionHost;
 
 namespace Coglatas.Tests.Aq;
@@ -290,6 +291,218 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             Assert.Equal("choice-copy", Assert.Single(fields[1].GetProperty("options").EnumerateArray()).GetProperty("optionKey").GetString());
             Assert.True(!current.TryGetProperty("compatibility", out var compatibility) || compatibility.ValueKind == JsonValueKind.Null);
         });
+
+    [PostgreSqlFact]
+    public Task RestorationAndRevisionCheckedArchivalPreserveDraftsPublishedHistoryAndAnswers() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            var draftRoute = $"{Core}/forms/{survey.Definition.Id:D}/question-draft";
+            var targetDraftRoute = $"{Core}/survey-targets/{survey.Target.Id:D}/question-draft";
+            var publicRoute = "/api/v1/public/surveys/" + survey.EntryCode;
+            var restore = new { expectedVersionNo = 0, restoreFromVersionId = survey.Common.Id };
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            var published = await GetDataAsync(guest, publicRoute);
+            var accepted = await SubmitAsync(guest, publicRoute, published, "restoration-history", 2, HttpStatusCode.Created);
+            var sourceSnapshot = survey.Common.SnapshotJson;
+
+            await host.LoginAsync();
+            using (var unauthorized = await SendAsync(host.Client, HttpMethod.Put, draftRoute, restore))
+                await ReadAsync(unauthorized, HttpStatusCode.NotFound);
+            using (var archiveDenied = await SendAsync(host.Client, HttpMethod.Put, draftRoute,
+                new { expectedVersionNo = 1, archive = true }))
+                await ReadAsync(archiveDenied, HttpStatusCode.NotFound);
+            await GrantAuthoringAsync(database, host, project, editOnly: true);
+            using (var stale = await SendAsync(host.Client, HttpMethod.Put, draftRoute,
+                new { expectedVersionNo = 1, restoreFromVersionId = survey.Common.Id }))
+                await ReadAsync(stale, HttpStatusCode.Conflict);
+            using (var wrongScope = await SendAsync(host.Client, HttpMethod.Put, targetDraftRoute, restore))
+                await ReadAsync(wrongScope, HttpStatusCode.NotFound);
+
+            using var created = await SendAsync(host.Client, HttpMethod.Put, draftRoute, restore);
+            var draft = (await ReadAsync(created, HttpStatusCode.OK)).GetProperty("data");
+            Assert.Equal(1, draft.GetProperty("revision").GetInt64());
+            Assert.True(draft.GetProperty("archiveEnabled").GetBoolean());
+            var rating = draft.GetProperty("questions")[0].GetProperty("field");
+            Assert.Equal("rating", rating.GetProperty("fieldKey").GetString());
+            Assert.Equal("Raiting", rating.GetProperty("label").GetString());
+
+            using var edit = await SendAsync(host.Client, HttpMethod.Patch, draftRoute + "/questions", new
+            {
+                expectedVersionNo = 1,
+                field = new { fieldKey = "rating", label = "An existing edit", type = "number", required = true }
+            });
+            var editedDraft = (await ReadAsync(edit, HttpStatusCode.OK)).GetProperty("data");
+            Assert.Equal(2, editedDraft.GetProperty("revision").GetInt64());
+
+            using (var conflict = await SendAsync(host.Client, HttpMethod.Put, draftRoute, restore))
+                await ReadAsync(conflict, HttpStatusCode.Conflict);
+            Assert.Equal(editedDraft.GetRawText(), (await GetDataAsync(host.Client, draftRoute)).GetRawText());
+
+            using (var staleArchive = await SendAsync(host.Client, HttpMethod.Put, draftRoute,
+                new { expectedVersionNo = 1, archive = true }))
+                await ReadAsync(staleArchive, HttpStatusCode.Conflict);
+            Assert.Equal(editedDraft.GetRawText(), (await GetDataAsync(host.Client, draftRoute)).GetRawText());
+            using var archive = await SendAsync(host.Client, HttpMethod.Put, draftRoute,
+                new { expectedVersionNo = 2, archive = true });
+            Assert.Equal(0, (await ReadAsync(archive, HttpStatusCode.OK)).GetProperty("data").GetProperty("revision").GetInt64());
+            Assert.Equal(0, (await GetDataAsync(host.Client, draftRoute)).GetProperty("revision").GetInt64());
+
+            using var restoredAgain = await SendAsync(host.Client, HttpMethod.Put, draftRoute, restore);
+            var replacement = (await ReadAsync(restoredAgain, HttpStatusCode.OK)).GetProperty("data");
+            Assert.Equal(3, replacement.GetProperty("revision").GetInt64());
+            Assert.Equal("Raiting", replacement.GetProperty("questions")[0].GetProperty("field").GetProperty("label").GetString());
+            using (var staleQuestion = await SendAsync(host.Client, HttpMethod.Patch, draftRoute + "/questions", new
+            {
+                expectedVersionNo = 2,
+                field = new { fieldKey = "rating", label = "Stale editor", type = "number", required = true }
+            }))
+                await ReadAsync(staleQuestion, HttpStatusCode.Conflict);
+            Assert.Equal(replacement.GetRawText(), (await GetDataAsync(host.Client, draftRoute)).GetRawText());
+
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var archived = await db.Set<SurveyQuestionDraft>().SingleAsync(x =>
+                x.FormDefinitionId == survey.Definition.Id && x.ArchivedAtUtc != null);
+            var active = await db.Set<SurveyQuestionDraft>().SingleAsync(x =>
+                x.FormDefinitionId == survey.Definition.Id && x.ArchivedAtUtc == null);
+            Assert.NotEqual(archived.Id, active.Id);
+            Assert.Equal(2, archived.Revision);
+            Assert.Equal("An existing edit", archived.ReadQuestions()[0].Field.Label);
+            var archiveAudit = await db.Set<AuditLog>().SingleAsync(x => x.Action == "aq.form.draft.archive");
+            Assert.Equal(host.Actor.Id, archiveAudit.ActorUserId);
+            using var archiveMetadata = JsonDocument.Parse(Assert.IsType<string>(archiveAudit.MetadataJson));
+            Assert.Equal(archived.Id, archiveMetadata.RootElement.GetProperty("draftId").GetGuid());
+            Assert.Equal(archived.Revision, archiveMetadata.RootElement.GetProperty("draftRevision").GetInt64());
+            Assert.Equal(sourceSnapshot, (await db.Set<FormVersion>().SingleAsync(x => x.Id == survey.Common.Id)).SnapshotJson);
+            Assert.Equal(published.GetRawText(), (await GetDataAsync(guest, publicRoute)).GetRawText());
+            Assert.Equal(accepted.GetRawText(), (await SubmitAsync(guest, publicRoute, published, "restoration-history", 2,
+                HttpStatusCode.Created)).GetRawText());
+            Assert.Single(await db.Set<FormSubmission>().Where(x => x.FormVersionId == survey.Common.Id).ToListAsync());
+            var restoreAudits = await db.Set<AuditLog>().Where(x => x.Action == "aq.form.draft.restore")
+                .OrderByDescending(x => x.CreatedAt).ToListAsync();
+            Assert.Equal(2, restoreAudits.Count);
+            Assert.All(restoreAudits, audit => Assert.Equal(host.Actor.Id, audit.ActorUserId));
+            using var metadata = JsonDocument.Parse(Assert.IsType<string>(restoreAudits[0].MetadataJson));
+            Assert.Equal(survey.Common.Id, metadata.RootElement.GetProperty("sourceVersionId").GetGuid());
+
+            var sourceTarget = await db.Set<SurveyTarget>().SingleAsync(x => x.Id == survey.Target.Id);
+            var composed = await db.Set<PublishedSurveySchema>().SingleAsync(x => x.Id == sourceTarget.PublishedSchemaId);
+            using var target = await SendAsync(host.Client, HttpMethod.Put, targetDraftRoute,
+                new { expectedVersionNo = 0, restoreFromVersionId = composed.TargetQuestionSetVersionId });
+            var targetDraft = (await ReadAsync(target, HttpStatusCode.OK)).GetProperty("data");
+            Assert.Equal(1, targetDraft.GetProperty("revision").GetInt64());
+            Assert.Empty(targetDraft.GetProperty("questions").EnumerateArray());
+        }, enableDraftArchival: true);
+
+    [PostgreSqlFact]
+    public Task DraftArchivalIsDisabledByDefaultAndPreservesTheActiveDraft() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            await GrantAuthoringAsync(database, host, project, editOnly: true);
+            await host.LoginAsync();
+            var draftRoute = $"{Core}/forms/{survey.Definition.Id:D}/question-draft";
+            using var create = await SendAsync(host.Client, HttpMethod.Put, draftRoute,
+                new { expectedVersionNo = 0, restoreFromVersionId = survey.Common.Id });
+            var draft = (await ReadAsync(create, HttpStatusCode.OK)).GetProperty("data");
+            Assert.False(draft.GetProperty("archiveEnabled").GetBoolean());
+            var revision = draft.GetProperty("revision").GetInt64();
+
+            using var archive = await SendAsync(host.Client, HttpMethod.Put, draftRoute,
+                new { expectedVersionNo = revision, archive = true });
+            await ReadAsync(archive, HttpStatusCode.Conflict);
+            Assert.Equal(draft.GetRawText(), (await GetDataAsync(host.Client, draftRoute)).GetRawText());
+
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var saved = await db.Set<SurveyQuestionDraft>().SingleAsync(x => x.FormDefinitionId == survey.Definition.Id);
+            Assert.Null(saved.ArchivedAtUtc);
+            Assert.False(await db.Set<AuditLog>().AnyAsync(x => x.Action == "aq.form.draft.archive"));
+        });
+
+    [PostgreSqlFact]
+    public Task DraftArchivalMigrationKeepsLegacyDraftReadableAndWritableBeforeActivation() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            await GrantAuthoringAsync(database, host, project, editOnly: true);
+            await host.LoginAsync();
+            const string predecessor = "20261129092355_AddPublishedSurveyCompanions";
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database, predecessor);
+
+            var legacy = SurveyQuestionDraft.CreateFromPublication(survey.Definition, survey.Common);
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                INSERT INTO survey_question_drafts ("Id", "TenantId", "FormDefinitionId", "Revision", "QuestionsJson")
+                VALUES (@id, @tenant, @form, @revision, CAST(@questions AS jsonb))
+                """, ("id", legacy.Id), ("tenant", legacy.TenantId), ("form", survey.Definition.Id),
+                ("revision", legacy.Revision), ("questions", legacy.QuestionsJson));
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
+
+            var draftRoute = $"{Core}/forms/{survey.Definition.Id:D}/question-draft";
+            var migrated = await GetDataAsync(host.Client, draftRoute);
+            Assert.Equal(legacy.Revision, migrated.GetProperty("revision").GetInt64());
+            Assert.False(migrated.GetProperty("archiveEnabled").GetBoolean());
+            Assert.Equal("Raiting", migrated.GetProperty("questions")[0].GetProperty("field").GetProperty("label").GetString());
+
+            using var edit = await SendAsync(host.Client, HttpMethod.Patch, draftRoute + "/questions", new
+            {
+                expectedVersionNo = legacy.Revision,
+                field = new { fieldKey = "rating", label = "Edited after migration", type = "number", required = true }
+            });
+            await ReadAsync(edit, HttpStatusCode.OK);
+
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database, predecessor);
+            Assert.Equal(legacy.Revision + 1, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database,
+                """SELECT "Revision" FROM survey_question_drafts WHERE "Id" = @id""", ("id", legacy.Id)));
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
+            Assert.Equal(legacy.Revision + 1, (await GetDataAsync(host.Client, draftRoute)).GetProperty("revision").GetInt64());
+        });
+
+    [PostgreSqlFact]
+    public Task DraftArchivalAndEditRaceHasOneWinnerAndDowngradePreservesArchives() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            await GrantAuthoringAsync(database, host, project, editOnly: true);
+            await host.LoginAsync();
+            var draftRoute = $"{Core}/forms/{survey.Definition.Id:D}/question-draft";
+            var restore = new { expectedVersionNo = 0, restoreFromVersionId = survey.Common.Id };
+            using (var create = await SendAsync(host.Client, HttpMethod.Put, draftRoute, restore))
+                await ReadAsync(create, HttpStatusCode.OK);
+
+            var archiveAttempt = SendAsync(host.Client, HttpMethod.Put, draftRoute,
+                new { expectedVersionNo = 1, archive = true });
+            var editAttempt = SendAsync(host.Client, HttpMethod.Patch, draftRoute + "/questions", new
+            {
+                expectedVersionNo = 1,
+                field = new { fieldKey = "rating", label = "Concurrent edit", type = "number", required = true }
+            });
+            await Task.WhenAll(archiveAttempt, editAttempt);
+            using var archive = await archiveAttempt;
+            using var edit = await editAttempt;
+            if (archive.StatusCode == HttpStatusCode.OK)
+            {
+                await ReadAsync(edit, HttpStatusCode.Conflict);
+            }
+            else
+            {
+                await ReadAsync(archive, HttpStatusCode.Conflict);
+                await ReadAsync(edit, HttpStatusCode.OK);
+                using var retry = await SendAsync(host.Client, HttpMethod.Put, draftRoute,
+                    new { expectedVersionNo = 2, archive = true });
+                await ReadAsync(retry, HttpStatusCode.OK);
+            }
+
+            var downgrade = await Assert.ThrowsAsync<PostgresException>(() => PostgreSqlMigrationTestDatabase.MigrateAsync(
+                database, "20261129092355_AddPublishedSurveyCompanions"));
+            Assert.Contains("Cannot downgrade AQ drafts", downgrade.MessageText);
+            using var restored = await SendAsync(host.Client, HttpMethod.Put, draftRoute, restore);
+            var newRevision = (await ReadAsync(restored, HttpStatusCode.OK)).GetProperty("data").GetProperty("revision").GetInt64();
+            Assert.Equal(archive.StatusCode == HttpStatusCode.OK ? 2 : 3, newRevision);
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            Assert.Single(await db.Set<SurveyQuestionDraft>().Where(x =>
+                x.FormDefinitionId == survey.Definition.Id && x.ArchivedAtUtc != null).ToListAsync());
+            Assert.Single(await db.Set<AuditLog>().Where(x => x.Action == "aq.form.draft.archive").ToListAsync());
+        }, enableDraftArchival: true);
 
     [PostgreSqlFact]
     public Task SavedDraftsRetainIndependentEditsAndLeavePublishedSchemaUnchanged() =>
