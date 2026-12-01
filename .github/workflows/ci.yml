@@ -61,6 +61,11 @@ jobs:
       - name: Test required-check topology parser
         run: python3 scripts/ci/test-required-pr-checks.py
 
+      - name: Test PR Security build admission and routing
+        run: |
+          python3 -B scripts/ci/test-pr-security-build-evidence.py
+          bash scripts/ci/test-route-main-ci-changes.sh
+
       - name: Test SEC-ARCH execution evidence false-green controls
         run: python3 -B scripts/ci/test_sec_arch_evidence.py
 
@@ -135,6 +140,13 @@ jobs:
     timeout-minutes: 60
     outputs:
       built: ${{ steps.scope.outputs.built }}
+      security_build_id: ${{ steps.publish-dotnet.outputs.artifact-id }}
+      security_build_digest: ${{ steps.publish-dotnet.outputs.artifact-digest }}
+      security_build_tar_digest: ${{ steps.package-dotnet.outputs.security_tar_digest }}
+      security_build_source: ${{ steps.package-dotnet.outputs.security_source }}
+      security_build_attempt: ${{ steps.package-dotnet.outputs.security_attempt }}
+      security_build_sdk: ${{ steps.package-dotnet.outputs.security_sdk }}
+      security_build_platform: ${{ steps.package-dotnet.outputs.security_platform }}
       backend: ${{ needs.changes.outputs.backend }}
       backend_ef: ${{ needs.changes.outputs.backend_ef }}
       backend_tests: ${{ needs.changes.outputs.backend_tests }}
@@ -193,6 +205,9 @@ jobs:
         run: dotnet build Coglatas.slnx --configuration Release --no-restore --disable-build-servers -m:1
 
       - name: Package shared .NET build outputs
+        id: package-dotnet
+        env:
+          SECURITY_RUNTIME_REQUIRED: ${{ needs.changes.outputs.security_compose }}
         if: steps.scope.outputs.built == 'true'
         shell: bash
         run: |
@@ -218,8 +233,18 @@ jobs:
             "${build_dirs[@]}"
 
           du -h "$RUNNER_TEMP/dotnet-release-build.tar"
+          if [[ "$SECURITY_RUNTIME_REQUIRED" == "true" ]]; then
+            {
+              printf 'security_tar_digest=%s\n' "$(sha256sum "$RUNNER_TEMP/dotnet-release-build.tar" | cut -d ' ' -f1)"
+              printf 'security_source=%s\n' "$source_sha"
+              printf 'security_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
+              printf 'security_sdk=%s\n' "$(dotnet --version)"
+              printf 'security_platform=%s\n' "$RUNNER_OS/$RUNNER_ARCH"
+            } >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Publish shared .NET build artifact
+        id: publish-dotnet
         if: steps.scope.outputs.built == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
@@ -901,6 +926,9 @@ jobs:
     needs: dotnet-build
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
 
     env:
       POSTGRES_DB: coglatas
@@ -921,15 +949,57 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Bind exact same-run Security build producer
+        if: needs.dotnet-build.outputs.security_compose == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCER_ARTIFACT_ID: ${{ needs.dotnet-build.outputs.security_build_id }}
+          PRODUCER_ATTEMPT: ${{ needs.dotnet-build.outputs.security_build_attempt }}
+          PRODUCER_ZIP_DIGEST: ${{ needs.dotnet-build.outputs.security_build_digest }}
+          PRODUCER_SOURCE: ${{ needs.dotnet-build.outputs.security_build_source }}
+          PRODUCER_SDK: ${{ needs.dotnet-build.outputs.security_build_sdk }}
+          PRODUCER_PLATFORM: ${{ needs.dotnet-build.outputs.security_build_platform }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          AVMIG_REQUIRED: ${{ needs.dotnet-build.outputs.avmig_contract }}
+        run: |
+          set -euo pipefail
+          test "$AVMIG_REQUIRED" = true
+          [[ "$PRODUCER_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$PRODUCER_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          metadata="$(mktemp -d "$RUNNER_TEMP/security-build-metadata.XXXXXXXX")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$metadata/run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$PRODUCER_ATTEMPT/jobs?per_page=100" > "$metadata/jobs.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$PRODUCER_ARTIFACT_ID" > "$metadata/artifact.json"
+          unset GH_TOKEN
+          python3 -B scripts/ci/pr_security_build_evidence.py metadata "$metadata"
+
+      - name: Download exact same-run Security build
+        if: needs.dotnet-build.outputs.security_compose == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.dotnet-build.outputs.security_build_id }}
+          path: ${{ runner.temp }}/security-dotnet-build
+          digest-mismatch: error
+
+      - name: Admit Security build and prepare prebuilt image context
+        if: needs.dotnet-build.outputs.security_compose == 'true'
+        shell: bash
+        env:
+          PRODUCER_TAR_DIGEST: ${{ needs.dotnet-build.outputs.security_build_tar_digest }}
+          PRODUCER_SOURCE: ${{ needs.dotnet-build.outputs.security_build_source }}
+        run: python3 -B scripts/ci/pr_security_build_evidence.py restore "$RUNNER_TEMP/security-dotnet-build" "$RUNNER_TEMP/security-runtime-context"
+
       - name: Download redistributed .NET build for security contract
-        if: needs.dotnet-build.outputs.avmig_contract == 'true'
+        if: needs.dotnet-build.outputs.avmig_contract == 'true' && needs.dotnet-build.outputs.security_compose != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dotnet-release-build
           path: ${{ runner.temp }}/security-dotnet-build
 
       - name: Restore redistributed .NET build for security contract
-        if: needs.dotnet-build.outputs.avmig_contract == 'true'
+        if: needs.dotnet-build.outputs.avmig_contract == 'true' && needs.dotnet-build.outputs.security_compose != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -1105,7 +1175,9 @@ jobs:
         run: |
           set -euo pipefail
           image="coglatas-security-runtime:${GITHUB_SHA}"
-          docker build --file infra/docker/security-runtime.Dockerfile --tag "$image" .
+          docker build --platform linux/amd64 \
+            --file "$GITHUB_WORKSPACE/infra/docker/security-runtime-prebuilt.Dockerfile" \
+            --tag "$image" "$RUNNER_TEMP/security-runtime-context"
           printf 'COGLATAS_SECURITY_RUNTIME_IMAGE=%s\n' "$image" >> "$GITHUB_ENV"
 
       - name: Run isolated security runtime lanes in parallel

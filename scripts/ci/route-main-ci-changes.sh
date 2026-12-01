@@ -619,7 +619,7 @@ while IFS= read -r path; do
   # Runtime/API/harness changes require both deterministic contracts and the
   # live authenticated Core/Schemathesis/ZAP stacks before PR merge.
   case "$path" in
-    src/Coglatas.Application/*|src/Coglatas.Domain/*|src/Coglatas.Infrastructure/*|src/Coglatas.Web/*|scripts/security/*|scripts/ci/run-security-runtime-smoke.sh|scripts/ci/run-security-runtime-parallel.sh|scripts/ci/generate-security-openapi-contract.sh|infra/docker/security-runtime.Dockerfile|.dockerignore|.config/*)
+    src/Coglatas.Application/*|src/Coglatas.Domain/*|src/Coglatas.Infrastructure/*|src/Coglatas.Web/*|scripts/security/*|scripts/ci/run-security-runtime-smoke.sh|scripts/ci/run-security-runtime-parallel.sh|scripts/ci/generate-security-openapi-contract.sh|infra/docker/security-runtime.Dockerfile|infra/docker/security-runtime-prebuilt.Dockerfile|scripts/ci/pr_security_build_evidence.py|scripts/ci/test-pr-security-build-evidence.py|.dockerignore|.config/*)
       security=true
       security_compose=true
       ;;
