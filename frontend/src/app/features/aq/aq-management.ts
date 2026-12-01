@@ -7,6 +7,7 @@ import { AqApi, ManageableEventCandidate, Page, SurveyField, aqSegment } from '.
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
+import { AqParticipantEditor } from './aq-participant-editor';
 
 interface EventSettings {
   nameMode: 'anonymous' | 'optionalName' | 'requiredName';
@@ -108,7 +109,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [RouterLink, DatePipe],
+  imports: [RouterLink, DatePipe, AqParticipantEditor],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })
@@ -121,6 +122,7 @@ export class AqManagement {
   private presentationEditTrigger: HTMLButtonElement | null = null;
   protected readonly data = signal<EventManagement | null>(null);
   protected readonly presentations = new ManagementList<Presentation>(item => item.presentation.id, () => this.clearEventAccess());
+  protected readonly participantPresentation = signal<{ id: string; title: string; projectId: string } | null>(null);
   protected readonly campaigns = new ManagementList<Campaign>(item => item.id, () => this.clearEventAccess());
   protected readonly targets = new ManagementList<Target>(item => item.id, () => this.selectTarget(''));
   protected readonly approvals = new ManagementList<Approval>(item => item.invitation.id);
@@ -171,6 +173,7 @@ export class AqManagement {
     ).subscribe(id => {
       this.id = id;
       this.cancelPresentationEdit();
+      this.participantPresentation.set(null);
       this.projectId.set('');
       this.selectForm('');
       this.preview.set(null);
@@ -275,6 +278,7 @@ export class AqManagement {
     ++this.generation;
     this.cancelPresentationEdit();
     this.data.set(null);
+    this.participantPresentation.set(null);
     this.busy.set(false);
     this.projectId.set('');
     this.preview.set(null);
@@ -427,6 +431,13 @@ export class AqManagement {
     const { httpStatus } = normalizeApiError(error);
     if (httpStatus === 409) this.presentationConflict.set(true);
     if (isAccessLost(error)) this.clearEventAccess();
+  }
+
+  protected editParticipants(presentation: Presentation['presentation']): void {
+    const projectId = this.projectId();
+    if (projectId && !this.busy() && !this.participantPresentation()) {
+      this.participantPresentation.set({ id: presentation.id, title: presentation.title, projectId });
+    }
   }
 
   protected rotateProgram(): void {
