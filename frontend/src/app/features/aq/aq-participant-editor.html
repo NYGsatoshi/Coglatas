@@ -1,0 +1,61 @@
+<section class="aq-panel aq-grid" aria-labelledby="aq-participant-heading">
+  <h3 #heading id="aq-participant-heading" tabindex="-1">{{ copy.edit }} · {{ title() }}</h3>
+  @if (working()) { <p role="status">{{ copy.working }}</p> }
+  @if (saved()) { <p role="status">{{ copy.saved }}</p> }
+  @if (failed()) {
+    <p role="alert">{{ conflict() ? copy.conflict : copy.failed }}</p>
+    <button type="button" data-testid="aq-participant-reload" [disabled]="working()" (click)="load()">{{ copy.reload }}</button>
+  }
+  @if (current(); as settings) {
+    <form (submit)="save($event)">
+      <fieldset [disabled]="working()">
+        <legend>{{ copy.current }}</legend>
+        <ul class="aq-list">
+          @for (assignment of settings.assignments; track assignment.personRef + '/' + assignment.role) {
+            <li>
+              {{ personLabel(assignment.personRef) }} · {{ copy.roles[assignment.role] }}
+              <button type="button" data-testid="aq-remove-participant" (click)="removeAssignment(assignment)">{{ copy.remove }}</button>
+            </li>
+          }
+          @for (pending of settings.pendingPresenters; track pending.pendingRosterRef) {
+            <li>
+              {{ copy.pending }} · {{ pending.pendingRosterRef }}
+              <button type="button" data-testid="aq-remove-pending-presenter" (click)="removePending(pending.pendingRosterRef)">{{ copy.remove }}</button>
+            </li>
+          }
+          @if (!settings.assignments.length && !settings.pendingPresenters.length) { <li>{{ copy.none }}</li> }
+        </ul>
+      </fieldset>
+      <fieldset [disabled]="working()">
+        <legend>{{ copy.add }}</legend>
+        @if (directoryFailed()) {
+          <p role="alert">{{ copy.directoryFailed }}</p>
+        } @else {
+          <label>{{ copy.search }}
+            <input type="search" data-testid="aq-participant-search" [value]="query()"
+              (input)="changeSearch($any($event.target).value)" (keydown.enter)="$event.preventDefault()">
+          </label>
+          <label>{{ copy.person }}
+            <select data-testid="aq-participant-person" [value]="selectedPerson()" (change)="selectedPerson.set($any($event.target).value)">
+              <option value="">{{ copy.select }}</option>
+              @for (person of matches().slice(0, 50); track person.userId) {
+                <option [value]="person.userId">{{ personLabel(person.userId) }}</option>
+              }
+            </select>
+          </label>
+          @if (matches().length > 50) { <p>{{ copy.refineSearch }}</p> }
+          <label>{{ copy.role }}
+            <select data-testid="aq-participant-role" [value]="selectedRole()" (change)="selectedRole.set($any($event.target).value)">
+              <option value="presenter">{{ copy.roles.presenter }}</option>
+              <option value="reviewer">{{ copy.roles.reviewer }}</option>
+            </select>
+          </label>
+          <button type="button" data-testid="aq-add-participant" [disabled]="!selectedPerson()" (click)="add()">{{ copy.add }}</button>
+        }
+      </fieldset>
+      <p>{{ copy.confirm }}</p>
+      <button type="submit" data-testid="aq-save-participants" [disabled]="working() || conflict() || !changed()">{{ copy.save }}</button>
+    </form>
+  }
+  <button type="button" [disabled]="working()" (click)="closed.emit()">{{ copy.close }}</button>
+</section>

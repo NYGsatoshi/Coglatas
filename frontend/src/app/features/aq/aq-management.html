@@ -5,6 +5,10 @@
   @if (failed()) { <p role="alert">操作を完了できませんでした。アクセス権や現在の設定を確認してください。</p> }
   @if (outcome()) { <p role="status">{{ outcome() }}</p> }
   <button type="button" data-testid="aq-refresh-management" [disabled]="busy()" (click)="load()">更新</button>
+  @if (participantPresentation(); as row) {
+    <app-aq-participant-editor [presentationId]="row.id" [projectId]="row.projectId" [title]="row.title"
+      (closed)="participantPresentation.set(null)" (accessLost)="load()" />
+  }
   @if (!busy() && !failed() && !data()) {
     <h2>受付の初期設定</h2>
     <form (submit)="initializeReception($event)">
@@ -74,6 +78,9 @@
             <button #editTrigger type="button" data-testid="aq-edit-presentation" [disabled]="busy() || !!presentationEdit()"
               [attr.aria-label]="copy.presentationEdit + ' · ' + row.presentation.title"
               (click)="beginPresentationEdit(row, editTrigger)">{{ copy.presentationEdit }}</button>
+            <button type="button" data-testid="aq-assign-participants" [disabled]="busy() || !projectId() || !!participantPresentation()"
+              [attr.aria-label]="copy.participants.edit + ' · ' + row.presentation.title"
+              (click)="editParticipants(row.presentation)">{{ copy.participants.edit }}</button>
           </li>
         } @empty { <li>発表はまだ登録されていません。</li> }
       </ul>

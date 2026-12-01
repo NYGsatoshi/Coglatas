@@ -13,6 +13,7 @@ describe('AqManagement workspace navigation', () => {
       options: [{ optionKey: 'a', label: 'Option A' }, { optionKey: 'b', label: 'Option B' }] },
   ];
   const command = vi.fn();
+  const memberReader = vi.fn(() => of([]));
   function readDefault(path: string): Observable<unknown> {
     switch (path) {
       case 'events/event/feedback-settings':
@@ -36,10 +37,11 @@ describe('AqManagement workspace navigation', () => {
   beforeEach(() => {
     command.mockReset();
     read.mockReset();
+    memberReader.mockClear();
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'manage/:eventId', component: AqManagement }]),
-        { provide: AqApi, useValue: { read, command, eventScope: () => of({ projectId: 'project' }) } },
+        { provide: AqApi, useValue: { read, command, eventScope: () => of({ projectId: 'project' }), projectWorkspaceMembers: memberReader } },
       ],
     });
   });
@@ -366,6 +368,52 @@ describe('AqManagement workspace navigation', () => {
     expect(root.textContent).not.toContain(first.presentation.title);
     expect(root.textContent).not.toContain(second.presentation.title);
     expect(root.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
+  it('opens the selected presentation’s participant editor and clears it on event navigation', async () => {
+    read.mockImplementation(path => {
+      switch (path) {
+        case 'events/event/presentations':
+          return of({ items: [{ presentation: { id: 'talk', title: 'Selected presentation' }, versionNo: 1 }] });
+        case 'presentations/talk/participants':
+          return of({ versionNo: 1, assignments: [], pendingPresenters: [] });
+        default:
+          return readDefault(path);
+      }
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    harness.routeNativeElement!.querySelector<HTMLButtonElement>('[data-testid="aq-assign-participants"]')!.click();
+    harness.detectChanges();
+    expect(harness.routeNativeElement!.querySelector('app-aq-participant-editor')?.textContent).toContain('Selected presentation');
+    expect(read).toHaveBeenCalledWith('presentations/talk/participants');
+    expect(memberReader).toHaveBeenCalledWith('project');
+
+    await harness.navigateByUrl('/manage/other');
+    expect(harness.routeNativeElement!.querySelector('app-aq-participant-editor')).toBeNull();
+  });
+
+  it('revalidates the event when participant access is denied and removes the protected workspace on event denial', async () => {
+    let revoked = false;
+    read.mockImplementation(path => {
+      switch (path) {
+        case 'events/event/presentations':
+          return revoked ? throwError(() => new HttpErrorResponse({ status: 404 }))
+            : of({ items: [{ presentation: { id: 'talk', title: 'Previously visible presentation' }, versionNo: 1 }] });
+        case 'presentations/talk/participants':
+          revoked = true;
+          return throwError(() => new HttpErrorResponse({ status: 404 }));
+        default:
+          return readDefault(path);
+      }
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    harness.routeNativeElement!.querySelector<HTMLButtonElement>('[data-testid="aq-assign-participants"]')!.click();
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect(read.mock.calls.filter(([path]) => path === 'events/event/presentations')).toHaveLength(2);
+    expect(memberReader).not.toHaveBeenCalled();
+    expect(harness.routeNativeElement!.textContent).not.toContain('Previously visible presentation');
   });
 
   it('persists explicit public-field choices and only lets an existing restricted name field be removed', async () => {
