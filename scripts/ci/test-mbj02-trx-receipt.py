@@ -39,13 +39,13 @@ def fixture(required, assembly):
         child(definition, 'TestMethod', className=klass, name=method, codeBase=str(assembly))
         child(entries, 'TestEntry', testId=tid, executionId=eid, testListId=lid)
     summary = child(root, 'ResultSummary', outcome='Completed')
-    child(summary, 'Counters', **{k: str(8 if k in ['total', 'passed', 'executed'] else 0) for k in mbj.COUNTERS})
+    child(summary, 'Counters', **{k: str(len(required) if k in ['total', 'passed', 'executed'] else 0) for k in mbj.COUNTERS})
     return root
 
 
 def serialize(tree):
     # The pre-existing checker expects the VSTest default namespace, not a
-    # prefixed serializer. This mirrors the real eight-fact producer format.
+    # prefixed serializer. This mirrors the real VSTest producer format.
     ET.register_namespace('', mbj.NS[1:-1])
     ET.indent(tree)
     return ET.tostring(tree, encoding='utf-8', xml_declaration=True)
@@ -85,19 +85,24 @@ class ReceiptTests(unittest.TestCase):
     def receipt(self, exit_code=0):
         return mbj.projection(self.root, self.private, self.ident, exit_code)
 
-    def fail(self):
+    def assert_receipt_fails(self):
         self.assertEqual('FAIL', self.receipt()['status'])
 
-    def test_positive_requires_all_eight_exact_results_and_real_checker(self):
+    def test_positive_requires_all_ten_exact_results_and_real_checker(self):
         value = self.receipt()
         self.assertEqual('PASS', value['status'])
         self.assertEqual('VERIFIED', value['verification'])
-        self.assertEqual(8, len(value['facts']))
+        self.assertEqual(10, len(value['facts']))
         self.assertTrue(all(n['outcome'] == 'PASS' for n in value['facts']))
         self.assertEqual(180006, value['postgresServerVersionNum'])
         self.assertEqual(mbj.digest(self.assembly.read_bytes()), value['testAssemblySha256'])
         self.assertNotIn(CANARY, json.dumps(value))
         self.assertLess(len(json.dumps(value)), 16384)
+
+    def test_complete_historical_eight_result_receipt_is_rejected(self):
+        self.tree = fixture(self.required[:8], self.assembly)
+        self.write_trx()
+        self.assertEqual('INVALID_EVIDENCE', self.receipt()['verification'])
 
     def test_exact_subset_superset_duplicate_and_renamed_tests_fail(self):
         original = copy.deepcopy(self.tree)
@@ -115,7 +120,7 @@ class ReceiptTests(unittest.TestCase):
                 else:
                     results[0].set('testName', results[0].get('testName') + ('Extra' if mode == 'suffix' else '.Other'))
                 self.write_trx()
-                self.fail()
+                self.assert_receipt_fails()
 
     def test_definition_entry_and_id_linkage_fail_closed(self):
         original = copy.deepcopy(self.tree)
@@ -136,7 +141,7 @@ class ReceiptTests(unittest.TestCase):
                 if mode == 'storage': defs[0].set('storage', '/private/other.dll')
                 if mode == 'codebase': mbj.one(defs[0], 'TestMethod').set('codeBase', '/private/other.dll')
                 self.write_trx()
-                self.fail()
+                self.assert_receipt_fails()
 
     def test_failure_and_skip_outcomes_cannot_inherit_green_counters(self):
         result = mbj.one(self.tree, 'Results')[0]
@@ -144,24 +149,24 @@ class ReceiptTests(unittest.TestCase):
             with self.subTest(outcome=outcome):
                 result.set('outcome', outcome)
                 self.write_trx()
-                self.fail()
+                self.assert_receipt_fails()
 
     def test_real_failed_result_is_projected_without_error_body(self):
         mbj.one(self.tree, 'Results')[0].set('outcome', 'Failed')
         summary = mbj.one(self.tree, 'ResultSummary')
         summary.set('outcome', 'Failed')
-        mbj.one(summary, 'Counters').attrib.update(passed='7', failed='1')
+        mbj.one(summary, 'Counters').attrib.update(passed=str(len(self.required) - 1), failed='1')
         self.write_trx()
         self.save('test-exit.json', {'exitCode': 1})
         value = self.receipt(1)
         self.assertEqual('TEST_FAILED', value['verification'])
-        self.assertEqual(['FAIL'] + ['PASS'] * 7, [n['outcome'] for n in value['facts']])
+        self.assertEqual(['FAIL'] + ['PASS'] * (len(self.required) - 1), [n['outcome'] for n in value['facts']])
         self.assertNotIn(CANARY, json.dumps(value))
 
     def test_valid_skipped_result_is_recorded_and_cannot_pass(self):
         mbj.one(self.tree, 'Results')[0].set('outcome', 'NotExecuted')
         mbj.one(mbj.one(self.tree, 'ResultSummary'), 'Counters').attrib.update(
-            passed='7', executed='7', notExecuted='1')
+            passed=str(len(self.required) - 1), executed=str(len(self.required) - 1), notExecuted='1')
         self.write_trx()
         value = self.receipt()
         self.assertEqual('TEST_FAILED', value['verification'])
@@ -176,11 +181,11 @@ class ReceiptTests(unittest.TestCase):
                 counters = mbj.one(mbj.one(self.tree, 'ResultSummary'), 'Counters')
                 counters.set(key, '999')
                 self.write_trx()
-                self.fail()
+                self.assert_receipt_fails()
         self.tree = original
         mbj.one(self.tree, 'ResultSummary').set('outcome', 'Failed')
         self.write_trx()
-        self.fail()
+        self.assert_receipt_fails()
 
     def test_malformed_xml_namespace_dtd_entity_and_size_fail_without_disclosure(self):
         for payload in [b'', b'<bad>', serialize(self.tree).replace(mbj.NS[1:-1].encode(), b'other'),
@@ -202,7 +207,7 @@ class ReceiptTests(unittest.TestCase):
                 with self.assertRaises((mbj.Invalid, UnicodeError)):
                     mbj.parse_trx(payload, self.required, [self.assembly])
                 self.trx.write_bytes(payload)
-                self.fail()
+                self.assert_receipt_fails()
 
     def test_invalid_json_metadata_shapes_fail_closed(self):
         for filename in ['context.json', 'test-exit.json']:
@@ -210,7 +215,7 @@ class ReceiptTests(unittest.TestCase):
             for value in [None, True, 1, 'private', [], [{}]]:
                 with self.subTest(filename=filename, shape=type(value).__name__):
                     self.save(filename, value)
-                    self.fail()
+                    self.assert_receipt_fails()
             (self.private / filename).write_bytes(original)
 
     def test_missing_trx_dll_postgres_and_state_fail(self):
@@ -218,7 +223,7 @@ class ReceiptTests(unittest.TestCase):
             with self.subTest(file=path.name):
                 contents = path.read_bytes()
                 path.unlink()
-                self.fail()
+                self.assert_receipt_fails()
                 path.write_bytes(contents)
 
     def test_nonzero_test_exit_never_uses_an_old_pass(self):
@@ -227,7 +232,7 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual('FAIL', value['status'])
         self.assertEqual(27, value['testExitCode'])
 
-    def test_acceptance_failure_distinct_from_eight_fact_verification(self):
+    def test_acceptance_failure_distinct_from_fixed_fact_verification(self):
         value = self.receipt(19)
         self.assertEqual('VERIFIED', value['verification'])
         self.assertEqual('FAIL', value['status'])
@@ -238,16 +243,16 @@ class ReceiptTests(unittest.TestCase):
                            ('startedNs', time.time_ns() + 100000000000), ('extra', CANARY)]:
             with self.subTest(key=key):
                 self.save('context.json', {**self.context, key: value})
-                self.fail()
+                self.assert_receipt_fails()
         self.save('context.json', self.context)
         os.utime(self.trx, ns=(1, 1))
-        self.fail()
+        self.assert_receipt_fails()
 
     def test_mismatched_invalid_or_private_postgres_value_fails(self):
         for value in ['170001', CANARY, '180006\n180006', 'true', '']:
             with self.subTest(value=value):
                 (self.private / 'postgres-after.txt').write_text(value)
-                self.fail()
+                self.assert_receipt_fails()
 
     def test_symlink_raw_and_assembly_refused(self):
         for path in [self.trx, self.assembly]:
@@ -257,7 +262,7 @@ class ReceiptTests(unittest.TestCase):
                 other.write_bytes(data)
                 path.unlink()
                 path.symlink_to(other)
-                self.fail()
+                self.assert_receipt_fails()
                 path.unlink()
                 path.write_bytes(data)
 

@@ -44,3 +44,18 @@ PR #1417 first-attempt Performance contract run `40242532585`, attempt 1, job `1
 The fixture now copies the actual producer, fixed manifest and existing verifier into its own committed synthetic checkout and binds evidence identity to that checkout. Its Docker mock supplies an explicitly synthetic eight-result TRX, a marker test assembly, and fixed PostgreSQL version replies at the existing simulated phases. The real producer and consumer execute without bypasses. These fixtures perform no .NET, PostgreSQL, browser or image execution and provide no real backend acceptance credit.
 
 All 44 pre-existing test methods, assertions and expected exit codes remain unchanged. One added protocol control checks current synthetic source/run identity and actual receipt publication for success, browser-probe failure 22, and missing-TRX rejection. The failure case retains eight verified synthetic outcomes while preserving overall `FAIL` and exit 22; the missing-TRX case cannot become a successful receipt. Passing synthetic controls do not waive the failed first-attempt run or qualify the independent protected execution.
+
+## Account-generation fact alignment
+
+Product #2409 added two facts to the unchanged `Scope=Issue527` selection.
+They verify that an outdated account snapshot cannot issue a login or invite
+session and that a session missed by the bulk revocation query cannot
+authenticate. On Main `8aae1a6b36c03f3ab67bbaa109f50a9e4d195da8`, the hosted
+runner and PostgreSQL tests exited successfully, while the fixed receipt
+rejected the expanded TRX. The published receipt recorded
+`INVALID_EVIDENCE` before per-fact reconciliation.
+
+The current manifest requires the original eight exact names plus both
+account-generation facts. The strict linkage and counter checks, additional
+required-name checker, and synthetic fixtures now agree on ten results.
+The original evidence above remains bound to its eight-fact source.

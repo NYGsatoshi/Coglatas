@@ -313,7 +313,7 @@ class AcceptanceImageReuseTests(unittest.TestCase):
         summary = child(document, "ResultSummary", outcome="Completed")
         counters = ("total executed passed failed error timeout aborted inconclusive passedButRunAborted "
                     "notRunnable notExecuted disconnected warning completed inProgress pending").split()
-        child(summary, "Counters", **{key: "8" if key in ("total", "executed", "passed") else "0" for key in counters})
+        child(summary, "Counters", **{key: str(len(names)) if key in ("total", "executed", "passed") else "0" for key in counters})
         ET.indent(document)
         trx = root / "mbj02-explicitly-synthetic.trx"
         trx.write_bytes(ET.tostring(document, encoding="utf-8", xml_declaration=True))
