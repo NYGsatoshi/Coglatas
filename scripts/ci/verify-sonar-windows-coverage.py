@@ -11,6 +11,8 @@ import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 
+from ci_safe_xml import parse_xml_bytes
+
 ROOT = Path(__file__).resolve().parents[2]
 ASSEMBLIES = {
     "Coglatas.Domain": "src/Coglatas.Domain",
@@ -46,7 +48,7 @@ def owned_bytes(root: Path, relative: str) -> bytes:
 def parse_xml(raw: bytes) -> ET.Element:
     if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
         raise ValueError("XML declarations are forbidden")
-    return ET.fromstring(raw)
+    return parse_xml_bytes(raw)
 
 
 def native_report(folder: Path) -> tuple[str, list[str]]:
