@@ -155,7 +155,7 @@ describe('AQ historical answer labels', () => {
     }
   });
 
-  it.each(['json', 'xlsx'])('prepares an authorized aggregate and obtains a keyed grant before saving %s', async format => {
+  it.each(['csv', 'json', 'xlsx'])('prepares an authorized aggregate and obtains a keyed grant before saving %s', async format => {
     const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-aq-export');
     let filename = '';
     const linkClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
@@ -172,7 +172,12 @@ describe('AQ historical answer labels', () => {
       harness.detectChanges();
       button(format.toUpperCase() + 'を確認・保存')!.click();
       expect(command).toHaveBeenNthCalledWith(1, 'POST', 'presentations/presentation/feedback-export',
-        expect.objectContaining({ mode: 'aggregate' }), expect.any(String));
+        {
+          mode: 'aggregate',
+          columns: ['questionLabel', 'responseCount', 'eligibleDenominator', 'choiceLabel', 'choiceCount',
+            'numericMean', 'numericMedian', 'numericLowerQuartile', 'numericUpperQuartile',
+            'numericPopulationStandardDeviation', 'numericModes', 'numericFrequencies'],
+        }, expect.any(String));
       expect(command).toHaveBeenNthCalledWith(2, 'POST', 'presentation-feedback-exports/export/download-grants',
         {}, expect.any(String));
       expect(download).toHaveBeenCalledWith('presentation-feedback-exports/export/download-grants/grant/content', { format });
