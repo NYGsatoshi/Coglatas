@@ -103,7 +103,8 @@ public sealed class ConversationAdmissionHostedHttpTests
             ILoggerProvider? logProvider = null,
             IReadOnlyDictionary<string, string?>? configurationOverrides = null,
             Action<RateLimiterOptions>? configureRateLimiting = null,
-            IClock? clock = null)
+            IClock? clock = null,
+            bool seedLegacyUsers = false)
         {
             var temporaryRoot = Path.Combine(Path.GetTempPath(), "coglatas-admission-http", Guid.NewGuid().ToString("N"));
             var keyPath = Path.Combine(temporaryRoot, "keys");
@@ -174,7 +175,7 @@ public sealed class ConversationAdmissionHostedHttpTests
                 BaseAddress = new Uri(address)
             };
             var host = new AdmissionHost(app, client, temporaryRoot);
-            await host.SeedAsync();
+            await host.SeedAsync(seedLegacyUsers);
             client.DefaultRequestHeaders.Add("X-Tenant-Slug", host.Tenant.Slug);
             return host;
         }
@@ -221,7 +222,7 @@ public sealed class ConversationAdmissionHostedHttpTests
                 .ExecuteUpdateAsync(update => update.SetProperty(member => member.Status, TenantUserStatus.Suspended));
         }
 
-        private async Task SeedAsync()
+        private async Task SeedAsync(bool seedLegacyUsers)
         {
             await using var scope = app.Services.CreateAsyncScope();
             var currentTenant = scope.ServiceProvider.GetRequiredService<CurrentTenantService>();
@@ -236,7 +237,16 @@ public sealed class ConversationAdmissionHostedHttpTests
             Tenant = new Tenant { Name = "Admission HTTP", DisplayName = "Admission HTTP", Slug = $"admission-http-{Guid.NewGuid():N}" };
             var foreignTenant = new Tenant { Name = "Foreign HTTP", DisplayName = "Foreign HTTP", Slug = $"foreign-http-{Guid.NewGuid():N}" };
             db.Tenants.AddRange(Tenant, foreignTenant);
-            db.Users.AddRange(Actor, Recipient, ForeignRecipient, OtherWorkspaceRecipient);
+            if (seedLegacyUsers)
+            {
+                await PostgreSqlMigrationTestDatabase.InsertPreSessionGenerationUsersAsync(
+                    db, Actor, Recipient, ForeignRecipient, OtherWorkspaceRecipient);
+            }
+            else
+            {
+                db.Users.AddRange(Actor, Recipient, ForeignRecipient, OtherWorkspaceRecipient);
+            }
+
             await db.SaveChangesAsync();
             currentTenant.SetTenant(Tenant.Id, Tenant.Slug);
             Workspace = new Workspace { Name = "Admission HTTP workspace", Slug = $"http-workspace-{Guid.NewGuid():N}", CreatedByUserId = Actor.Id };

@@ -30,6 +30,10 @@ ubuntu-26.04 comparison jobs are not prohibited.
 
 ## Static enforcement
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:694d53cf04a06d44cb5607321e63edbab9c1b9b172a16db67047d463313c844a -->
+
 The Publication Readiness check now tests and enforces
 scripts/ci/check-ubuntu-hosted-runner-pins.py. It rejects implicit
 ubuntu-latest in any workflow outside os-portability.yml, including a
@@ -37,6 +41,12 @@ matrix entry or dynamic expression. Tests cover direct, matrix, portable,
 pinned, and explicitly qualified runner selections. The workflow trust
 registry recognizes ubuntu-24.04 and the bounded CodeQL fallback while
 retaining the portability expression and hosted labels.
+
+The workflow trust validator applies the pull request and review runner and
+checkout restrictions to every local reusable workflow reachable from those
+events, including calls made by another reusable workflow.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 No workflow trigger, permissions, required check, timeout, skip, retry,
 security threshold, release gate, production base image or

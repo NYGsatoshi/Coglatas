@@ -50,13 +50,15 @@ export async function runFilesLifecycle(context: FilesLifecycleContext): Promise
     expect(matches, 'Real search returns the same logical FileObject').toHaveLength(1);
     const [searchMatch] = matches;
     expect(searchMatch.workspaceId).toBe(workspaceId);
-    expect(searchMatch.title).toBe(fileName);
-    // SearchSnippet projects title; canonical inventory/FileMetadata redacts it.
+    // Search results now apply the same confidential filename policy as inventory.
+    expect(searchMatch.title).toBe('[redacted:file]');
+    expect(searchMatch.authorDisplayName).toBe('[redacted:confidential]');
+    expect(searchMatch.sizeBytes).toBe(content.byteLength);
     const searchAction = fileRowAction(page, fileObjectId);
     await expect(searchAction).toBeVisible();
-    await expect(searchAction).toHaveAccessibleName(fileName);
+    await expect(searchAction).toHaveAccessibleName(fileActionName('[redacted:file]'));
     await searchAction.click();
-    await expect(inspector.getByRole('heading', { name: fileName, exact: true })).toBeVisible();
+    await expect(inspector.getByRole('heading', { name: '[redacted:file]', exact: true })).toBeVisible();
     await page.getByTestId('files-search-clear').click();
     evidence.searchSucceeded = true;
   });

@@ -38,6 +38,7 @@ public sealed class SearchController(ISearchService search) : ControllerBase
     public async Task<IActionResult> Search([FromQuery] SearchRequest request, CancellationToken cancellationToken)
     {
         var result = await search.SearchAsync(request, cancellationToken);
+        // The typed response lets canonical redaction classify file aliases per item, including mixed results.
         return result.IsSuccess
             ? Ok(CanonicalRedactionProjection.Apply(
                 HttpContext,
