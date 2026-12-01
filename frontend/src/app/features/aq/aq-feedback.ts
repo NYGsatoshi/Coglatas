@@ -831,11 +831,11 @@ export class AqFeedbackDetail {
   }
 }
 
-export function bindFeedbackRefresh(refresh: () => void, presentationId?: () => string): void {
+export function bindFeedbackRefresh(refresh: () => void, presentationId?: () => string, clear = refresh): void {
   const realtime = inject(RealtimeFacade);
   const destroy = inject(DestroyRef);
   const key = createLocalOpaqueId('aq');
-  destroy.onDestroy(realtime.registerProtectedStateClearer(key, refresh));
+  destroy.onDestroy(realtime.registerProtectedStateClearer(key, clear));
   destroy.onDestroy(realtime.registerCatchUp(key, refresh));
   merge(fromEvent(document, 'visibilitychange'), interval(30_000)).pipe(
     filter(() => document.visibilityState === 'visible'),

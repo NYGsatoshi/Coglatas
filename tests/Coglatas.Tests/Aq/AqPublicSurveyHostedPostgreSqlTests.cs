@@ -372,7 +372,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 
     private static async Task<SeededSurvey> SeedAsync(
         string database, AdmissionHost host, Project project, ActivityEvent activity, bool presenterFeedbackFixture = false,
-        SurveyField? additionalQuestion = null, Guid? existingSettingsId = null, Guid? existingCampaignId = null)
+        SurveyField? additionalQuestion = null, Guid? existingSettingsId = null, Guid? existingCampaignId = null,
+        Guid? existingPresentationId = null)
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         var settings = existingSettingsId is { } settingsId
@@ -391,8 +392,9 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             ? FormDefinition.Create(activity.TenantId, host.Actor.Id, null, null,
                 project.Id, FormPurpose.Survey, "Synthetic audience feedback")
             : await db.Set<FormDefinition>().SingleAsync(row => row.Id == campaign.FormDefinitionId);
-        var presentation = Presentation.Create(activity, "Synthetic presentation", "Unselected room",
-            activity.StartsAt, activity.EndsAt);
+        var presentation = existingPresentationId is { } presentationId
+            ? await db.Set<Presentation>().SingleAsync(row => row.Id == presentationId && row.EventId == activity.Id)
+            : Presentation.Create(activity, "Synthetic presentation", "Unselected room", activity.StartsAt, activity.EndsAt);
         if (campaign is null)
         {
             campaign = SurveyCampaign.Create(activity, project, definition);
@@ -416,8 +418,10 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 
         if (existingCampaignId is null)
             db.AddRange(definition, campaign, common);
-        db.AddRange(presentation, target, extra);
-        if (presenterFeedbackFixture)
+        db.AddRange(target, extra);
+        if (existingPresentationId is null)
+            db.Add(presentation);
+        if (presenterFeedbackFixture && existingPresentationId is null)
         {
             var membership = await db.WorkspaceMembers.SingleAsync(row =>
                 row.TenantId == project.TenantId && row.WorkspaceId == project.WorkspaceId && row.UserId == host.Actor.Id);
@@ -429,7 +433,9 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         target.Publish(target.VersionNo, schema);
         if (existingSettingsId is null)
             db.Add(SurveyPublicCode.ForProgram(settings, AqPublicSurveyService.Hash(programCode), null));
-        db.AddRange(SurveyProgramEntry.Select(presentation, target), publicTarget);
+        if (existingPresentationId is null)
+            db.Add(SurveyProgramEntry.Select(presentation, target));
+        db.Add(publicTarget);
         await db.SaveChangesAsync();
 
         return new SeededSurvey(programCode, targetCode, settings.Id, presentation.Id, target.Id, schema.Id,
