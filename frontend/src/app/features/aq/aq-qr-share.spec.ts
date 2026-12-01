@@ -141,6 +141,59 @@ describe('AqQrShare', () => {
     expect(root.querySelector('app-aq-project-link-share [role=alert]')).not.toBeNull();
   });
 
+  it.each(['unchanged', 'rotated', 'stale revision'])(
+    'posts only the same Event program URL from the current scope (%s)', outcome => {
+      const channel = { id: 'channel', workspaceId: 'workspace', projectId: 'project', type: 1,
+        title: 'Project channel', isArchived: false };
+      const program = (code: string) => ({
+        title: 'Event program',
+        pngBase64: png,
+        programUrl: 'https://example.test/app/aq/events/' + code.repeat(64),
+      });
+      const response = new Subject<ReturnType<typeof program>>();
+      const messaging = {
+        listConversations: vi.fn(() => of({ items: [channel] })),
+        getConversation: vi.fn(() => of({ ...channel, isLocked: false,
+          members: [{ userId: 'operator', canRead: true, canPost: true }] })),
+        sendMessage: vi.fn(() => of({ id: 'message', conversationId: channel.id,
+          workspaceId: channel.workspaceId, body: program('a').programUrl })),
+      };
+      TestBed.overrideProvider(MessagingApi, { useValue: messaging });
+      TestBed.overrideProvider(AuthSessionFacade, { useValue: {
+        currentTenant: () => ({ tenantId: 'tenant', isAvailable: true }), currentUser: () => ({ userId: 'operator' }),
+      } });
+      TestBed.overrideProvider(ActiveWorkspaceFacade, { useValue: { activeWorkspace: () => ({ id: 'workspace' }) } });
+      read.mockReturnValueOnce(of(program('a'))).mockReturnValueOnce(response);
+      fixture = TestBed.createComponent(AqQrShare);
+      fixture.componentRef.setInput('eventId', 'event-a');
+      fixture.componentRef.setInput('projectId', channel.projectId);
+      fixture.detectChanges();
+      const root = fixture.nativeElement as HTMLElement;
+      button(root, 'Coglatasで共有').click();
+      fixture.detectChanges();
+      const destination = root.querySelector('select')!;
+      destination.value = channel.id;
+      destination.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+      expect(messaging.sendMessage).not.toHaveBeenCalled();
+      button(root, '公開リンクを送信').click();
+      expect(read.mock.calls).toEqual([
+        ['events/event-a/program-code/qr-share'],
+        ['events/event-a/program-code/qr-share'],
+      ]);
+
+      if (outcome === 'stale revision') fixture.componentRef.setInput('programRevision', 2);
+      response.next(outcome === 'rotated' ? program('b') : program('a'));
+
+      if (outcome === 'unchanged') {
+        expect(messaging.sendMessage).toHaveBeenCalledExactlyOnceWith(
+          channel.id, program('a').programUrl, expect.any(String));
+      } else {
+        expect(messaging.sendMessage).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it('clears the previous URL and ignores a late response on target change', async () => {
     const first = new Subject<AqQrShareData>();
     const second = new Subject<AqQrShareData>();
