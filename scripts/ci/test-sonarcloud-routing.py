@@ -7,6 +7,7 @@ import ast
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -828,6 +829,37 @@ class SonarParallelCoverageTests(unittest.TestCase):
                 report.write_bytes(original)
                 self.assertEqual(invoke(verify, accepted).returncode, 0)
 
+
+    def test_native_inline_loader_resolves_safe_xml_in_isolated_python(self):
+        workflows = (WORKFLOW, ROOT / ".github/workflows/sonar-dotnet-shard-proof.yml")
+        for workflow in workflows:
+            lines = workflow.read_text(encoding="utf-8").splitlines()
+            preludes = []
+            for index, line in enumerate(lines):
+                if line != "          python3 - <<'PY'":
+                    continue
+                end = lines.index("          PY", index + 1)
+                block = lines[index + 1:end]
+                if not any("spec_from_file_location('native_binaries', " in item
+                           for item in block):
+                    continue
+                loader = block.index("          spec.loader.exec_module(verifier)")
+                preludes.append("\n".join(item[10:] for item in block[:loader + 1]))
+            self.assertEqual(len(preludes), 2, workflow.name)
+            for index, prelude in enumerate(preludes):
+                with self.subTest(workflow=workflow.name, loader=index):
+                    # stdin execution does not inherit the script directory.
+                    # Exercise the real workflow prefix without running a build.
+                    probe = (
+                        "\nassert verifier.parse_xml(b'<proof/>').tag == 'proof'\n"
+                        "assert Path(sys.modules[verifier.parse_xml_bytes.__module__].__file__)"
+                        ".resolve() == Path('scripts/ci/ci_safe_xml.py').resolve()\n"
+                    )
+                    result = subprocess.run(
+                        [sys.executable, "-I", "-B", "-"], cwd=ROOT,
+                        input=prelude + probe, text=True, capture_output=True,
+                        timeout=15, check=False)
+                    self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_sharding_uses_one_credential_free_proof_and_actual_scanner_baseline(self):
         proof = (ROOT / ".github/workflows/sonar-dotnet-shard-proof.yml").read_text()

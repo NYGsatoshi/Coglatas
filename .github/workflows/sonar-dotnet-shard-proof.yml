@@ -18,6 +18,8 @@ on:
     paths:
       - ".github/workflows/sonar-dotnet-shard-proof.yml"
       - "scripts/ci/*sonar-dotnet-coverage.py"
+      - "scripts/ci/verify-sonar-windows-coverage.py"
+      - "scripts/ci/ci_safe_xml.py"
       - "scripts/ci/*sonar-openapi-reproduction.py"
       - "scripts/ci/*sonar-scanner-identity-trial.py"
       - "scripts/ci/test-sonarcloud-routing.py"
@@ -144,8 +146,9 @@ jobs:
           cp "$mapping" artifacts/sonar-dotnet/deterministic-source-roots.original
           sha256sum artifacts/sonar-dotnet/deterministic-source-roots.original
           python3 - <<'PY'
-          import importlib.util, json, os
+          import importlib.util, json, os, sys
           from pathlib import Path
+          sys.path.insert(0, str(Path('scripts/ci').resolve()))
           spec = importlib.util.spec_from_file_location('native_binaries', 'scripts/ci/verify-sonar-windows-coverage.py')
           verifier = importlib.util.module_from_spec(spec)
           spec.loader.exec_module(verifier)
@@ -217,8 +220,9 @@ jobs:
             --minimum-total 1 --label "Sonar .NET coverage suite"
           python3 scripts/ci/verify-sonar-dotnet-coverage.py
           python3 - <<'PY'
-          import importlib.util, json, os
+          import importlib.util, json, os, sys
           from pathlib import Path
+          sys.path.insert(0, str(Path('scripts/ci').resolve()))
           spec = importlib.util.spec_from_file_location('native_binaries', 'scripts/ci/verify-sonar-windows-coverage.py')
           verifier = importlib.util.module_from_spec(spec)
           spec.loader.exec_module(verifier)
