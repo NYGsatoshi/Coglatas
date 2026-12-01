@@ -107,12 +107,12 @@ strong {
 }
 
 .files-page__search-form { display: grid; gap: 10px; }
-.files-page__search-heading,
+.files-page__search-head,
 .files-page__filter-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.files-page__search-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: 8px; }
-.files-page__search-controls label { display: grid; min-width: 0; }
-.files-page__search-controls input,
-.files-page__search-controls select,
+.files-page__filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: 8px; }
+.files-page__filters label { display: grid; min-width: 0; }
+.files-page__filters input,
+.files-page__filters select,
 .files-page__search-submit,
 .files-page__search-clear { min-width: 0; min-height: 40px; }
 
