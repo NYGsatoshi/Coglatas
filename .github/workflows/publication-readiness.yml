@@ -40,6 +40,7 @@ jobs:
           ruby scripts/ci/test-workflow-trust-boundaries-upper-bound.rb
           python3 scripts/ci/test-required-pr-checks.py
           python3 -B scripts/ci/test-setup-main-merge-queue.py
+          python3 -B scripts/ci/test-merge-queue-metrics.py
           python3 scripts/ci/test-publication-readiness.py
           python3 scripts/ci/test-ubuntu-hosted-runner-pins.py
           python3 scripts/ci/test_github_action_pins.py
