@@ -35,6 +35,11 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         where T : Entity, ITenantEntity =>
         Rows<T>().AnyAsync(predicate, cancellationToken);
 
+    public async Task<long> LatestArchivedDraftRevisionAsync(Guid ownerId, bool forTarget, CancellationToken cancellationToken) =>
+        await Rows<SurveyQuestionDraft>().Where(draft => draft.ArchivedAtUtc != null &&
+                (forTarget ? draft.SurveyTargetId == ownerId : draft.FormDefinitionId == ownerId))
+            .MaxAsync(draft => (long?)draft.Revision, cancellationToken) ?? 0;
+
     public Task<FormVersion?> FindCommonVersionAsync(Guid formId, Guid versionId, CancellationToken cancellationToken) =>
         Rows<FormVersion>().Include(x => x.Fields)
             .SingleOrDefaultAsync(x => x.Id == versionId && x.FormDefinitionId == formId, cancellationToken);

@@ -17,9 +17,9 @@ public sealed class SurveyQuestionDraftConfiguration : IEntityTypeConfiguration<
         builder.ConfigureEntity();
         builder.Property(draft => draft.QuestionsJson).HasColumnType("jsonb").IsRequired();
         builder.HasIndex(draft => new { draft.FormDefinitionId, draft.TenantId }).IsUnique()
-            .HasFilter("\"FormDefinitionId\" IS NOT NULL");
+            .HasFilter("\"FormDefinitionId\" IS NOT NULL AND \"ArchivedAtUtc\" IS NULL");
         builder.HasIndex(draft => new { draft.SurveyTargetId, draft.TenantId }).IsUnique()
-            .HasFilter("\"SurveyTargetId\" IS NOT NULL");
+            .HasFilter("\"SurveyTargetId\" IS NOT NULL AND \"ArchivedAtUtc\" IS NULL");
         builder.HasOne<FormDefinition>().WithMany()
             .HasForeignKey(draft => new { draft.FormDefinitionId, draft.TenantId })
             .HasPrincipalKey(form => new { form.Id, form.TenantId }).OnDelete(DeleteBehavior.Restrict);

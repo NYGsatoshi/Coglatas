@@ -9,15 +9,18 @@ namespace Coglatas.Tests.Aq;
 
 internal static class AqPostgreSqlScenario
 {
-    public static Task WithHostedEventAsync(Func<string, AdmissionHost, Project, ActivityEvent, Task> scenario) =>
+    public static Task WithHostedEventAsync(Func<string, AdmissionHost, Project, ActivityEvent, Task> scenario,
+        bool enableDraftArchival = false) =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(),
             async database =>
             {
                 var version = await PostgreSqlMigrationTestDatabase.ScalarAsync<string>(database, "SELECT version()");
                 Assert.StartsWith("PostgreSQL ", version, StringComparison.Ordinal);
-                await using var host = await AdmissionHost.CreateAsync(database, configurationOverrides:
-                    new Dictionary<string, string?> { ["AQ:EnablePublicSurveys"] = "true" });
+                var settings = new Dictionary<string, string?> { ["AQ:EnablePublicSurveys"] = "true" };
+                if (enableDraftArchival)
+                    settings["AQ:EnableQuestionDraftArchival"] = "true";
+                await using var host = await AdmissionHost.CreateAsync(database, configurationOverrides: settings);
                 var (project, activity) = await SeedEventAsync(database, host);
                 await scenario(database, host, project, activity);
             });
