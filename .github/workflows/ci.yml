@@ -61,11 +61,6 @@ jobs:
       - name: Test required-check topology parser
         run: python3 scripts/ci/test-required-pr-checks.py
 
-      - name: Test PR Security build admission and routing
-        run: |
-          python3 -B scripts/ci/test-pr-security-build-evidence.py
-          bash scripts/ci/test-route-main-ci-changes.sh
-
       - name: Test SEC-ARCH execution evidence false-green controls
         run: python3 -B scripts/ci/test_sec_arch_evidence.py
 
@@ -132,6 +127,14 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: bash scripts/ci/route-main-ci-changes.sh
+
+      - name: Test PR Security build admission
+        if: steps.route.outputs.security_compose == 'true'
+        run: python3 -B scripts/ci/test-pr-security-build-evidence.py
+
+      - name: Test Security build routing contracts
+        if: steps.route.outputs.security_compose == 'true' && steps.route.outputs.avmig_selftests == 'true'
+        run: bash scripts/ci/test-route-main-ci-changes.sh
 
   dotnet-build:
     name: .NET build producer

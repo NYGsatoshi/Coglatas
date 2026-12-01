@@ -29,9 +29,13 @@ OPTIONAL_INPUTS = ("NuGet.config", "Directory.Build.props", "Directory.Build.tar
                    "Directory.Packages.props")
 
 
+class AdmissionError(ValueError):
+    """A bounded rejection reason supplied by the admission contract."""
+
+
 def require(condition, message):
     if not condition:
-        raise ValueError(message)
+        raise AdmissionError(message)
 
 
 def git(root, *args):
@@ -237,6 +241,9 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except AdmissionError as error:
+        print(f"Security build admission failed: {error}", file=sys.stderr)
+        sys.exit(1)
     except (OSError, ValueError, KeyError, TypeError, tarfile.TarError, subprocess.SubprocessError):
         # Do not print untrusted archive names or service response contents.
         print("Security build admission failed; no image or test verdict may be reused.", file=sys.stderr)
