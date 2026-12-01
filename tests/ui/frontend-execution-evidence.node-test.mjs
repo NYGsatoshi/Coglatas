@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { assertStaticEvidenceInvocation, evidenceByteLimit, expectedMetadata, observationPath,
+import { assertStaticEvidenceInvocation, compareCodeUnits, evidenceByteLimit, expectedMetadata, observationPath,
   readAndValidateObservation, readEvidenceJson, runWithExecutionEvidence, sha256, staticSuiteFiles,
   validateObservation, writeEvidenceJson } from './frontend-execution-evidence.mjs';
 
@@ -29,7 +29,7 @@ function observation() {
 
 function repository() {
   const root = mkdtempSync(join(tmpdir(), 'frontend-evidence-control-'));
-  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const git = (...args) => execFileSync('/usr/bin/git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   writeFileSync(join(root, '.gitignore'), 'artifacts/\n');
   git('init', '--quiet'); git('add', '.gitignore');
   git('-c', 'user.name=Control', '-c', 'user.email=control@example.test', 'commit', '--quiet', '-m', 'synthetic evidence fixture');
@@ -40,6 +40,11 @@ function repository() {
     GITHUB_SHA: sha, GITHUB_RUN_ID: '1234', GITHUB_RUN_ATTEMPT: '1', GITHUB_JOB: 'frontend-test' };
   return { root, sha, env };
 }
+
+void test('canonical evidence ordering uses UTF-16 code units including numeric text and surrogate pairs', () => {
+  const values = ['\ue000', '\ud83d\ude00', '\u00e9', 'e\u0301', 'a', 'Z', '2', '10', 'a'];
+  assert.deepEqual(values.sort(compareCodeUnits), ['10', '2', 'Z', 'a', 'a', 'e\u0301', '\u00e9', '\ud83d\ude00', '\ue000']);
+});
 
 void test('closed observation preserves identities and separates discovery expectations from runtime skips', () => {
   const value = observation();
@@ -148,7 +153,9 @@ void test('full static invocation rejects selection arguments and conflicting pr
     'COGLATAS_FCI04_ONLY', 'COGLATAS_COMPAT_CRITICAL', 'COGLATAS_ISSUE_683_EVIDENCE', 'PLAYWRIGHT_GREP', 'PWDEBUG']) {
     assert.throws(() => assertStaticEvidenceInvocation({ ...env, [name]: '1' }));
   }
-  for (const url of ['https://example.test', 'http://backend:8080', 'http://127.0.0.1:4173/?secret=canary']) {
+  const nonLoopbackUrl = new URL(env.PLAYWRIGHT_BASE_URL);
+  nonLoopbackUrl.hostname = 'backend';
+  for (const url of ['https://example.test', nonLoopbackUrl.href, 'http://127.0.0.1:4173/?secret=canary']) {
     assert.throws(() => assertStaticEvidenceInvocation({ ...env, PLAYWRIGHT_BASE_URL: url }));
   }
   assert.throws(() => assertStaticEvidenceInvocation({ ...env, CI: '' }));

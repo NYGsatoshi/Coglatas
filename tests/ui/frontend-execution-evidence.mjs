@@ -39,7 +39,7 @@ export const evidenceProjects = Object.freeze(['chromium-desktop', 'chromium-mob
 const maximumCases = 4096;
 const statuses = ['passed', 'failed', 'timedOut', 'skipped', 'interrupted'];
 const outcomes = ['expected', 'unexpected', 'flaky', 'skipped'];
-const rawNames = ['context.json', 'discovery.json', 'discovery-end.json', 'execution-begin.json', 'execution.json'].sort();
+const rawNames = ['context.json', 'discovery.json', 'discovery-end.json', 'execution-begin.json', 'execution.json'].sort(compareCodeUnits);
 const invalid = () => { throw new Error('Frontend execution evidence is invalid.'); };
 const requireValue = (condition) => { if (!condition) invalid(); };
 const integer = (value, min, max) => requireValue(Number.isSafeInteger(value) && value >= min && value <= max);
@@ -50,10 +50,17 @@ const sha = (value) => requireValue(typeof value === 'string' && /^[0-9a-f]{40}$
 const utc = (value) => requireValue(typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value)
   && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value);
 const keys = (value, names) => requireValue(value !== null && typeof value === 'object' && !Array.isArray(value)
-  && equal(Object.keys(value).sort(), [...names].sort()));
+  && equal(Object.keys(value).sort(compareCodeUnits), [...names].sort(compareCodeUnits)));
 const array = (value, min, max) => requireValue(Array.isArray(value) && value.length >= min && value.length <= max);
 const enumValue = (value, allowed) => requireValue(allowed.includes(value));
 const metadataKeys = ['sourceSha', 'frontendBuildSha', 'runId', 'runAttempt', 'jobKey'];
+
+/** Preserve JavaScript's default UTF-16 code-unit order without locale-dependent sorting. */
+export function compareCodeUnits(left, right) {
+  const leftString = String(left), rightString = String(right);
+  if (leftString === rightString) return 0;
+  return leftString < rightString ? -1 : 1;
+}
 
 function validateMetadata(value) {
   keys(value, metadataKeys);
@@ -109,7 +116,7 @@ export function writeEvidenceJson(file, value) {
 }
 
 export function expectedMetadata(repoRoot = process.cwd(), env = process.env) {
-  const git = (...args) => execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const git = (...args) => execFileSync('/usr/bin/git', args, { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const sourceSha = git('rev-parse', 'HEAD');
   requireValue(sourceSha === env.GITHUB_SHA && !git('status', '--porcelain', '--untracked-files=no'));
   const stamp = readBoundedFile(join(repoRoot, 'artifacts/ci/frontend-build-sha'), 41).toString('utf8');
@@ -179,13 +186,13 @@ export function skipReasonDigests(annotations) {
     requireValue(entry.description === undefined || typeof entry.description === 'string');
     requireValue((entry.description?.length ?? 0) <= 65536);
     return sha256(JSON.stringify([entry.type, entry.description ?? null]));
-  }).sort();
+  }).sort(compareCodeUnits);
 }
 
 function validateDigests(value) {
   array(value, 0, 256);
   for (const item of value) digest(item);
-  requireValue(equal(value, [...value].sort()));
+  requireValue(equal(value, [...value].sort(compareCodeUnits)));
 }
 
 export function declaredTest(test) {
@@ -332,7 +339,7 @@ export async function runWithExecutionEvidence({ repoRoot = process.cwd(), env =
     const discovery = validateDiscovery(context, directory);
     exitCode = await runPlaywright('execution', { ...childEnv, COGLATAS_FRONTEND_EVIDENCE_PHASE: 'execution' });
     integer(exitCode, 0, 255);
-    requireValue(equal(readdirSync(directory).sort(), rawNames));
+    requireValue(equal(readdirSync(directory).sort(compareCodeUnits), rawNames));
     requireValue(equal(readEvidenceJson(join(directory, 'context.json')), context));
     const confirmedDiscovery = validateDiscovery(context, directory);
     requireValue(equal(discovery, confirmedDiscovery));

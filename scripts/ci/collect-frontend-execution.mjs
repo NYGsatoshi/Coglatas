@@ -25,7 +25,7 @@ function requireAbsent(path) {
 /** Publish only checked snapshots, including valid failures, never raw reporter data. */
 export function collectFrontendExecution(repoRoot, env = process.env) {
   const root = resolve(repoRoot);
-  const git = (...args) => execFileSync('git', args, {
+  const git = (...args) => execFileSync('/usr/bin/git', args, {
     cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
   const sourceSha = git('rev-parse', 'HEAD');
@@ -37,7 +37,7 @@ export function collectFrontendExecution(repoRoot, env = process.env) {
 
   // The Python process returns the same bounded snapshot it checked. Do not
   // validate a filename and subsequently copy unchecked replacement bytes.
-  const lanes = JSON.parse(execFileSync('python3', [
+  const lanes = JSON.parse(execFileSync('/usr/bin/python3', [
     '-B', join(root, 'scripts/ci/frontend_lane_evidence.py'),
     'validate', join(input, 'lanes.json'), '--json',
   ], { cwd: root, env, encoding: 'utf8', maxBuffer: 32768, stdio: ['ignore', 'pipe', 'pipe'] }));

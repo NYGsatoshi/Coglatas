@@ -40,7 +40,7 @@ function fixture(body, reporterOverride = '', extra = {}) {
     fullyParallel: true, workers: 1, retries: 2, reporter: [[join(root, 'reporter.mjs')]],
     projects: [{ name: 'chromium-desktop' }, { name: 'chromium-mobile' }], ...extra,
   })};\n`);
-  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const git = (...args) => execFileSync('/usr/bin/git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   git('init', '--quiet'); git('add', '.');
   git('-c', 'user.name=Control', '-c', 'user.email=control@example.test', 'commit', '--quiet', '-m', 'synthetic native reporter control');
   const sha = git('rev-parse', 'HEAD');

@@ -65,7 +65,7 @@ def expected_context() -> tuple[dict, dict]:
     require(re.fullmatch(r"[1-9][0-9]{0,19}", run) is not None)
     require(re.fullmatch(r"[1-9][0-9]{0,8}", attempt) is not None)
     require(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]{0,99}", job) is not None)
-    head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True,
+    head = subprocess.check_output(["/usr/bin/git", "rev-parse", "HEAD"], text=True,
                                    stderr=subprocess.DEVNULL).strip()
     require(source == head)
     selection = {}
@@ -117,6 +117,7 @@ def open_directory(path: Path, create: bool = False) -> int:
                 try:
                     os.mkdir(part, 0o700, dir_fd=descriptor)
                 except FileExistsError:
+                    # The no-follow directory open below validates existing entries.
                     pass
             child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
             os.close(descriptor)

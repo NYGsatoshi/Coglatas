@@ -20,7 +20,7 @@ function fixture(t, { browser = true, unit = false } = {}) {
   mkdirSync(join(root, 'scripts/ci'), { recursive: true });
   copyFileSync(join(source, 'scripts/ci/frontend_lane_evidence.py'), join(root, 'scripts/ci/frontend_lane_evidence.py'));
   writeFileSync(join(root, '.gitignore'), 'artifacts/\n');
-  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const git = (...args) => execFileSync('/usr/bin/git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   git('init', '--quiet'); git('add', '.');
   git('-c', 'user.name=Control', '-c', 'user.email=control@example.test', 'commit', '--quiet', '-m', 'synthetic collection fixture');
   const sourceSha = git('rev-parse', 'HEAD');
@@ -62,6 +62,22 @@ void test('host collection publishes exactly the validated timing and browser sn
   assert.deepEqual(JSON.parse(readFileSync(join(f.output, 'lanes.json'), 'utf8')), f.lanes);
   assert.deepEqual(JSON.parse(readFileSync(join(f.output, 'observation.json'), 'utf8')), f.observation);
   assert.throws(() => collectFrontendExecution(f.root, f.env));
+});
+
+void test('fixed native tools keep fake PATH git and python3 outside actual collection', (t) => {
+  const f = fixture(t), bin = join(f.root, 'fake-bin'), marker = join(f.root, 'intercepted');
+  mkdirSync(bin);
+  for (const name of ['git', 'python3']) {
+    writeFileSync(join(bin, name), '#!/bin/sh\n: > "$COGLATAS_FAKE_TOOL_MARKER"\nexit 99\n', { mode: 0o755 });
+  }
+  const result = spawnSync(process.execPath, [join(source, 'scripts/ci/collect-frontend-execution.mjs')], {
+    cwd: f.root, encoding: 'utf8', env: { ...f.env, PATH: bin, COGLATAS_FAKE_TOOL_MARKER: marker },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.equal(existsSync(marker), false);
+  assert.deepEqual(JSON.parse(readFileSync(join(f.output, 'lanes.json'), 'utf8')), f.lanes);
+  assert.deepEqual(JSON.parse(readFileSync(join(f.output, 'observation.json'), 'utf8')), f.observation);
 });
 
 void test('valid no-browser and build-only selections publish no invented browser coverage', (t) => {

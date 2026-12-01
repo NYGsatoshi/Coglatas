@@ -237,6 +237,14 @@ rejected.
 node scripts/ci/collect-frontend-execution.mjs
 ```
 
+This Linux observation path uses `/usr/bin/git` for source checks and
+`/usr/bin/python3` for the host timing validator, including the validator's
+nested Git check. Those standard binaries must exist on the Ubuntu/Noble
+runner. An actual collector control supplies a PATH containing only fake
+executables and confirms that both validated snapshots are still collected.
+Canonical string sorting uses an explicit UTF-16 code-unit comparator so
+locale settings cannot change the established record ordering.
+
 ## Verification and qualification boundary
 
 The focused timing tests execute real parallel Bash children in disposable Git
