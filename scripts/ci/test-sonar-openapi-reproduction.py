@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest import mock
+import unittest.mock
 import xml.etree.ElementTree as ET
 
 spec = importlib.util.spec_from_file_location(
@@ -93,8 +93,8 @@ class ReproductionTests(unittest.TestCase):
             target = evidence / "sonar-openapi-reproduction-2-1" / "receipt.json"
             original = target.read_bytes()
             result_path = root / "artifacts/sonar-openapi-reproduction-result.json"
-            with (mock.patch.object(MODULE, "ROOT", root),
-                  mock.patch.object(MODULE, "identity", return_value=info),
+            with (unittest.mock.patch.object(MODULE, "ROOT", root),
+                  unittest.mock.patch.object(MODULE, "identity", return_value=info),
                   contextlib.redirect_stdout(io.StringIO())):
                 MODULE.compare()
                 result = json.loads(result_path.read_bytes())
@@ -197,12 +197,12 @@ class ReproductionTests(unittest.TestCase):
                         tracked.write_text("changed\n", encoding="utf-8")
                     return subprocess.CompletedProcess(command, 0)
 
-                external = mock.Mock(wraps=subprocess)
+                external = unittest.mock.Mock(wraps=subprocess)
                 external.run.side_effect = execute
                 output = root / "artifacts/sonar-openapi-reproduction"
-                with (mock.patch.object(MODULE, "ROOT", root),
-                      mock.patch.object(MODULE, "subprocess", external),
-                      mock.patch.dict(os.environ, env)):
+                with (unittest.mock.patch.object(MODULE, "ROOT", root),
+                      unittest.mock.patch.object(MODULE, "subprocess", external),
+                      unittest.mock.patch.dict(os.environ, env)):
                     if fault == "dirty-source":
                         with self.assertRaises(subprocess.CalledProcessError):
                             MODULE.collect()

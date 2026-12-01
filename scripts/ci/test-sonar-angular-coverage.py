@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest import mock
+import unittest.mock
 
 spec = importlib.util.spec_from_file_location(
     "angular_proof", Path(__file__).with_name("verify-sonar-angular-coverage.py"))
@@ -151,9 +151,9 @@ class AngularProofTests(unittest.TestCase):
         receipt_path = target / "receipt.json"
         original = receipt_path.read_bytes()
         output = self.root / "artifacts/sonar-angular-shard-equivalence.json"
-        with (mock.patch.object(MODULE, "ROOT", self.root),
-              mock.patch.object(MODULE, "checkout_identity", return_value=identity),
-              mock.patch.object(MODULE, "tracked_frontend", return_value=self.tracked)):
+        with (unittest.mock.patch.object(MODULE, "ROOT", self.root),
+              unittest.mock.patch.object(MODULE, "checkout_identity", return_value=identity),
+              unittest.mock.patch.object(MODULE, "tracked_frontend", return_value=self.tracked)):
             MODULE.compare()
             result = json.loads(output.read_bytes())
             self.assertEqual(result["passedTests"], 2)
