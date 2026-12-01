@@ -1,5 +1,5 @@
 {
-  "analysis_revision": "sha256:e663d15e8ac4d8b4b1efa2229f64c913a298ee431a2bafaf16d3b5b930eb186a",
+  "analysis_revision": "sha256:68b2a7e4c6253a42d45922a97d98dbacd958ba7e11ea018fe78774c6c67ebc31",
   "bottlenecks": {
     "cache_state": "unavailable; cache hit/miss logs were not collected",
     "latest_required_checks": [
@@ -1104,6 +1104,7 @@
   },
   "episodes": [
     {
+      "ambiguous": false,
       "association_status": "timeline-and-exact-landed-commit",
       "enqueue_at": "2026-12-01T04:17:44Z",
       "episode": 1,
@@ -1111,6 +1112,38 @@
         37783083449,
         37785849360,
         37785848900
+      ],
+      "group_requests": [
+        {
+          "head_sha": "26a81cb0222506ea27e7889a5c7390adbfa75b53",
+          "requested_at": "2026-12-01T04:24:55Z",
+          "run_id": 46575558561,
+          "workflow": ".github/workflows/performance-api.yml"
+        },
+        {
+          "head_sha": "26a81cb0222506ea27e7889a5c7390adbfa75b53",
+          "requested_at": "2026-12-01T04:24:55Z",
+          "run_id": 46575558624,
+          "workflow": ".github/workflows/ci.yml"
+        },
+        {
+          "head_sha": "26a81cb0222506ea27e7889a5c7390adbfa75b53",
+          "requested_at": "2026-12-01T04:24:56Z",
+          "run_id": 46575558654,
+          "workflow": ".github/workflows/publication-readiness.yml"
+        },
+        {
+          "head_sha": "26a81cb0222506ea27e7889a5c7390adbfa75b53",
+          "requested_at": "2026-12-01T04:24:56Z",
+          "run_id": 46575558696,
+          "workflow": ".github/workflows/osv-scanner.yml"
+        },
+        {
+          "head_sha": "26a81cb0222506ea27e7889a5c7390adbfa75b53",
+          "requested_at": "2026-12-01T04:24:56Z",
+          "run_id": 46575558728,
+          "workflow": ".github/workflows/legacy-name-guard.yml"
+        }
       ],
       "group_shas": [
         "26a81cb0222506ea27e7889a5c7390adbfa75b53"
@@ -1128,6 +1161,7 @@
       "time_to_land_seconds": 2432.0
     },
     {
+      "ambiguous": false,
       "association_status": "unknown",
       "enqueue_at": "2026-12-01T04:18:02Z",
       "episode": 1,
@@ -1135,6 +1169,7 @@
         37783103879,
         37785850214
       ],
+      "group_requests": [],
       "group_shas": [],
       "in_window": true,
       "landed_at": null,
@@ -1149,6 +1184,7 @@
       "time_to_land_seconds": null
     },
     {
+      "ambiguous": false,
       "association_status": "timeline-and-exact-landed-commit",
       "enqueue_at": "2026-12-01T04:05:42Z",
       "episode": 1,
@@ -1156,6 +1192,38 @@
         37782301191,
         37782797376,
         37782796917
+      ],
+      "group_requests": [
+        {
+          "head_sha": "a4f06fa1e33f9ce155af61d93025bdbed57c39fa",
+          "requested_at": "2026-12-01T04:06:00Z",
+          "run_id": 46573285065,
+          "workflow": ".github/workflows/publication-readiness.yml"
+        },
+        {
+          "head_sha": "a4f06fa1e33f9ce155af61d93025bdbed57c39fa",
+          "requested_at": "2026-12-01T04:06:00Z",
+          "run_id": 46573285097,
+          "workflow": ".github/workflows/performance-api.yml"
+        },
+        {
+          "head_sha": "a4f06fa1e33f9ce155af61d93025bdbed57c39fa",
+          "requested_at": "2026-12-01T04:06:00Z",
+          "run_id": 46573285103,
+          "workflow": ".github/workflows/ci.yml"
+        },
+        {
+          "head_sha": "a4f06fa1e33f9ce155af61d93025bdbed57c39fa",
+          "requested_at": "2026-12-01T04:06:00Z",
+          "run_id": 46573285144,
+          "workflow": ".github/workflows/osv-scanner.yml"
+        },
+        {
+          "head_sha": "a4f06fa1e33f9ce155af61d93025bdbed57c39fa",
+          "requested_at": "2026-12-01T04:06:00Z",
+          "run_id": 46573285185,
+          "workflow": ".github/workflows/legacy-name-guard.yml"
+        }
       ],
       "group_shas": [
         "a4f06fa1e33f9ce155af61d93025bdbed57c39fa"
@@ -1173,6 +1241,7 @@
       "time_to_land_seconds": 459.0
     },
     {
+      "ambiguous": false,
       "association_status": "timeline-and-exact-landed-commit",
       "enqueue_at": "2026-12-01T04:22:48Z",
       "episode": 1,
@@ -1180,6 +1249,38 @@
         37783413467,
         37785849403,
         37785848865
+      ],
+      "group_requests": [
+        {
+          "head_sha": "8aae1a6b36c03f3ab67bbaa109f50a9e4d195da8",
+          "requested_at": "2026-12-01T04:24:57Z",
+          "run_id": 46575561335,
+          "workflow": ".github/workflows/performance-api.yml"
+        },
+        {
+          "head_sha": "8aae1a6b36c03f3ab67bbaa109f50a9e4d195da8",
+          "requested_at": "2026-12-01T04:24:57Z",
+          "run_id": 46575561357,
+          "workflow": ".github/workflows/osv-scanner.yml"
+        },
+        {
+          "head_sha": "8aae1a6b36c03f3ab67bbaa109f50a9e4d195da8",
+          "requested_at": "2026-12-01T04:24:57Z",
+          "run_id": 46575561385,
+          "workflow": ".github/workflows/legacy-name-guard.yml"
+        },
+        {
+          "head_sha": "8aae1a6b36c03f3ab67bbaa109f50a9e4d195da8",
+          "requested_at": "2026-12-01T04:24:57Z",
+          "run_id": 46575561411,
+          "workflow": ".github/workflows/ci.yml"
+        },
+        {
+          "head_sha": "8aae1a6b36c03f3ab67bbaa109f50a9e4d195da8",
+          "requested_at": "2026-12-01T04:24:57Z",
+          "run_id": 46575561424,
+          "workflow": ".github/workflows/publication-readiness.yml"
+        }
       ],
       "group_shas": [
         "8aae1a6b36c03f3ab67bbaa109f50a9e4d195da8"
@@ -1387,6 +1488,33 @@
       "in_window": true,
       "latest_required_context": "frontend-test",
       "qualification_basis": "effective jobs as of window end; failed-job reruns retain unaffected jobs",
+      "request_instances": [
+        {
+          "requested_at": "2026-12-01T04:24:55Z",
+          "run_id": 46575558561,
+          "workflow": ".github/workflows/performance-api.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:24:55Z",
+          "run_id": 46575558624,
+          "workflow": ".github/workflows/ci.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:24:56Z",
+          "run_id": 46575558654,
+          "workflow": ".github/workflows/publication-readiness.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:24:56Z",
+          "run_id": 46575558696,
+          "workflow": ".github/workflows/osv-scanner.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:24:56Z",
+          "run_id": 46575558728,
+          "workflow": ".github/workflows/legacy-name-guard.yml"
+        }
+      ],
       "request_time_source": "first-workflow-creation-proxy",
       "retry_attempts": 0,
       "run_ids": [
@@ -1588,6 +1716,33 @@
       "in_window": true,
       "latest_required_context": "frontend-test",
       "qualification_basis": "effective jobs as of window end; failed-job reruns retain unaffected jobs",
+      "request_instances": [
+        {
+          "requested_at": "2026-12-01T04:24:23Z",
+          "run_id": 46575495385,
+          "workflow": ".github/workflows/osv-scanner.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:24:23Z",
+          "run_id": 46575495502,
+          "workflow": ".github/workflows/legacy-name-guard.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:24:23Z",
+          "run_id": 46575495530,
+          "workflow": ".github/workflows/ci.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:24:23Z",
+          "run_id": 46575495548,
+          "workflow": ".github/workflows/publication-readiness.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:24:23Z",
+          "run_id": 46575495576,
+          "workflow": ".github/workflows/performance-api.yml"
+        }
+      ],
       "request_time_source": "first-workflow-creation-proxy",
       "retry_attempts": 0,
       "run_ids": [
@@ -1789,6 +1944,33 @@
       "in_window": true,
       "latest_required_context": "functional-fast",
       "qualification_basis": "effective jobs as of window end; failed-job reruns retain unaffected jobs",
+      "request_instances": [
+        {
+          "requested_at": "2026-12-01T04:24:57Z",
+          "run_id": 46575561335,
+          "workflow": ".github/workflows/performance-api.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:24:57Z",
+          "run_id": 46575561357,
+          "workflow": ".github/workflows/osv-scanner.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:24:57Z",
+          "run_id": 46575561385,
+          "workflow": ".github/workflows/legacy-name-guard.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:24:57Z",
+          "run_id": 46575561411,
+          "workflow": ".github/workflows/ci.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:24:57Z",
+          "run_id": 46575561424,
+          "workflow": ".github/workflows/publication-readiness.yml"
+        }
+      ],
       "request_time_source": "first-workflow-creation-proxy",
       "retry_attempts": 0,
       "run_ids": [
@@ -1990,6 +2172,33 @@
       "in_window": true,
       "latest_required_context": "functional-fast",
       "qualification_basis": "effective jobs as of window end; failed-job reruns retain unaffected jobs",
+      "request_instances": [
+        {
+          "requested_at": "2026-12-01T04:23:06Z",
+          "run_id": 46575342388,
+          "workflow": ".github/workflows/performance-api.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:23:06Z",
+          "run_id": 46575342391,
+          "workflow": ".github/workflows/publication-readiness.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:23:06Z",
+          "run_id": 46575342397,
+          "workflow": ".github/workflows/osv-scanner.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:23:06Z",
+          "run_id": 46575342439,
+          "workflow": ".github/workflows/legacy-name-guard.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:23:06Z",
+          "run_id": 46575342574,
+          "workflow": ".github/workflows/ci.yml"
+        }
+      ],
       "request_time_source": "first-workflow-creation-proxy",
       "retry_attempts": 0,
       "run_ids": [
@@ -2191,6 +2400,33 @@
       "in_window": true,
       "latest_required_context": "functional-fast",
       "qualification_basis": "effective jobs as of window end; failed-job reruns retain unaffected jobs",
+      "request_instances": [
+        {
+          "requested_at": "2026-12-01T04:06:00Z",
+          "run_id": 46573285065,
+          "workflow": ".github/workflows/publication-readiness.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:06:00Z",
+          "run_id": 46573285097,
+          "workflow": ".github/workflows/performance-api.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:06:00Z",
+          "run_id": 46573285103,
+          "workflow": ".github/workflows/ci.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:06:00Z",
+          "run_id": 46573285144,
+          "workflow": ".github/workflows/osv-scanner.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:06:00Z",
+          "run_id": 46573285185,
+          "workflow": ".github/workflows/legacy-name-guard.yml"
+        }
+      ],
       "request_time_source": "first-workflow-creation-proxy",
       "retry_attempts": 0,
       "run_ids": [
@@ -2330,6 +2566,33 @@
       "in_window": true,
       "latest_required_context": "frontend-test",
       "qualification_basis": "effective jobs as of window end; failed-job reruns retain unaffected jobs",
+      "request_instances": [
+        {
+          "requested_at": "2026-12-01T04:18:03Z",
+          "run_id": 46574735399,
+          "workflow": ".github/workflows/performance-api.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:18:03Z",
+          "run_id": 46574735412,
+          "workflow": ".github/workflows/osv-scanner.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:18:03Z",
+          "run_id": 46574735463,
+          "workflow": ".github/workflows/ci.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:18:03Z",
+          "run_id": 46574735475,
+          "workflow": ".github/workflows/publication-readiness.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:18:03Z",
+          "run_id": 46574735480,
+          "workflow": ".github/workflows/legacy-name-guard.yml"
+        }
+      ],
       "request_time_source": "first-workflow-creation-proxy",
       "retry_attempts": 0,
       "run_ids": [
@@ -2531,6 +2794,33 @@
       "in_window": true,
       "latest_required_context": "functional-fast",
       "qualification_basis": "effective jobs as of window end; failed-job reruns retain unaffected jobs",
+      "request_instances": [
+        {
+          "requested_at": "2026-12-01T04:24:21Z",
+          "run_id": 46575492721,
+          "workflow": ".github/workflows/performance-api.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:24:21Z",
+          "run_id": 46575492722,
+          "workflow": ".github/workflows/osv-scanner.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:24:21Z",
+          "run_id": 46575492770,
+          "workflow": ".github/workflows/legacy-name-guard.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:24:21Z",
+          "run_id": 46575492781,
+          "workflow": ".github/workflows/publication-readiness.yml"
+        },
+        {
+          "requested_at": "2026-12-01T04:24:21Z",
+          "run_id": 46575492905,
+          "workflow": ".github/workflows/ci.yml"
+        }
+      ],
       "request_time_source": "first-workflow-creation-proxy",
       "retry_attempts": 0,
       "run_ids": [

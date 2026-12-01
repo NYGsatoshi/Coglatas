@@ -195,6 +195,8 @@ class QueueMetricsTests(unittest.TestCase):
         self.assertEqual(report["runner_usage"]["rerun_minutes"], 0.5)
         self.assertEqual(report["metrics"]["new_candidate_shas"], 1)
         self.assertEqual(report["metrics"]["retry_attempts"], 1)
+        self.assertEqual(len(group["request_instances"]), 3)
+        self.assertEqual({request["run_id"] for request in group["request_instances"]}, {100, 101, 102})
 
     def test_latest_failed_retry_replaces_earlier_success(self):
         add_rerun(self.snapshot, conclusion="failure")
@@ -207,6 +209,39 @@ class QueueMetricsTests(unittest.TestCase):
         self.assertEqual(report["runner_usage"]["total_minutes"], 1.5)
         self.assertEqual(group["first_green_at"], "2026-12-01T04:01:10Z")
         self.assertEqual(group["time_to_green_seconds"], 60)
+
+    def test_retry_without_job_scope_cannot_reuse_earlier_successes(self):
+        for status, conclusion, expected in (
+            ("completed", "failure", "unknown"),
+            ("completed", "success", "unknown"),
+            ("in_progress", None, "open"),
+        ):
+            with self.subTest(status=status, conclusion=conclusion):
+                snapshot = fixture()
+                add_rerun(snapshot, conclusion=conclusion)
+                snapshot["runs"][-1]["status"] = status
+                snapshot["jobs"] = [job for job in snapshot["jobs"] if job["run_attempt"] == 1]
+                snapshot["check_runs"] = [check for check in snapshot["check_runs"] if check["id"] != 1202]
+                report = analyze(snapshot)
+                group = find_group(report)
+                self.assertEqual(group["status"], expected)
+                self.assertEqual(group["first_green_at"], "2026-12-01T04:01:10Z")
+                self.assertEqual(group["time_to_green_seconds"], 60)
+                self.assertFalse(report["coverage"]["complete"])
+                self.assertTrue(report["coverage"]["data_errors"])
+                self.assertEqual(report["runner_usage"]["total_minutes"], 1)
+                affected = [check for check in group["checks"] if check["run_id"] == 100]
+                self.assertEqual(len(affected), 4)
+                self.assertTrue(all(check["status"] == expected and check["errors"] for check in affected))
+
+    def test_missing_job_scope_after_window_does_not_change_past_coverage(self):
+        add_rerun(self.snapshot, conclusion="failure", start="05:00:10", end="05:00:40")
+        self.snapshot["jobs"] = [job for job in self.snapshot["jobs"] if job["run_attempt"] == 1]
+        self.snapshot["check_runs"] = [check for check in self.snapshot["check_runs"] if check["id"] != 1202]
+        report = analyze(self.snapshot)
+        self.assertEqual(find_group(report)["status"], "green")
+        self.assertTrue(report["coverage"]["complete"])
+        self.assertEqual(report["runner_usage"]["total_minutes"], 1)
 
     def test_readiness_waits_for_both_job_and_check_completion(self):
         self.snapshot["jobs"][-1]["completed_at"] = "2026-12-01T04:01:11Z"
@@ -292,6 +327,69 @@ class QueueMetricsTests(unittest.TestCase):
         self.assertEqual(landed["queue_wait_seconds"], 3)
         self.assertEqual(landed["time_to_land_seconds"], 73)
         self.assertEqual(report["metrics"]["landed_prs"], 1)
+
+    def test_same_sha_requested_after_reenqueue_joins_the_later_episode(self):
+        later = fixture()
+        for run in later["runs"]:
+            run["id"] += 1000
+            run["check_suite_id"] += 1000
+            run["html_url"] = f"https://github.com/example/merge-queue/actions/runs/{run['id']}"
+            for field in ("created_at", "run_started_at", "updated_at"):
+                run[field] = run[field].replace("T04:0", "T04:1")
+        for job in later["jobs"]:
+            job["id"] += 1000
+            job["run_id"] += 1000
+            job["html_url"] = f"https://github.com/example/merge-queue/actions/runs/{job['run_id']}/job/{job['id']}"
+            job["check_run_url"] = f"https://api.github.com/repos/example/merge-queue/check-runs/{job['id']}"
+            for field in ("started_at", "completed_at"):
+                job[field] = job[field].replace("T04:0", "T04:1")
+            job["steps"] = []
+        for check in later["check_runs"]:
+            check["id"] += 1000
+            check["check_suite"]["id"] += 1000
+            check["html_url"] = next(job["html_url"] for job in later["jobs"] if job["id"] == check["id"])
+            check["details_url"] = check["html_url"]
+            for field in ("started_at", "completed_at"):
+                check[field] = check[field].replace("T04:0", "T04:1")
+        for key in ("runs", "jobs", "check_runs"):
+            self.snapshot[key].extend(later[key])
+        self.snapshot["pull_requests"][0]["merged_at"] = "2026-12-01T04:11:20Z"
+        self.snapshot["timeline"] = [
+            {"pr_number": 11, "id": 501, "event": "added_to_merge_queue", "created_at": "2026-12-01T04:00:00Z"},
+            {"pr_number": 11, "id": 502, "event": "removed_from_merge_queue", "created_at": "2026-12-01T04:02:00Z", "actor": {"login": "fixture-maintainer"}},
+            {"pr_number": 11, "id": 503, "event": "added_to_merge_queue", "created_at": "2026-12-01T04:10:00Z"},
+            {"pr_number": 11, "id": 504, "event": "removed_from_merge_queue", "created_at": "2026-12-01T04:11:19Z", "actor": {"login": "github-merge-queue[bot]"}},
+            {"pr_number": 11, "id": 505, "event": "merged", "created_at": "2026-12-01T04:11:20Z", "commit_id": GROUP_SHA},
+        ]
+        report = analyze(self.snapshot)
+        first, second = report["episodes"]
+        self.assertEqual(first["status"], "removed")
+        self.assertEqual(second["status"], "landed")
+        self.assertEqual(first["group_shas"], [GROUP_SHA])
+        self.assertEqual(second["group_shas"], [GROUP_SHA])
+        self.assertEqual([first["queue_wait_seconds"], second["queue_wait_seconds"]], [10, 10])
+        self.assertEqual(second["time_to_land_seconds"], 80)
+        self.assertEqual(report["metrics"]["queue_wait_seconds"]["count"], 2)
+        self.assertEqual(report["metrics"]["landed_prs"], 1)
+        self.assertEqual(report["metrics"]["new_candidate_shas"], 1)
+        self.assertEqual(report["metrics"]["retry_attempts"], 0)
+        self.assertEqual(report["runner_usage"]["total_minutes"], 2)
+        self.assertTrue(report["coverage"]["complete"])
+
+    def test_duplicate_enqueue_boundaries_do_not_add_latency_samples(self):
+        self.snapshot["timeline"].append({
+            "pr_number": 11, "id": 599, "event": "added_to_merge_queue", "created_at": "2026-12-01T04:00:05Z",
+        })
+        report = analyze(self.snapshot)
+        self.assertEqual(len(report["episodes"]), 2)
+        self.assertTrue(all(episode["queue_wait_seconds"] is None for episode in report["episodes"]))
+        self.assertTrue(all(episode["time_to_land_seconds"] is None for episode in report["episodes"]))
+        self.assertEqual(report["metrics"]["queue_wait_seconds"]["count"], 0)
+        self.assertEqual(report["metrics"]["queue_wait_seconds"]["excluded"], 2)
+        self.assertEqual(report["metrics"]["time_to_land_seconds"]["count"], 0)
+        self.assertEqual(report["metrics"]["landed_prs"], 0)
+        self.assertFalse(report["coverage"]["complete"])
+        self.assertTrue(report["coverage"]["data_errors"])
 
     def test_manual_dequeue_then_merge_is_not_queue_attributed(self):
         self.snapshot["timeline"][1]["actor"]["login"] = "fixture-maintainer"
@@ -574,7 +672,7 @@ class CaptureTests(unittest.TestCase):
                 return [pr]
             if "/timeline?" in path or "/rules/branches/" in path:
                 return []
-            self.fail(f"Unexpected endpoint {path}")
+            raise AssertionError(f"Unexpected endpoint {path}")
 
         snapshot = self.collector(FakeApi(respond)).capture()
         self.assertTrue(snapshot["coverage"]["complete"])

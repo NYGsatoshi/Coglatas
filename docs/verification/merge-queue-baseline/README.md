@@ -44,6 +44,13 @@ independent calculation from unique job IDs and clipped intervals reproduced
 all phase totals, the runner-label breakdown, cancelled minutes and the
 representative landing below.
 
+The PR review follow-up adds explicit original-run request instances and the
+requests selected for each queue episode. Its 48-test suite covers missing
+completed-rerun job scope, re-entry with the same SHA and ambiguous overlapping
+enqueue events. Replaying this unchanged capture after those fixes preserves all
+metric and runner-usage values above; only traceability fields and the analysis
+revision change.
+
 These observations rank follow-up measurements; they do not yet establish
 recoverable savings or approve a workflow or queue-policy change.
 

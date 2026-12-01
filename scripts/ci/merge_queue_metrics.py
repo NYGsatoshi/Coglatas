@@ -153,11 +153,11 @@ def _required_check(item: dict[str, Any], sha: str, group_runs: list[dict[str, A
     if name is None:
         result["errors"].append("Workflow job mapping is unavailable")
         return result
-    if latest.get("run_attempt", 1) > 1 and latest.get("status") != "completed" and not any(
+    if latest.get("run_attempt", 1) > 1 and not any(
         job.get("run_id") == latest["id"] and job.get("run_attempt", 1) == latest["run_attempt"] for job in jobs
     ):
-        result["status"] = "open"
-        result["errors"].append("The active rerun has no captured jobs to establish its scope")
+        result["status"] = "open" if latest.get("status") != "completed" else "unknown"
+        result["errors"].append("The effective rerun has no captured jobs to establish its scope")
         return result
     candidates = [job for job in jobs if job.get("run_id") == latest["id"] and job.get("name") == name
                   and job.get("run_attempt", 1) <= latest.get("run_attempt", 1)]
@@ -177,7 +177,8 @@ def _required_check(item: dict[str, Any], sha: str, group_runs: list[dict[str, A
         try:
             check = checks.get(int(job["check_run_url"].rstrip("/").rsplit("/", 1)[-1]))
         except ValueError:
-            pass
+            # A malformed URL cannot establish the missing check identity.
+            check = None
     if check is None:
         result["errors"].append("Missing check-run identity for the workflow job")
         return result
@@ -224,6 +225,7 @@ def _groups(snapshot: dict[str, Any], runs: list[dict[str, Any]], jobs: list[dic
             data_errors: list[str]) -> list[dict[str, Any]]:
     branch = snapshot["branch"]
     by_sha: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    job_attempts = {(job.get("run_id"), job.get("run_attempt", 1)) for job in jobs}
     for run in runs:
         if run.get("event") != "merge_group":
             continue
@@ -240,12 +242,21 @@ def _groups(snapshot: dict[str, Any], runs: list[dict[str, Any]], jobs: list[dic
         if not isinstance(run.get("head_sha"), str):
             data_errors.append(f"Merge-group run {run['id']} has a missing candidate SHA")
             continue
+        if run.get("run_attempt", 1) > 1 and (run["id"], run["run_attempt"]) not in job_attempts:
+            data_errors.append(f"Merge-group run {run['id']} attempt {run['run_attempt']} has no captured jobs to establish rerun scope")
         by_sha[run["head_sha"]].append(run)
     required = exact_entries(snapshot["registry"])
     check_map = {check["id"]: check for check in checks}
     groups = []
     for sha, group_runs in sorted(by_sha.items()):
         first = min(_time(run["created_at"]) for run in group_runs)
+        requests = {}
+        for run in sorted(group_runs, key=lambda row: (_time(row["created_at"]), row["id"], row.get("run_attempt", 1))):
+            # A new run can request the same SHA after re-entry. Attempts of
+            # that run retain its original request instead of adding a new one.
+            requests.setdefault(run["id"], {
+                "run_id": run["id"], "workflow": _path(run), "requested_at": _iso(_time(run["created_at"])),
+            })
         resolved = [_required_check(item, sha, group_runs, jobs, check_map, snapshot, end, conflicts, run_conflicts, warnings)
                     for item in required]
         states = {check["status"] for check in resolved}
@@ -273,6 +284,7 @@ def _groups(snapshot: dict[str, Any], runs: list[dict[str, Any]], jobs: list[dic
         groups.append({
             "head_sha": sha, "in_window": start <= first < end,
             "first_requested_at": _iso(first), "request_time_source": "first-workflow-creation-proxy",
+            "request_instances": sorted(requests.values(), key=lambda row: (row["requested_at"], row["run_id"])),
             "status": status, "green_at": _iso(green_at),
             "first_green_at": _iso(first_green_at),
             "first_green_check_ids": [check["check_id"] for check in first_green_checks],
@@ -296,6 +308,7 @@ def _new_episode(number: int, sequence: int, pr: dict[str, Any], stamp: dt.datet
         "enqueue_at": _iso(stamp), "removed_at": None, "removal_actor": None,
         "landed_at": None, "landed_sha": None, "pr_head_sha": pr.get("head", {}).get("sha"),
         "pr_head_source": "PR API snapshot", "group_shas": [], "association_status": "unknown",
+        "group_requests": [], "ambiguous": False,
         "status": "queued", "queue_wait_seconds": None, "time_to_land_seconds": None,
         "event_ids": [event_id],
     }
@@ -334,11 +347,13 @@ def _episodes(snapshot: dict[str, Any], groups: list[dict[str, Any]], start: dt.
             kind = event["event"]
             stamp = _time(event["created_at"])
             if kind == "added_to_merge_queue":
+                overlapping = active is not None
                 if active is not None:
                     active["status"] = "unknown"
-                    ambiguous_prs.add(number)
-                    warnings.append(f"PR {number} has an enqueue without a preceding removal")
+                    active["ambiguous"] = True
+                    data_errors.append(f"PR {number} queue event {event['id']} enqueues without a preceding removal")
                 active = _new_episode(number, len(episodes) + 1, pr, stamp, event["id"])
+                active["ambiguous"] = overlapping
                 episodes.append(active)
             elif kind == "removed_from_merge_queue" and active is not None:
                 active.update(removed_at=_iso(stamp), removal_actor=event.get("actor", {}).get("login"), status="removed")
@@ -368,17 +383,19 @@ def _episodes(snapshot: dict[str, Any], groups: list[dict[str, Any]], start: dt.
         for episode in episodes:
             enqueue = _time(episode["enqueue_at"])
             finish = _time(episode["landed_at"]) or _time(episode["removed_at"]) or end
-            associated = [group for group in groups
-                          if number in memberships[group["head_sha"]]
-                          and enqueue is not None and enqueue <= _time(group["first_requested_at"]) <= finish]
-            episode["group_shas"] = sorted(group["head_sha"] for group in associated)
-            if associated:
-                first = min(_time(group["first_requested_at"]) for group in associated)
+            requests = [{"head_sha": group["head_sha"], **request}
+                        for group in groups for request in group["request_instances"]
+                        if number not in ambiguous_prs and not episode["ambiguous"]
+                        and number in memberships[group["head_sha"]]
+                        and enqueue is not None and enqueue <= _time(request["requested_at"]) <= finish]
+            episode["group_requests"] = sorted(requests, key=lambda row: (row["requested_at"], row["head_sha"], row["run_id"]))
+            episode["group_shas"] = sorted({request["head_sha"] for request in requests})
+            if requests:
+                first = min(_time(request["requested_at"]) for request in requests)
                 episode["queue_wait_seconds"] = _seconds(enqueue, first)
                 episode["association_status"] = "candidate-membership"
             landed = _time(episode["landed_at"])
-            exact = [group for group in associated if group["head_sha"] == episode["landed_sha"]]
-            if landed is not None and len(exact) == 1 and number not in ambiguous_prs:
+            if landed is not None and episode["landed_sha"] in episode["group_shas"] and not episode["ambiguous"] and number not in ambiguous_prs:
                 episode["status"] = "landed"
                 episode["association_status"] = "timeline-and-exact-landed-commit"
                 episode["time_to_land_seconds"] = _seconds(enqueue, landed)

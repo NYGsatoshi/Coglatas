@@ -122,7 +122,9 @@ or conflicting provenance leaves that check unknown.
 
 Failed-job-only reruns replace the affected jobs while earlier valid executions
 of unaffected jobs remain traceable. Every actual job still contributes to
-execution accounting once. The report preserves the first instant when all
+execution accounting once. A latest rerun without captured jobs has unknown
+scope, even when the run is completed: its earlier jobs cannot establish the
+latest verdict, and observation coverage is incomplete. The report preserves the first instant when all
 required checks were successful, separately from their effective state at the
 window end. A later failed retry can therefore produce a failed group that had
 previously been green. A result completing at or after `to` cannot certify the
@@ -151,7 +153,13 @@ Markdown. Backlogged throughput is unavailable because queue depth is not captur
 An enqueue starts an episode; removal and re-entry remain distinct. A queue-bot
 removal immediately before a merge is reconciled using its actor and timestamp.
 A candidate is associated only when both commit-to-PR evidence and the queue
-episode interval match. The branch name alone does not establish membership.
+episode interval match. Each original workflow run retains its request time,
+allowing a later request for the same candidate SHA to join a later episode.
+Attempts of that run do not create another request. Candidate SHA and job counts
+remain deduplicated, while the selected requests remain visible in each episode.
+The branch name alone does not establish membership. Overlapping enqueue events
+without a removal mark both boundaries ambiguous, exclude their latency samples
+and make observation coverage incomplete.
 
 Landing attribution additionally requires an exact match between candidate and
 landed commit, an observed enqueue and a coherent merge timeline. A different
