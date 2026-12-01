@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: performance-api-${{ github.event.pull_request.number || github.ref }}
+  group: performance-api-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
