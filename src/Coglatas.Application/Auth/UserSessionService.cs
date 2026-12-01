@@ -42,6 +42,11 @@ public sealed class UserSessionService(
             return await FailAsync(userId, "UserInactive", cancellationToken);
         }
 
+        if (!session.MatchesAccountGeneration())
+        {
+            return await FailAsync(userId, "SessionGenerationChanged", cancellationToken);
+        }
+
         if (requireActiveTenantMembership && tenantId.HasValue)
         {
             var membership = await tenants.GetTenantUserAsync(tenantId.Value, userId, cancellationToken);
@@ -110,9 +115,9 @@ public sealed class UserSessionService(
                 reason,
                 count,
                 cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
+        await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result<int>.Success(count);
     }
 

@@ -116,8 +116,15 @@ qualification record; an unqualified implementation candidate is not completion.
 - Cookie principal validation on authenticated requests rejects a cookie when
   its role claims do not match the persisted account role, even if the session
   has not been revoked.
-- When issuing a session for an existing account, login and invite acceptance lock the same PostgreSQL account row as system role changes. A session issued before the role change is revoked; a session issued after it uses the new role.
-- Logout and password-change session revocation behavior.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8f78efb5d75f76dc5c9d3e9d87a0a289d7be73ea81b022aeba91472fba42d65e -->
+
+- Logout revokes the current session. Password changes keep the session that made the change and revoke the others.
+- Login and existing-account invite acceptance take the same PostgreSQL account row lock as system role changes. They check the observed credentials and account generation against the stored account before issuing a session. A role change revokes previously issued sessions, and subsequent successful sign-ins receive the current role. Bulk revocation advances the account generation in the same database save as the security change. A session with an earlier generation cannot authenticate, even if the revocation query did not see it. After both cookie role claims match the persisted account role, the request identity receives the current role and its derived capabilities.
+- Apply migration `20261129000000_BindSessionsToAccountGeneration` with old app instances stopped. The migration revokes active sessions issued before the change, so existing users must sign in again.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - Suspended, archived, or deleted users cannot continue using an old cookie.
 
 ### Partially implemented
