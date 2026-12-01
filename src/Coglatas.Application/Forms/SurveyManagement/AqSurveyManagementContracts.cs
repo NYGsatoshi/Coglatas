@@ -73,7 +73,8 @@ public sealed record AqFormField(
 public sealed record AqFieldCompatibility(string PreviousFieldKey, string FieldKey);
 public sealed record AqPublishQuestionVersionRequest(
     long ExpectedVersionNo, string Action, IReadOnlyList<AqFormField>? Fields,
-    string? ChangeReason, IReadOnlyList<AqFieldCompatibility>? Compatibility, long? ExpectedDraftRevision = null);
+    string? ChangeReason, IReadOnlyList<AqFieldCompatibility>? Compatibility, long? ExpectedDraftRevision = null,
+    bool AcceptIncompatiblePublication = false);
 public sealed record AqVersionSummary(Guid Id, string State, long VersionNo);
 public sealed record AqVersionDetail(
     Guid Id, string State, long VersionNo, IReadOnlyList<AqFormField> Fields,
@@ -96,7 +97,8 @@ public sealed record AqCreateTargetRequest(Guid PresentationId, Guid CommonVersi
 public sealed record AqUpdateTargetRequest(
     long ExpectedVersionNo, bool? Enabled, bool? ResultsStopped,
     System.Text.Json.JsonElement StartAt, System.Text.Json.JsonElement EndAt, Guid? CommonVersionId = null,
-    AqResponseCapacityChange? ResponseCapacity = null, bool? ReceptionStopped = null, bool? RequiresConfirmation = null);
+    AqResponseCapacityChange? ResponseCapacity = null, bool? ReceptionStopped = null, bool? RequiresConfirmation = null,
+    bool AcceptIncompatiblePublication = false);
 public sealed record AqTargetSummary(
     Guid Id, Guid CampaignId, Guid PresentationId, Guid CommonVersionId, long VersionNo,
     AqTargetSettings Settings, DateTimeOffset? EffectiveStartsAt, DateTimeOffset? EffectiveEndsAt,

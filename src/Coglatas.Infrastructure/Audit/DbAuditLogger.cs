@@ -78,7 +78,10 @@ public sealed class DbAuditLogger(AppDbContext dbContext, IClock clock, ICurrent
         {
             if (entry.Action.Contains("Security", StringComparison.OrdinalIgnoreCase) ||
                 entry.EntityType.Equals("SecurityEvent", StringComparison.OrdinalIgnoreCase) ||
-                entry.Action is "WorkspaceCreated" or
+                entry.Action is "aq.form.version.publish-unlinked" or
+                    "aq.target.questions.publish-unlinked" or
+                    "aq.target.common-version.publish-unlinked" or
+                    "WorkspaceCreated" or
                     "ProjectCreated" or
                     "ProjectActivated" or
                     "ProjectVisibilityChanged" or

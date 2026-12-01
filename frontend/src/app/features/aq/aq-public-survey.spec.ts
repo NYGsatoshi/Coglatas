@@ -71,6 +71,38 @@ describe('AqPublicSurvey', () => {
     expect(sessionStorage.getItem(choiceOrderStorageKey)).toBeNull();
   });
 
+  it('requires an explicit reload and a fresh answer after the publication changes', () => {
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const root = fixture.nativeElement as HTMLElement;
+    const http = TestBed.inject(HttpTestingController);
+    const route = '/api/v1/public/surveys/survey-code';
+    http.expectOne(route).flush({ data: survey });
+    fixture.detectChanges();
+
+    const oldAnswer = root.querySelector('textarea')!;
+    oldAnswer.value = 'Answer for the prior publication';
+    oldAnswer.dispatchEvent(new Event('input'));
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    http.expectOne('/api/security/csrf-token').flush({ token: 'test-token', headerName: 'X-CSRF-Token' });
+    http.expectOne(route + '/submissions').flush(
+      { error: { code: 'InvalidStateTransition', target: 'publicationChanged' } },
+      { status: 409, statusText: 'Conflict' },
+    );
+    fixture.detectChanges();
+    expect(root.querySelector('form')).toBeNull();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain(AQ_PUBLIC_COPY.ja.formChanged);
+    http.expectNone(route);
+
+    const reload = Array.from(root.querySelectorAll('button')).find(button =>
+      button.textContent?.trim() === AQ_PUBLIC_COPY.ja.retryLoad)!;
+    reload.click();
+    http.expectOne(route).flush({ data: { ...survey, versionRef: 'replacement-version' } });
+    fixture.detectChanges();
+    expect(root.querySelector('textarea')?.value).toBe('');
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain(AQ_PUBLIC_COPY.ja.formChanged);
+    http.expectNone(route + '/submissions');
+  });
+
   it('reuses the published choice order across reload and submits the original option key', async () => {
     sessionStorage.setItem(choiceOrderStorageKey, '00000000-0000-4000-8000-000000000001');
     const offered: PublicSurvey = {
