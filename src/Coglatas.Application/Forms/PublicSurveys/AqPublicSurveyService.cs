@@ -108,7 +108,7 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
         if (!string.Equals(input.VersionRef, survey.Schema.VersionRef, StringComparison.Ordinal) ||
             !string.Equals(input.SchemaDigest, survey.Schema.SchemaDigest, StringComparison.Ordinal))
         {
-            return Reject("InvalidStateTransition");
+            return Reject("InvalidStateTransition", "publicationChanged");
         }
         if (ClosedReason(survey, now) is { } closedReason)
             return Reject("InvalidStateTransition", closedReason);

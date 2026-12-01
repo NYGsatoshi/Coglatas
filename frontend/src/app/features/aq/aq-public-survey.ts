@@ -11,7 +11,7 @@ import { AQ_PUBLIC_COPY, RECEPTION_REASONS, localizePublicNotice } from './aq-pu
 import { orderSurveyShuffleGroup } from './aq-attempt-order';
 import { createCryptographicUuid } from '../../core/security/client-id';
 
-type SubmissionState = 'ready' | 'review' | 'checking' | 'closed' | 'sending' | 'pending' | 'expired' | 'accepted' | 'rejected' | 'replacementMismatch';
+type SubmissionState = 'ready' | 'review' | 'checking' | 'closed' | 'sending' | 'pending' | 'expired' | 'accepted' | 'rejected' | 'replacementMismatch' | 'publicationChanged';
 interface Attempt {
   key: string;
   body: Submission;
@@ -98,6 +98,17 @@ export class AqPublicSurvey {
         ordered => this.finishLoad(ordered, generation), () => this.failLoad(generation)),
       error: () => this.failLoad(generation),
     });
+  }
+
+  protected reloadPublication(): void {
+    if (this.state() !== 'publicationChanged') return;
+    this.answers.set(new Map());
+    this.displayName.set('');
+    this.consent.set(false);
+    this.invalidFields.set(new Set());
+    this.formChanged.set(true);
+    this.state.set('ready');
+    this.load();
   }
 
   private applyChoiceOrder(survey: PublicSurvey, generation: number, ready: (survey: PublicSurvey) => void, failed: () => void): void {
@@ -374,7 +385,9 @@ export class AqPublicSurvey {
         }
         this.attempt = undefined;
         const reason: unknown = error.error?.error?.target;
-        if (error.error?.error?.code === 'InvalidStateTransition' && typeof reason === 'string' &&
+        if (error.error?.error?.code === 'InvalidStateTransition' && reason === 'publicationChanged') {
+          this.showOutcome('publicationChanged');
+        } else if (error.error?.error?.code === 'InvalidStateTransition' && typeof reason === 'string' &&
             Object.hasOwn(RECEPTION_REASONS, reason)) {
           this.submissionClosedReason.set(reason as ReceptionReason);
           this.showOutcome('closed');
