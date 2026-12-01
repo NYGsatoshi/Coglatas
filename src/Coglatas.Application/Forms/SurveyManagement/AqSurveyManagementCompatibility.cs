@@ -10,7 +10,8 @@ public sealed partial class AqSurveyManagementService
         EventScope scope, SurveyTarget target, EventFeedbackSettings settings, Guid versionId,
         AqUpdateTargetRequest request, CancellationToken token)
     {
-        if (versionId == Guid.Empty || request.Enabled is not null || request.ResultsStopped is not null ||
+        if (versionId == Guid.Empty || request.Enabled is not null || request.ResultsStopped is not null || request.ResponseCapacity is not null ||
+            request.ReceptionStopped is not null || request.RequiresConfirmation is not null ||
             request.StartAt.ValueKind != JsonValueKind.Undefined || request.EndAt.ValueKind != JsonValueKind.Undefined)
         {
             return Invalid<AqTargetSummary>("Select the common version separately from target reception and result settings.");
@@ -26,17 +27,34 @@ public sealed partial class AqSurveyManagementService
         if (next is null)
             return NotFound<AqTargetSummary>();
         var previous = await store.FindCommonVersionAsync(target.FormDefinitionId, current.FormVersionId, token);
-        var additional = await store.FindAdditionalVersionAsync(target.Id, current.TargetQuestionSetVersionId, token);
-        if (previous is null || additional is null || !IsForwardCompatible(previous, next))
-            return Conflict<AqTargetSummary>("The replacement must be a later, explicitly compatible publication of the same common version lineage.");
+        var additional = await store.FindPublishedAdditionalVersionAsync(target.Id, current.TargetQuestionSetVersionId, token);
+        if (previous is null || additional is null || next.Number <= previous.Number)
+            return Conflict<AqTargetSummary>("The replacement must be a later publication of the same common form.");
+
+        var compatible = IsForwardCompatible(previous, next);
+        if (!compatible)
+        {
+            if (!request.AcceptIncompatiblePublication || next.CompatibilityChangeReason is null ||
+                next.Fields.Any(field => field.CompatiblePreviousFieldId is not null || field.CompatibilityRootFieldId is not null))
+            {
+                return Conflict<AqTargetSummary>("Confirm the reviewed replacement publication without analytical compatibility.");
+            }
+            if (HasPublishedDesign(current))
+                return Conflict<AqTargetSummary>("The replacement must preserve or explicitly replace the current published design.");
+        }
 
         var composition = PublishedSurveySchema.Compose(target, next, additional, NewOpaqueToken(), clock.UtcNow);
         store.Add(composition);
         await store.FlushAsync(token);
         target.Publish(request.ExpectedVersionNo, composition);
-        await AuditAsync(scope.Actor, "aq.target.common-version.publish", target.Id, token);
+        var action = compatible ? "aq.target.common-version.publish" : "aq.target.common-version.publish-unlinked";
+        await AuditAsync(scope.Actor, action, target.Id, token, compatible ? null :
+            new Dictionary<string, object?> { ["previousCommonVersionId"] = previous.Id, ["commonVersionId"] = next.Id });
         return Success(ToTarget(target, composition, settings));
     }
+
+    private static bool HasPublishedDesign(PublishedSurveySchema publication) =>
+        publication.BranchSnapshotJson is not null || publication.AppearanceSnapshotJson is not null;
 
     private static bool IsForwardCompatible(FormVersion prior, FormVersion next)
     {

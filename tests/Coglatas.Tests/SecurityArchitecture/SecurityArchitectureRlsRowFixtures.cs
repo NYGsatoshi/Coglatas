@@ -67,7 +67,9 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         rows[runType] = byTable["security_evaluation_runs"] = run;
         rows[ruleType] = byTable["security_evaluation_rule_results"] = rule;
 
-        var survey = historicalForms ? null : CreateSurveySourceRows(byTable, tenant);
+        var hasQuestionDrafts = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
+            "SELECT to_regclass('public.survey_question_drafts') IS NOT NULL");
+        var survey = historicalForms ? null : CreateSurveySourceRows(byTable, tenant, hasQuestionDrafts);
         if (survey is not null)
         {
             foreach (var row in survey.Rows)
@@ -206,7 +208,10 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         var isSurveySource = SurveySourceTypes.Contains(type.ClrType);
         var properties = type.GetProperties().Where(property => property.GetComputedColumnSql() is null
             && !(isSurveySource && property.IsShadowProperty() && property.TryGetDefaultValue(out _))
-            && !(historicalForms && row is FormResponse && property.Name == nameof(FormResponse.MaskRespondent))).ToArray();
+            && !(historicalForms && (row, property.Name) is
+                (FormResponse, nameof(FormResponse.MaskRespondent)) or
+                (User, nameof(User.SessionGeneration)) or
+                (Session, nameof(Session.AccountGeneration)))).ToArray();
         var sql = "INSERT INTO public.\"" + table.Name + "\" (" +
             string.Join(",", properties.Select(property => "\"" + property.GetColumnName(table) + "\"")) + ") VALUES (" +
             string.Join(",", properties.Select((_, i) => "@p" + i)) + ")";

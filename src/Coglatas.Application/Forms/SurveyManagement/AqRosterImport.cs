@@ -38,7 +38,7 @@ public interface IAqRosterPreviewCodec
 
 public sealed partial class AqSurveyManagementService
 {
-    private const int RosterLimit = 64;
+    private const int RosterLimit = AqRosterRowNormalizer.MaximumRows;
     private const string RosterOperation = "aq.roster.import";
 
     public async Task<Result<AqRosterPreview>> PreviewRosterAsync(

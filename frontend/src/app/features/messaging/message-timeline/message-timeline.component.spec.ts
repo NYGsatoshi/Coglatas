@@ -31,4 +31,27 @@ describe('Message timeline protected states', () => {
     expect(root.textContent).not.toContain('Obsolete protected body');
     expect(root.querySelector('[data-testid="no-messages-state"]')).toBeNull();
   });
+
+  it('links only confirmed same-origin AQ public messages', async () => {
+    await TestBed.configureTestingModule({ imports: [MessageTimelineComponent] }).compileComponents();
+    const fixture = TestBed.createComponent(MessageTimelineComponent);
+    const program = location.origin + '/app/aq/events/' + 'a'.repeat(64);
+    const survey = location.origin + '/app/aq/surveys/' + 'b'.repeat(64);
+    const bodies = [program, survey, 'https://other.test/app/aq/events/' + 'a'.repeat(64),
+      program + '?unrelated=1', 'Visit ' + program, location.origin + '/app/aq/manage/example'];
+    fixture.componentRef.setInput('status', 'ready');
+    fixture.componentRef.setInput('canReadBody', true);
+    const messages = bodies.map((body, index) => mapMessage({
+      id: 'message-' + index, conversationId: 'conversation', authorUserId: 'alice', body,
+      createdAt: '2026-10-19T00:00:00Z', isDeleted: false,
+    }, 'alice'));
+    fixture.componentRef.setInput('messages', [...messages, { ...messages[0], id: 'pending', deliveryState: 'sending' }]);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const links = [...root.querySelectorAll<HTMLAnchorElement>('[data-testid="message-body"] a')];
+    expect(links.map(link => link.href)).toEqual([program, survey]);
+    expect(links[0].rel).toBe('noopener noreferrer');
+    expect(links[0].target).toBe('_blank');
+    expect(root.textContent).toContain('Visit ' + program);
+  });
 });

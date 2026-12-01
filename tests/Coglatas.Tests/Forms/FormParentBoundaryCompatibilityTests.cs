@@ -144,7 +144,7 @@ public sealed partial class FormParentBoundaryCompatibilityTests
         stored.Status = MembershipStatus.Suspended;
         await fixture.Db.SaveChangesAsync();
         fixture.Db.ChangeTracker.Clear();
-        Assert.True(await fixture.GroupAuthorization.CanManageGroup(fixture.Actor.Id, group.Id));
+        Assert.False(await fixture.GroupAuthorization.CanManageGroup(fixture.Actor.Id, group.Id));
         Assert.False(await fixture.WorkspaceAuthorization.CanViewWorkspace(fixture.Actor.Id, destination.Id));
         var before = await fixture.StateAsync();
         Assert.False((await fixture.Service.UpdateAsync(fixture.Form.Id, new UpdateFormRequest(Title: "Denied after suspension"))).IsSuccess);

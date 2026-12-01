@@ -86,11 +86,13 @@ public sealed class FormVersion : AuditableEntity, ITenantEntity
     public int Number { get; private init; }
     public string SnapshotJson { get; private init; } = string.Empty;
     public DateTimeOffset PublishedAtUtc { get; private init; }
+    // The existing column also records the reason for a reviewed publication without analytical lineage.
     public string? CompatibilityChangeReason { get; private set; }
     public IReadOnlyList<FormFieldDefinition> Fields => _fields.AsReadOnly();
 
     public static FormVersion Publish(
-        FormDefinition definition, int number, IReadOnlyList<SurveyField> fields, DateTimeOffset publishedAt)
+        FormDefinition definition, int number, IReadOnlyList<SurveyField> fields, DateTimeOffset publishedAt,
+        string? changeReason = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(number);
         var version = new FormVersion
@@ -99,7 +101,8 @@ public sealed class FormVersion : AuditableEntity, ITenantEntity
             FormDefinitionId = definition.Id,
             Number = number,
             SnapshotJson = SurveySchemaSnapshot.Write(fields),
-            PublishedAtUtc = publishedAt.ToUniversalTime()
+            PublishedAtUtc = publishedAt.ToUniversalTime(),
+            CompatibilityChangeReason = changeReason
         };
         version._fields.AddRange(SurveySchemaSnapshot.ReadPart<SurveyField[]>(version.SnapshotJson).Select((field, order) =>
             FormFieldDefinition.Create(version.TenantId, version.Id, null, field, order)));
@@ -151,15 +154,27 @@ public sealed class TargetQuestionSetVersion : AuditableEntity, ITenantEntity
     public IReadOnlyList<FormFieldDefinition> Fields => _fields.AsReadOnly();
 
     public static TargetQuestionSetVersion Publish(
-        SurveyTarget target, int number, IReadOnlyList<SurveyField> fields, DateTimeOffset publishedAt)
+        SurveyTarget target, int number, IReadOnlyList<SurveyField> fields, DateTimeOffset publishedAt,
+        string? changeReason = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(number);
+        var version = FromSnapshot(target, number, SurveySchemaSnapshot.Write(fields), publishedAt);
+        version.CompatibilityChangeReason = changeReason;
+        return version;
+    }
+
+    internal TargetQuestionSetVersion CopyForBranchPublication(SurveyTarget target, int number, DateTimeOffset publishedAt) =>
+        FromSnapshot(target, number, SnapshotJson, publishedAt);
+
+    private static TargetQuestionSetVersion FromSnapshot(
+        SurveyTarget target, int number, string snapshot, DateTimeOffset publishedAt)
+    {
         var version = new TargetQuestionSetVersion
         {
             TenantId = target.TenantId,
             SurveyTargetId = target.Id,
             Number = number,
-            SnapshotJson = SurveySchemaSnapshot.Write(fields),
+            SnapshotJson = snapshot,
             PublishedAtUtc = publishedAt.ToUniversalTime()
         };
         version._fields.AddRange(SurveySchemaSnapshot.ReadPart<SurveyField[]>(version.SnapshotJson).Select((field, order) =>
@@ -255,9 +270,26 @@ public sealed class FormFieldDefinition : AuditableEntity, ITenantEntity
 
     private static bool HasSameAnswerContract(SurveyField previous, SurveyField next) =>
         string.Equals(previous.FieldKey, next.FieldKey, StringComparison.Ordinal) &&
-        previous.Type == next.Type && previous.Required == next.Required && previous.Constraints == next.Constraints &&
+        previous.Type == next.Type && previous.Required == next.Required &&
+        HasSameAnswerConstraints(previous.Constraints, next.Constraints) &&
         previous.Options.Select(option => option.OptionKey).SequenceEqual(
             next.Options.Select(option => option.OptionKey), StringComparer.Ordinal);
+
+    private static bool HasSameAnswerConstraints(SurveyFieldConstraints? previous, SurveyFieldConstraints? next)
+    {
+        if (!HasPresentationSettings(previous) && !HasPresentationSettings(next))
+        {
+            return previous == next;
+        }
+
+        return WithoutPresentationSettings(previous) == WithoutPresentationSettings(next);
+
+        static bool HasPresentationSettings(SurveyFieldConstraints? constraints) =>
+            constraints?.ChoiceOrderVersion is not null || constraints?.LabelTranslations is not null;
+
+        static SurveyFieldConstraints WithoutPresentationSettings(SurveyFieldConstraints? constraints) =>
+            constraints is null ? new SurveyFieldConstraints() : constraints with { ChoiceOrderVersion = null, LabelTranslations = null };
+    }
 
     public SurveyField ToSurveyField() =>
         new(FieldKey, Label, FieldType, IsRequired,

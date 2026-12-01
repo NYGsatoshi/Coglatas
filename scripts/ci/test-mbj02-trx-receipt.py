@@ -59,7 +59,7 @@ class ReceiptTests(unittest.TestCase):
         self.ident = {'sourceSha': 'a' * 40, 'runId': '12345', 'runAttempt': 1}
         self.private = mbj.paths(self.root, self.ident)
         self.private.mkdir(parents=True)
-        for relative in [mbj.MANIFEST, 'scripts/ci/verify-trx-results.sh', 'scripts/ci/mbj02-trx-receipt.py']:
+        for relative in [mbj.MANIFEST, 'scripts/ci/ci_safe_xml.py', 'scripts/ci/verify-trx-results.sh', 'scripts/ci/mbj02-trx-receipt.py']:
             target = self.root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / relative, target)
@@ -315,7 +315,7 @@ class ReceiptTests(unittest.TestCase):
                     scripts = root / 'scripts/ci'
                     scripts.mkdir(parents=True)
                     for name in ['run-mbj02-invite-acceptance.sh', 'acceptance-image-reuse.sh',
-                                 'mbj02-trx-receipt.py', 'mbj02-issue527-required-tests.txt', 'verify-trx-results.sh']:
+                                 'ci_safe_xml.py', 'mbj02-trx-receipt.py', 'mbj02-issue527-required-tests.txt', 'verify-trx-results.sh']:
                         shutil.copyfile(ROOT / 'scripts/ci' / name, scripts / name)
                     subprocess.run(['git', 'init', '-q', str(root)], check=True)
                     subprocess.run(['git', 'add', 'scripts'], cwd=root, check=True)

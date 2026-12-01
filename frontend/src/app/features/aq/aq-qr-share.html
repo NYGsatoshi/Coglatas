@@ -1,0 +1,67 @@
+@let program = !!eventId();
+@let headingId = program ? 'aq-program-qr-share-heading' : 'aq-qr-share-heading';
+@let projectionTitleId = program ? 'aq-program-qr-projection-title' : 'aq-qr-projection-title';
+<section class="qr-share" [attr.aria-labelledby]="headingId">
+  <div class="qr-actions">
+    <h3 [id]="headingId">{{ program ? '発表一覧のリンクとQRコード' : '回答リンクとQRコード' }}</h3>
+    <button type="button" [disabled]="loading() || suspended()" (click)="refresh()">共有情報を更新</button>
+  </div>
+  @if (suspended()) { <p role="status">管理操作の完了後に共有情報を更新します。</p> }
+  @if (loading()) { <p role="status">QRコードを読み込み中…</p> }
+  @if (unavailable()) {
+    <p role="alert">{{ program ? '公開中の発表一覧リンクを取得できませんでした。発表一覧の公開状態とリンクの発行を確認してください。' : '公開済みの回答リンクを取得できませんでした。発表の公開状態とアクセス権を確認してください。' }}</p>
+  }
+  @if (share(); as current) {
+    <p class="qr-title">{{ current.title }}</p>
+    <img class="qr-preview" [src]="qrSrc()" [alt]="program ? '発表一覧のQRコード' : 'アンケート回答ページのQRコード'">
+    <label>{{ program ? '発表一覧URL' : '回答URL' }}
+      <input #urlField type="url" readonly [value]="current.surveyUrl" (focus)="$any($event.target).select()">
+    </label>
+    <a [href]="current.surveyUrl" target="_blank" rel="noopener noreferrer">{{ program ? '発表一覧の公開リンクを開く' : 'アンケートの公開リンクを開く' }}</a>
+    <div class="qr-actions">
+      <button type="button" (click)="copyUrl()">{{ program ? '発表一覧URLをコピー' : '回答URLをコピー' }}</button>
+      <button type="button" [disabled]="sharing() || suspended()" (click)="shareUrl(urlField)">端末で共有</button>
+      <button type="button" (click)="copyQr()">QR画像をコピー</button>
+      <button type="button" (click)="showProjection(projection, projectionSurface)">全画面QR表示</button>
+      @if (projectId()) {
+        <button #projectShareButton type="button" [disabled]="suspended()" [attr.aria-expanded]="projectShareOpen()"
+          (click)="projectShareOpen.set(true)">Coglatasで共有</button>
+        @if (projectShareOpen()) {
+          <app-aq-project-link-share [projectId]="projectId()" [url]="current.surveyUrl" [refreshUrl]="refreshProjectShareUrl"
+            (dismissed)="projectShareOpen.set(false); projectShareButton.focus()" />
+        }
+      }
+    </div>
+    <dialog #projection class="qr-projection" [attr.aria-labelledby]="projectionTitleId"
+      (cancel)="$event.preventDefault(); closeProjection(projection)" (close)="closeProjection(projection)">
+      <div #projectionSurface class="qr-projection-surface">
+        <button type="button" class="qr-close" (click)="closeProjection(projection)">全画面表示を終了</button>
+        <div class="qr-projection-content">
+          <h2 [id]="projectionTitleId">{{ current.title }}</h2>
+          <img [src]="qrSrc()" [alt]="program ? '投影用発表一覧QRコード' : '投影用アンケートQRコード'">
+          <p>{{ program ? 'QRコードを読み取って発表一覧を開いてください。' : 'QRコードを読み取ってアンケートにご回答ください。' }}</p>
+        </div>
+      </div>
+    </dialog>
+    @if (!program) {
+      <fieldset class="qr-poster">
+        <legend>印刷用ポスター（A4・この発表）</legend>
+        <p>発表タイトルとQRコードを配置したPDFを作成します。イベントロゴは任意です。</p>
+        <label>イベントロゴ（PNG/JPEG・2MB以下）
+          <input type="file" accept="image/png,image/jpeg" [disabled]="printing()" (change)="selectLogo($event)">
+        </label>
+        @if (logoLoading()) { <p role="status">ロゴを読み込み中…</p> }
+        @if (logo(); as image) {
+          <img class="qr-logo" [src]="image" alt="選択したイベントロゴ">
+          <button type="button" [disabled]="printing()" (click)="removeLogo()">ロゴを削除</button>
+        }
+        <p class="qr-hint">ロゴはこのブラウザ内のみで処理し、サーバーに保存しません。</p>
+        <button type="button" [disabled]="printing() || logoLoading()" (click)="downloadPoster()">
+          {{ printing() ? 'ポスターを作成中…' : 'A4ポスター PDFを保存' }}
+        </button>
+      </fieldset>
+    }
+  }
+  @if (notice()) { <p role="status">{{ notice() }}</p> }
+  @if (error()) { <p role="alert">{{ error() }}</p> }
+</section>
