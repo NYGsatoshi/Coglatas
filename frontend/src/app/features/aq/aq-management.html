@@ -41,6 +41,24 @@
         <button type="button" (click)="rotateProgram()">発表一覧リンクを発行または更新</button>
         @if (programCode()) { <p><a [routerLink]="['/aq/events', programCode()]">発表一覧の公開リンク</a></p> }
       </fieldset>
+      <form (submit)="saveProgramFields($event)">
+        <fieldset [disabled]="busy()">
+          <legend>{{ copy.programFields }}</legend>
+          @for (field of programFieldOptions; track field.key) {
+            <label><input type="checkbox" [attr.data-testid]="'aq-program-field-' + field.key"
+              [checked]="hasProgramField(field.key)" (change)="editProgramField(field.key, $any($event.target).checked)"> {{ field.label }}</label>
+          }
+          @if (hasProgramField('presenterNames')) {
+            <button type="button" data-testid="aq-remove-program-presenter-names" (click)="editProgramField('presenterNames', false)">
+              {{ copy.programRemovePresenterNames }}
+            </button>
+          }
+          <div class="aq-actions">
+            <button type="submit" data-testid="aq-save-program-fields" [disabled]="!programFields()">{{ copy.programFieldsSave }}</button>
+            <button type="button" [disabled]="!programFields()" (click)="programFields.set(null)">{{ copy.programFieldsCancel }}</button>
+          </div>
+        </fieldset>
+      </form>
     </section>
     <section class="aq-management-section" aria-labelledby="aq-management-presentations">
       <h2 id="aq-management-presentations" #presentationsHeading tabindex="-1">{{ copy.presentations }}</h2>
@@ -314,7 +332,13 @@
             <p>追加設問を使わない場合は、空の版を公開してください。</p>
             <button type="button" [disabled]="busy()" (click)="editQuestions('target'); focusSection(questionsHeading)">この発表の追加設問を編集</button>
             <button type="button" data-testid="aq-rotate-target" [disabled]="busy()" (click)="rotateTarget()">回答リンクを発行または更新</button>
-            <button type="button" [disabled]="busy()" (click)="addProgramTarget()">回答リンクを発表一覧に追加</button>
+            @if (programHasTarget()) {
+              <button type="button" data-testid="aq-remove-program-target" [disabled]="busy()"
+                (click)="setProgramTarget(false)">{{ copy.programTargetRemove }}</button>
+            } @else {
+              <button type="button" data-testid="aq-add-program-target" [disabled]="busy()"
+                (click)="setProgramTarget(true)">{{ copy.programTargetAdd }}</button>
+            }
             @if (publicEntry()) { <p><a [routerLink]="['/aq/surveys', publicEntry()]">アンケートの公開リンク</a></p> }
           </div>
         }
