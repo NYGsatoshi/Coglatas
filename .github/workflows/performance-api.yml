@@ -70,9 +70,12 @@ jobs:
           modes='["regression"]'
           if [[ "$EVENT_NAME" == pull_request || "$EVENT_NAME" == merge_group ]]; then
             modes='["fast"]'
-            if [[ "$(python3 scripts/performance/api_k6.py harness-route --base "$base")" == true ]]; then
-              modes='["fast","regression"]'
-            fi
+            harness_changed="$(python3 scripts/performance/api_k6.py harness-route --base "$base")"
+            case "$harness_changed" in
+              true) modes='["fast","regression"]' ;;
+              false) ;;
+              *) echo "::error::Unknown API harness route result."; exit 1 ;;
+            esac
           fi
           applicable="$required"
           assurance_mode="$(python3 scripts/performance/assurance_policy.py status)"
