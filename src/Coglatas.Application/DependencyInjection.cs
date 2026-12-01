@@ -79,6 +79,7 @@ public static class DependencyInjection
         services.AddScoped<IWorkspaceAuthorizationService, WorkspaceAuthorizationService>();
         services.AddScoped<IGroupAuthorizationService, GroupAuthorizationService>();
         services.AddScoped<IChannelAuthorizationService, ChannelAuthorizationService>();
+        services.AddScoped<ConversationAdmission>();
         services.AddScoped<IConversationAuthorizationService, ConversationAuthorizationService>();
         services.AddScoped<IMessageIdempotencyCommitCoordinator, UnitOfWorkMessageIdempotencyCommitCoordinator>();
         services.AddScoped<IMessageFollowUpCommitCoordinator, UnitOfWorkMessageFollowUpCommitCoordinator>();

@@ -35,8 +35,20 @@ public sealed class AuthService(
             return Result<LoginResponse>.Failure(GenericLoginError);
         }
 
+        return await unitOfWork.ExecuteInTransactionAsync(
+            token => LoginAccountAsync(request, token), cancellationToken);
+    }
+
+    private async Task<Result<LoginResponse>> LoginAccountAsync(LoginRequest request, CancellationToken cancellationToken)
+    {
         var normalizedEmail = NormalizeEmail(request.Email);
         var user = await users.GetByNormalizedEmailAsync(normalizedEmail, cancellationToken);
+        if (user is not null &&
+            (!await unitOfWork.LockCurrentAccountForSessionIssuanceAsync(user, cancellationToken) ||
+             !string.Equals(user.NormalizedEmail, normalizedEmail, StringComparison.Ordinal)))
+        {
+            user = null;
+        }
 
         if (user is not null && CanUserLogin(user))
         {
@@ -82,7 +94,7 @@ public sealed class AuthService(
 
         ResetFailedLoginState(user);
         user.LastLoginAt = clock.UtcNow;
-        var session = CreateSession(user.Id);
+        var session = CreateSession(user);
         await sessions.AddAsync(session, cancellationToken);
         await auditLogger.LogAsync(new AuditLogEntry(user.Id, "LoginSuccess", "User", user.Id, "User logged in."), cancellationToken);
         await auditLogger.LogSecurityAsync("LoginSuccess", "User logged in.", LoginSecurityMetadata(user, request.Email), cancellationToken: cancellationToken);
@@ -211,7 +223,14 @@ public sealed class AuthService(
         }
 
         var existingUser = await users.GetByNormalizedEmailAsync(invite.NormalizedEmail, cancellationToken);
-        if (existingUser is not null && !CanUserLogin(existingUser))
+        if (existingUser is not null && !await unitOfWork.LockCurrentAccountForSessionIssuanceAsync(existingUser, cancellationToken))
+        {
+            return await RejectInviteAcceptanceAsync(GenericInviteError, "AccountChanged", invite, cancellationToken);
+        }
+
+        if (existingUser is not null &&
+            (!string.Equals(existingUser.NormalizedEmail, invite.NormalizedEmail, StringComparison.Ordinal) ||
+             !CanUserLogin(existingUser)))
         {
             return await RejectInviteAcceptanceAsync(
                 "Invite cannot be accepted for this account.",
@@ -222,6 +241,18 @@ public sealed class AuthService(
 
         if (existingUser is not null)
         {
+            NormalizeExpiredLockout(existingUser);
+            if (IsLockedOut(existingUser))
+            {
+                return await RejectInviteAcceptanceAsync(GenericInviteError, "AccountLocked", invite, cancellationToken);
+            }
+
+            if (!passwordHasher.VerifyPassword(existingUser.PasswordHash, password))
+            {
+                ApplyFailedLogin(existingUser);
+                return await RejectInviteAcceptanceAsync(GenericInviteError, "InvalidCredentials", invite, cancellationToken);
+            }
+
             await unitOfWork.LockInviteAcceptanceMembershipsAsync(
                 invite.TenantId,
                 invite.WorkspaceId,
@@ -245,6 +276,8 @@ public sealed class AuthService(
             {
                 return await RejectInviteAcceptanceAsync(GenericInviteError, "WorkspaceMembershipUnavailable", invite, cancellationToken);
             }
+
+            ResetFailedLoginState(existingUser);
         }
 
         return await AcceptInviteCoreAsync(invite, existingUser, displayName, password, cancellationToken);
@@ -281,7 +314,7 @@ public sealed class AuthService(
         await EnsureWorkspaceMembershipAsync(invite, user.Id, now, cancellationToken);
         invite.AcceptedAt = now;
 
-        var session = CreateSession(user.Id);
+        var session = CreateSession(user);
         await sessions.AddAsync(session, cancellationToken);
         var acceptedMetadata = new Dictionary<string, object?>
         {
@@ -541,16 +574,17 @@ public sealed class AuthService(
             user.Email,
             user.SystemRole,
             user.Status,
-            BuildCapabilities(user.SystemRole),
+            AuthCapabilities.ForRole(user.SystemRole),
             workspaceContext.CurrentWorkspace,
             workspaceContext.Workspaces));
     }
 
-    private Session CreateSession(Guid userId)
+    private Session CreateSession(User user)
     {
         return new Session
         {
-            UserId = userId,
+            UserId = user.Id,
+            AccountGeneration = user.SessionGeneration,
             SessionKeyHash = tokenHasher.HashToken(Guid.NewGuid().ToString("N")),
             ExpiresAt = clock.UtcNow.Add(SessionLifetime),
             LastSeenAt = clock.UtcNow
@@ -568,7 +602,7 @@ public sealed class AuthService(
             user.Email,
             user.SystemRole,
             session.ExpiresAt,
-            BuildCapabilities(user.SystemRole),
+            AuthCapabilities.ForRole(user.SystemRole),
             workspaceContext.CurrentWorkspace,
             workspaceContext.Workspaces);
     }
@@ -593,32 +627,6 @@ public sealed class AuthService(
     private sealed record WorkspaceContext(
         AuthWorkspaceSummary? CurrentWorkspace,
         IReadOnlyList<AuthWorkspaceSummary> Workspaces);
-
-    private static IReadOnlyList<string> BuildCapabilities(SystemRole role)
-    {
-        var capabilities = new List<string>
-        {
-            "workspace:view",
-            "announcements:view",
-            "projects:view",
-            "files:view",
-            "account:view"
-        };
-
-        if (role is SystemRole.Admin or SystemRole.PlatformAdmin or SystemRole.SystemAdmin)
-        {
-            capabilities.Add("audit:view");
-        }
-
-        if (role is SystemRole.PlatformAdmin or SystemRole.SystemAdmin)
-        {
-            capabilities.Add("admin:access");
-            capabilities.Add("invite:read");
-            capabilities.Add("invite:create");
-        }
-
-        return capabilities;
-    }
 
     private bool IsLockedOut(User user)
     {

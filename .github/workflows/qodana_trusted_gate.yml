@@ -63,12 +63,13 @@ jobs:
         run: bash scripts/ci/restore-main-dotnet-build.sh "$RUNNER_TEMP/main-build-artifacts" "$GITHUB_SHA" "$GITHUB_WORKSPACE"
 
       # The reusable workflow itself is invoked from an immutable commit. For
-      # external PRs, restore every repository-controlled Qodana executable,
+      # PRs from anyone except the designated maintainer (GitHub user ID
+      # 285141121), restore every repository-controlled Qodana executable,
       # configuration, toolchain, and canonical solution input to its immutable
       # PR-base state before it is used. A path absent from base is removed so a
       # PR cannot introduce a new analysis override such as .editorconfig.
       - name: Restore trusted Qodana policy for external pull requests
-        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != github.repository_owner
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.id != 285141121
         env:
           QODANA_POLICY_SHA: ${{ github.event.pull_request.base.sha }}
         shell: bash
@@ -172,9 +173,9 @@ jobs:
           node-version: "26"
 
       # A submitted project build can modify workspace files, so restore the
-      # guard again before execution for PRs that do not come from the owner.
+      # guard again before execution for PRs that do not come from the designated maintainer.
       - name: Restore trusted Qodana guard after analysis
-        if: steps.qodana_scan.outcome == 'success' && github.event_name == 'pull_request' && github.event.pull_request.user.login != github.repository_owner
+        if: steps.qodana_scan.outcome == 'success' && github.event_name == 'pull_request' && github.event.pull_request.user.id != 285141121
         env:
           QODANA_POLICY_SHA: ${{ github.event.pull_request.base.sha }}
         shell: bash

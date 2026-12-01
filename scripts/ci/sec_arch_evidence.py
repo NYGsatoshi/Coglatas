@@ -16,6 +16,7 @@ import stat
 import subprocess
 import xml.etree.ElementTree as ET
 
+from ci_safe_xml import parse_xml_bytes
 from sec_arch_assembly_binding import capture_assemblies, SIX_ASSEMBLY_SCOPE
 from sec_arch_http_theory_cases import THEORY_CASES, case_id
 
@@ -380,13 +381,16 @@ def closed_sec17_execution_summary(
     }
 
 
-def observed_trx(data: bytes, now: datetime, expected_methods: dict[str, int] | None = None) -> dict:
+def observed_trx(
+    data: bytes, now: datetime, expected_methods: dict[str, int] | None = None,
+    *, required_result_count: int | None = None,
+) -> dict:
     expected = EXPECTED if expected_methods is None else expected_methods
     if not expected or any(not isinstance(count, int) or count <= 0 for count in expected.values()):
         raise ValueError("Expected verifier catalogue invalid.")
     if len(data) > MAX_TRX_BYTES or re.search(br"<!\s*(?:DOCTYPE|ENTITY)\b", data, re.I):
         raise ValueError("Unbounded or unsupported XML input.")
-    root = ET.fromstring(data)
+    root = parse_xml_bytes(data)
     if root.tag != "{" + NS["t"] + "}TestRun":
         raise ValueError("Unsupported TRX namespace.")
     times = root.find("t:Times", NS)
@@ -409,6 +413,8 @@ def observed_trx(data: bytes, now: datetime, expected_methods: dict[str, int] | 
     counters = root.find("t:ResultSummary/t:Counters", NS)
     if counters is None or int(counters.attrib["total"]) != len(results) or not results:
         raise ValueError("TRX counters disagree with observed results.")
+    if required_result_count is not None and len(results) != required_result_count:
+        raise ValueError("TRX result count differs from the dedicated execution selection.")
     observed = Counter(item.attrib["outcome"] for item in results)
     if (int(counters.attrib["passed"]) != observed["Passed"] or
             int(counters.attrib["failed"]) != observed["Failed"] or

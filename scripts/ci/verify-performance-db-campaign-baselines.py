@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/performance"))
 from common import PerformanceContractError, load_json
+from github_repository import REPOSITORY
 from db_campaign import POLICY_VERSION, MANIFEST_DIRECTORY, WORKFLOW, ancestor, campaign_environment_digest, digest, git, github_api, is_sha, require, select_campaign, source_snapshot, utc
 
 LEDGER = "performance/baseline-campaigns/approvals.json"
@@ -128,7 +129,7 @@ def validate_approval(root: Path, approval: dict, head_sha: str, base_ref: str, 
             and isinstance(artifact["digest"], str) and artifact["digest"].startswith("sha256:") and is_sha(artifact["digest"][7:])
             and artifact["workflowRunId"] == declaration["workflowRunId"], "campaign-artifact-reference-invalid")
     if not historical:
-        archived = fetch(os.environ.get("GITHUB_REPOSITORY", "NYGsatoshi/Coglatas"), approval, declaration)
+        archived = fetch(os.environ.get("GITHUB_REPOSITORY", REPOSITORY), approval, declaration)
         require(archived == documents, "campaign-retained-raw-evidence-does-not-match-trusted-artifact")
     expected = baseline_documents(manifest, recomputed, groups, artifact, approved=True)
     actual_paths = list((root / baseline).glob("*.json"))

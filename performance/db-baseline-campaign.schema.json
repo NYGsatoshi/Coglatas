@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/NYGsatoshi/Coglatas/performance/db-baseline-campaign.schema.json",
+  "$id": "https://github.com/Coglatate/Coglatas/performance/db-baseline-campaign.schema.json",
   "title": "Predeclared PERF-05 DB baseline capture campaign",
   "type": "object",
   "additionalProperties": false,

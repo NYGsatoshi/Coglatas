@@ -15,6 +15,9 @@ ENV CHOKIDAR_USEPOLLING=true \
 
 EXPOSE 4200
 
+RUN chown -R 1000:1000 /workspace/frontend
+USER 1000
+
 CMD if [ ! -x node_modules/.bin/ng ]; then \
       npm ci \
         --prefer-online \
