@@ -145,11 +145,11 @@ jobs:
       built: ${{ steps.scope.outputs.built }}
       security_build_id: ${{ steps.publish-dotnet.outputs.artifact-id }}
       security_build_digest: ${{ steps.publish-dotnet.outputs.artifact-digest }}
-      security_build_tar_digest: ${{ steps.package-dotnet.outputs.security_tar_digest }}
-      security_build_source: ${{ steps.package-dotnet.outputs.security_source }}
-      security_build_attempt: ${{ steps.package-dotnet.outputs.security_attempt }}
-      security_build_sdk: ${{ steps.package-dotnet.outputs.security_sdk }}
-      security_build_platform: ${{ steps.package-dotnet.outputs.security_platform }}
+      security_build_tar_digest: ${{ steps.security-build-receipt.outputs.security_tar_digest }}
+      security_build_source: ${{ steps.security-build-receipt.outputs.security_source }}
+      security_build_attempt: ${{ steps.security-build-receipt.outputs.security_attempt }}
+      security_build_sdk: ${{ steps.security-build-receipt.outputs.security_sdk }}
+      security_build_platform: ${{ steps.security-build-receipt.outputs.security_platform }}
       backend: ${{ needs.changes.outputs.backend }}
       backend_ef: ${{ needs.changes.outputs.backend_ef }}
       backend_tests: ${{ needs.changes.outputs.backend_tests }}
@@ -208,9 +208,6 @@ jobs:
         run: dotnet build Coglatas.slnx --configuration Release --no-restore --disable-build-servers -m:1
 
       - name: Package shared .NET build outputs
-        id: package-dotnet
-        env:
-          SECURITY_RUNTIME_REQUIRED: ${{ needs.changes.outputs.security_compose }}
         if: steps.scope.outputs.built == 'true'
         shell: bash
         run: |
@@ -236,15 +233,27 @@ jobs:
             "${build_dirs[@]}"
 
           du -h "$RUNNER_TEMP/dotnet-release-build.tar"
-          if [[ "$SECURITY_RUNTIME_REQUIRED" == "true" ]]; then
-            {
-              printf 'security_tar_digest=%s\n' "$(sha256sum "$RUNNER_TEMP/dotnet-release-build.tar" | cut -d ' ' -f1)"
-              printf 'security_source=%s\n' "$source_sha"
-              printf 'security_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
-              printf 'security_sdk=%s\n' "$(dotnet --version)"
-              printf 'security_platform=%s\n' "$RUNNER_OS/$RUNNER_ARCH"
-            } >> "$GITHUB_OUTPUT"
-          fi
+
+      - name: Record Security build input identity
+        id: security-build-receipt
+        if: steps.scope.outputs.built == 'true' && needs.changes.outputs.security_compose == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
+          test "$(cat "$RUNNER_TEMP/source-sha")" = "$source_sha"
+          tar_digest="$(sha256sum "$RUNNER_TEMP/dotnet-release-build.tar" | cut -d ' ' -f1)"
+          [[ "$tar_digest" =~ ^[0-9a-f]{64}$ ]]
+          sdk_version="$(dotnet --version)"
+          [[ "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          {
+            printf 'security_tar_digest=%s\n' "$tar_digest"
+            printf 'security_source=%s\n' "$source_sha"
+            printf 'security_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
+            printf 'security_sdk=%s\n' "$sdk_version"
+            printf 'security_platform=%s\n' "$RUNNER_OS/$RUNNER_ARCH"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Publish shared .NET build artifact
         id: publish-dotnet
