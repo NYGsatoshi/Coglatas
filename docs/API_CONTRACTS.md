@@ -1408,6 +1408,10 @@ After authorizing access to the attachment, `GET /api/attachments/{attachmentId}
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+## Public AQ survey descriptions
+
+The AQ target creation route `POST /api/v1/core/survey-campaigns/{id}/targets` accepts optional `publicDescriptionMarkdown` for the new target publication. The guest form shows the pinned value as `descriptionMarkdown` when present and renders it with the bounded safe Markdown subset. The protected form catalogue description is a separate field. Target question publication and common-version replacement retain the pinned description. The existing 4,000-character and 8,192-byte serialized snapshot limits apply.
+
 ## CSRF And Browser Calls
 
 When cookie auth and `Security:EnableCsrfProtection` are enabled, unsafe browser requests must include the `X-CSRF-Token` header obtained from `GET /api/security/csrf-token`.

@@ -39,11 +39,11 @@ public sealed partial class AqSurveyManagementService
             {
                 return Conflict<AqTargetSummary>("Confirm the reviewed replacement publication without analytical compatibility.");
             }
-            if (HasPublishedDesign(current))
-                return Conflict<AqTargetSummary>("The replacement must preserve or explicitly replace the current published design.");
         }
 
         var composition = PublishedSurveySchema.Compose(target, next, additional, NewOpaqueToken(), clock.UtcNow);
+        if (!TryCarryPublishedDesign(target, current, composition))
+            return Conflict<AqTargetSummary>("The current published design could not be preserved.");
         store.Add(composition);
         await store.FlushAsync(token);
         target.Publish(request.ExpectedVersionNo, composition);
@@ -53,8 +53,21 @@ public sealed partial class AqSurveyManagementService
         return Success(ToTarget(target, composition, settings));
     }
 
-    private static bool HasPublishedDesign(PublishedSurveySchema publication) =>
-        publication.BranchSnapshotJson is not null || publication.AppearanceSnapshotJson is not null;
+    private static bool TryCarryPublishedDesign(SurveyTarget target, PublishedSurveySchema previous, PublishedSurveySchema next)
+    {
+        if (previous.BranchSnapshotJson is not null)
+            return false;
+
+        try
+        {
+            PublishedSurveyAppearance.CarryForward(target, previous, next);
+            return true;
+        }
+        catch (Exception exception) when (exception is ArgumentException or JsonException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
 
     private static bool IsForwardCompatible(FormVersion prior, FormVersion next)
     {

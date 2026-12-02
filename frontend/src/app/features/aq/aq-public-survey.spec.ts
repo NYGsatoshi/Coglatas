@@ -71,6 +71,28 @@ describe('AqPublicSurvey', () => {
     expect(sessionStorage.getItem(choiceOrderStorageKey)).toBeNull();
   });
 
+  it('renders the published description through the same safe elements as the preview', () => {
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const root = fixture.nativeElement as HTMLElement;
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: {
+      ...survey,
+      descriptionMarkdown: '**公開のお知らせ**\n- [Details](https://example.test)\n\n![unsafe](https://example.test/image)\n<iframe>',
+    } });
+    fixture.detectChanges();
+
+    const description = root.querySelector('app-aq-description')!;
+    expect(description.querySelector('strong')?.textContent).toBe('公開のお知らせ');
+    expect(description.querySelector('li a')?.getAttribute('href')).toBe('https://example.test/');
+    expect(description.querySelector('img, iframe')).toBeNull();
+    expect(root.querySelector('form textarea')).toBeTruthy();
+
+    route.next(convertToParamMap({ code: 'legacy' }));
+    http.expectOne('/api/v1/public/surveys/legacy').flush({ data: survey });
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-description')).toBeNull();
+  });
+
   it('requires an explicit reload and a fresh answer after the publication changes', () => {
     const fixture = TestBed.createComponent(AqPublicSurvey);
     const root = fixture.nativeElement as HTMLElement;

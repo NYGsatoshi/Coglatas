@@ -40,6 +40,7 @@ export interface PublicSurvey {
   requiresConfirmation?: boolean;
   localMarkerKey: string;
   notice: string;
+  descriptionMarkdown?: string;
 }
 export interface ProgramEntry {
   surveyEntryRef: string;

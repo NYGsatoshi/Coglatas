@@ -49,6 +49,16 @@ public sealed class PublishedSurveyAppearance
         return (schema, appearance);
     }
 
+    public static void CarryForward(SurveyTarget target, PublishedSurveySchema previous, PublishedSurveySchema next)
+    {
+        if (previous.AppearanceSnapshotJson is not { } json)
+            return;
+        if (next.SurveyTargetId != target.Id || next.TenantId != target.TenantId)
+            throw new ArgumentException("A survey appearance can only be carried to another publication of the same target.", nameof(next));
+        var appearance = ReadSnapshot(target, previous, json);
+        next.SetNewAppearance(new PublishedSurveyAppearance(appearance._snapshot with { PublishedSchemaId = next.Id }));
+    }
+
     public string WriteSnapshot()
     {
         var json = JsonSerializer.Serialize(_snapshot, StorageOptions);

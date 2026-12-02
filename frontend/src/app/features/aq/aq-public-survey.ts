@@ -7,6 +7,7 @@ import { AnswerValue, AqApi, PublicSurvey, ReceptionReason, Submission, SurveyFi
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqPublicLanguage } from './aq-public-language';
 import { AqSurveyQuestion } from './aq-survey-question';
+import { AqDescriptionView } from './aq-description-view';
 import { AQ_PUBLIC_COPY, RECEPTION_REASONS, localizePublicNotice } from './aq-public-copy';
 import { orderSurveyShuffleGroup } from './aq-attempt-order';
 import { createCryptographicUuid } from '../../core/security/client-id';
@@ -23,7 +24,7 @@ interface Attempt {
 const REPLAY_DURATION_MS = 24 * 60 * 60 * 1000;
 
 @Component({
-  imports: [AqPublicLanguage, AqSurveyQuestion],
+  imports: [AqDescriptionView, AqPublicLanguage, AqSurveyQuestion],
   templateUrl: './aq-public-survey.html',
   styleUrl: './aq-page.css',
 })
