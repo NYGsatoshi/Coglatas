@@ -21,11 +21,13 @@ def validate_main_results(context: str, needs: object, environment: dict[str, st
     """GitHub supplies needs from this Main push; never accept a partial projection."""
     if context not in PREREQUISITES:
         raise ValueError("Unknown Main check context")
+    repository = environment.get("GITHUB_REPOSITORY", "")
     if (environment.get("GITHUB_EVENT_NAME") != "push"
             or environment.get("GITHUB_REF") != "refs/heads/main"
-            or environment.get("GITHUB_REPOSITORY") != "NYGsatoshi/Coglatas"
+            or environment.get("GITHUB_REPOSITORY_ID") != "1261244608"
+            or not repository
             or environment.get("GITHUB_WORKFLOW_REF") !=
-            "NYGsatoshi/Coglatas/.github/workflows/main-build-artifacts.yml@refs/heads/main"):
+            f"{repository}/.github/workflows/main-build-artifacts.yml@refs/heads/main"):
         raise ValueError("Results must come from the authoritative Main push workflow")
     sha = environment.get("GITHUB_SHA", "")
     run_id = environment.get("GITHUB_RUN_ID", "")

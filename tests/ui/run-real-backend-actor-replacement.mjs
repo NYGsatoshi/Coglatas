@@ -27,9 +27,15 @@ export function validateAdmission(input) {
   assert.equal(input.sourceTree, input.headTree, 'Producer and reviewed head trees differ');
   assert.match(input.runId, /^[1-9][0-9]*$/);
   assert.match(input.attempt, /^[1-9][0-9]*$/);
-  if (input.event === 'pull_request') {
+  if (input.event === 'pull_request' || input.event === 'merge_group') {
     assert.equal(input.artifactHead, input.head);
-    assert.deepEqual(input.parents?.slice(1), [input.head]);
+    if (input.event === 'pull_request') {
+      assert.deepEqual(input.parents?.slice(1), [input.head]);
+    } else {
+      assert.equal(input.head, input.source);
+      assert.ok(input.groupRef?.startsWith('refs/heads/gh-readonly-queue/'));
+      assert.equal(input.ref, input.groupRef);
+    }
     assert.equal(input.imageName, `coglatas-pr-functional:${input.source}`);
   } else {
     assert.equal(input.event, 'push');
@@ -128,17 +134,19 @@ async function run() {
     const root = resolve(process.env.ACTOR_ARTIFACT_ROOT || '');
     assert.ok(root.startsWith(resolve(process.env.RUNNER_TEMP) + '/'));
     const source = process.env.GITHUB_SHA;
-    const head = process.env.GITHUB_EVENT_NAME === 'pull_request' ? process.env.PR_HEAD_SHA : source;
+    const preMerge = ['pull_request', 'merge_group'].includes(process.env.GITHUB_EVENT_NAME);
+    const head = preMerge ? process.env.PR_HEAD_SHA : source;
     assert.match(source, sha);
     assert.match(head, sha);
     const admission = {
       event: process.env.GITHUB_EVENT_NAME, ref: process.env.GITHUB_REF, source, head,
+      groupRef: process.env.MERGE_GROUP_HEAD_REF,
       checkout: command('/usr/bin/git', ['rev-parse', 'HEAD']),
       sourceTree: command('/usr/bin/git', ['rev-parse', `${source}^{tree}`]),
       headTree: command('/usr/bin/git', ['rev-parse', `${head}^{tree}`]),
       parents: command('/usr/bin/git', ['show', '-s', '--format=%P', 'HEAD']).split(' '),
       artifactSource: stamp(join(root, 'source-sha')),
-      artifactHead: process.env.GITHUB_EVENT_NAME === 'pull_request' ? stamp(join(root, 'pr-head-sha')) : undefined,
+      artifactHead: preMerge ? stamp(join(root, 'pr-head-sha')) : undefined,
       dotnetSource: stamp('artifacts/ci/dotnet-build-sha'),
       frontendSource: command('/usr/bin/tar', ['-xOf', join(root, 'frontend-build-artifacts.tar'), 'artifacts/ci/frontend-build-sha']),
       imageName: boundedFile(join(root, 'runtime-image-name'), 256).trim(),

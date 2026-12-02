@@ -1,7 +1,9 @@
 using Coglatas.Application;
+using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.Communication;
+using Coglatas.Application.Files;
 using Coglatas.Application.Messaging;
 using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Entities;
@@ -17,7 +19,7 @@ namespace Coglatas.Tests.PostgreSql;
 
 [Collection("PostgreSqlTaskV1")]
 [Trait("Category", "PostgreSQLIntegration")]
-public sealed class WorkspaceChannelMessagingPostgreSqlTests
+public sealed partial class WorkspaceChannelMessagingPostgreSqlTests
 {
     [PostgreSqlFact]
     public Task CanonicalWorkspaceGeneralPersistsMessagesAndSameConversationReplies() => WithScenarioAsync(async scenario =>
@@ -103,6 +105,41 @@ public sealed class WorkspaceChannelMessagingPostgreSqlTests
 
     [PostgreSqlFact]
     public Task ReadOnlyWorkspaceRoleDeniesRetainedConversationAdminSendReplyAndReplay() => AssertCurrentStateDenialAsync("workspace-readonly");
+
+    [PostgreSqlFact]
+    public Task ArchivedWorkspaceDeniesMessageAttachmentMutations() => AssertAttachmentMutationDenialAsync("workspace-archived");
+
+    [PostgreSqlFact]
+    public Task ReadOnlyWorkspaceRoleDeniesMessageAttachmentMutations() => AssertAttachmentMutationDenialAsync("workspace-readonly");
+
+    private static Task AssertAttachmentMutationDenialAsync(string state) => WithScenarioAsync(async scenario =>
+    {
+        var sent = await scenario.Messages.SendMessageAsync(scenario.Conversation.Id, new("Attachment mutation control"));
+        Assert.True(sent.IsSuccess, sent.Error);
+        var files = scenario.Get<IFileService>();
+
+        async Task<Result<Coglatas.Application.Files.AttachmentResponse>> UploadAsync()
+        {
+            using var bytes = new MemoryStream("Synthetic channel attachment"u8.ToArray());
+            return await files.UploadAsync(new(AttachmentOwnerType.Message, sent.Value!.Id, "control.txt", "text/plain", bytes.Length, bytes));
+        }
+
+        var deletable = await UploadAsync();
+        Assert.True(deletable.IsSuccess, deletable.Error);
+        Assert.True((await files.DeleteAsync(deletable.Value!.Id)).IsSuccess);
+        var retained = await UploadAsync();
+        Assert.True(retained.IsSuccess, retained.Error);
+        var activeFileCount = await scenario.Db.FileObjects.CountAsync(file => file.DeletedAt == null);
+
+        await ChangePersistedStateAsync(scenario, state);
+
+        Assert.True((await files.GetAsync(retained.Value!.Id)).IsSuccess);
+        Assert.False((await UploadAsync()).IsSuccess);
+        Assert.False((await files.DeleteAsync(retained.Value.Id)).IsSuccess);
+        Assert.Null(await scenario.Db.Attachments.AsNoTracking()
+            .Where(attachment => attachment.Id == retained.Value.Id).Select(attachment => attachment.DeletedAt).SingleAsync());
+        Assert.Equal(activeFileCount, await scenario.Db.FileObjects.CountAsync(file => file.DeletedAt == null));
+    });
 
     [PostgreSqlFact]
     public Task CommittedCanPostRevocationOverridesTrackedParticipant() => AssertCurrentPostingDenialAsync("can-post");
@@ -352,7 +389,9 @@ public sealed class WorkspaceChannelMessagingPostgreSqlTests
             {
                 ["ConnectionStrings:DefaultConnection"] = database,
                 ["FileStorage:Provider"] = "LocalFileSystem",
-                ["FileStorage:RootPath"] = Path.Combine(Path.GetTempPath(), "coglatas-channel", Guid.NewGuid().ToString("N"))
+                ["FileStorage:RootPath"] = Path.Join(Path.GetTempPath(), "coglatas-channel", Guid.NewGuid().ToString("N")),
+                ["FileStorage:AllowedExtensions:0"] = ".txt",
+                ["FileStorage:AllowedContentTypes:0"] = "text/plain"
             }).Build();
             var services = new ServiceCollection();
             services.AddLogging();

@@ -12,8 +12,10 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
+from ci_safe_xml import parse_xml_bytes
+
 NS = '{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}'
-ASSEMBLY = 'tests/Coglatas.Tests/bin/Release/net10.0/Coglatas.Tests.dll'
+ASSEMBLY = 'tests/Coglatas.Tests/bin/Release/net11.0/Coglatas.Tests.dll'
 MANIFEST = 'scripts/ci/mbj02-issue527-required-tests.txt'
 TRX = 'mbj02-issue527-postgresql.trx'
 COUNTERS = ('total executed passed failed error timeout aborted inconclusive '
@@ -112,7 +114,7 @@ def parse_trx(data, required, assembly_roots):
     # cannot bypass the closed producer format or DTD/entity rejection.
     text = data.decode('utf-8-sig')
     require('\x00' not in text and '<!DOCTYPE' not in text.upper() and '<!ENTITY' not in text.upper())
-    root = ET.fromstring(text)
+    root = parse_xml_bytes(text)
     require(root.tag == NS + 'TestRun')
     result_nodes = list(one(root, 'Results'))
     definitions = list(one(root, 'TestDefinitions'))
