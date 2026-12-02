@@ -88,12 +88,13 @@ public sealed class AqResponseOpenApiTests
         Assert.Equal("object", jsonSchema.GetProperty("type").GetString());
         var workbook = exportContent.GetProperty("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         Assert.Equal("binary", workbook.GetProperty("schema").GetProperty("format").GetString());
+        Assert.Equal("binary", exportContent.GetProperty("application/pdf").GetProperty("schema").GetProperty("format").GetString());
         Assert.Equal(["columns", "mode", "rows", "schemaVersion", "timeZone"],
             jsonSchema.GetProperty("required").EnumerateArray().Select(item => item.GetString()).Order(StringComparer.Ordinal));
         var format = Assert.Single(export.GetProperty("parameters").EnumerateArray(),
             parameter => parameter.GetProperty("name").GetString() == "format");
         Assert.Equal("query", format.GetProperty("in").GetString());
-        Assert.Equal(["csv", "json", "xlsx"], format.GetProperty("schema").GetProperty("enum")
+        Assert.Equal(["csv", "json", "xlsx", "pdf"], format.GetProperty("schema").GetProperty("enum")
             .EnumerateArray().Select(item => item.GetString()));
         Assert.Equal("csv", format.GetProperty("schema").GetProperty("default").GetString());
 

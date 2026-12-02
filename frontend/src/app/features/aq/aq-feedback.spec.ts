@@ -155,7 +155,7 @@ describe('AQ historical answer labels', () => {
     }
   });
 
-  it.each(['json', 'xlsx'])('prepares an authorized aggregate and obtains a keyed grant before saving %s', async format => {
+  it.each(['json', 'xlsx', 'pdf'])('prepares an authorized aggregate and obtains a keyed grant before saving %s', async format => {
     const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-aq-export');
     let filename = '';
     const linkClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {

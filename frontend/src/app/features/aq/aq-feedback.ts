@@ -51,7 +51,7 @@ interface ReportQueueEntry {
 }
 interface Recipient { recipientRef: string; label: string }
 interface ExportRequest { exportRequestId: string }
-type ExportFormat = 'csv' | 'json' | 'xlsx';
+type ExportFormat = 'csv' | 'json' | 'xlsx' | 'pdf';
 interface ExportStatus { state: 'queued' | 'building' | 'ready' | 'failed' | 'expired' | 'revoked' }
 interface Summary { responses: number; questions: QuestionSummary[] }
 interface Comparison {
@@ -448,6 +448,7 @@ export class AqFeedbackHome {
               <button type="button" [disabled]="actionBusy()" (click)="receiveExport('csv')">{{ exportCopy.saveCsv }}</button>
               <button type="button" [disabled]="actionBusy()" (click)="receiveExport('json')">{{ exportCopy.saveJson }}</button>
               <button type="button" [disabled]="actionBusy()" (click)="receiveExport('xlsx')">{{ exportCopy.saveXlsx }}</button>
+              <button type="button" [disabled]="actionBusy()" (click)="receiveExport('pdf')">{{ exportCopy.savePdf }}</button>
             }
           </div>
         }
