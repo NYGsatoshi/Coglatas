@@ -20,12 +20,14 @@ interface EventSettings {
   timeZone: string;
 }
 interface EventManagement { settings: EventSettings; versionNo: number; programCodeState: string }
+type ProgramField = 'title' | 'time' | 'venue' | 'timeZone';
 interface Presentation {
   presentation: { id: string; title: string; startAt: string; endAt: string; venue?: string | null };
   versionNo: number;
 }
 interface PresentationEdit {
   source: Presentation;
+  mode: 'edit' | 'duplicate';
   title: string;
   venue: string;
   start: string;
@@ -126,6 +128,13 @@ export class AqManagement {
   protected readonly approvals = new ManagementList<Approval>(item => item.invitation.id);
   protected readonly preview = signal<Preview | null>(null);
   protected readonly programCode = signal('');
+  protected readonly programFields = signal<{ versionNo: number; fields: string[] } | null>(null);
+  protected readonly programFieldOptions = [
+    { key: 'title', label: this.copy.programFieldTitle },
+    { key: 'time', label: this.copy.programFieldTime },
+    { key: 'venue', label: this.copy.programFieldVenue },
+    { key: 'timeZone', label: this.copy.programFieldTimeZone },
+  ] as const;
   protected readonly campaignId = signal('');
   protected readonly targetId = signal('');
   protected readonly busy = signal(false);
@@ -175,6 +184,7 @@ export class AqManagement {
       this.selectForm('');
       this.preview.set(null);
       this.programCode.set('');
+      this.programFields.set(null);
       this.selectCampaign('');
       this.load();
     });
@@ -279,6 +289,7 @@ export class AqManagement {
     this.projectId.set('');
     this.preview.set(null);
     this.programCode.set('');
+    this.programFields.set(null);
     this.selectForm('');
     this.selectCampaign('');
     this.resetEventLists();
@@ -336,6 +347,32 @@ export class AqManagement {
     }), '設定を更新しました。');
   }
 
+  protected hasProgramField(field: ProgramField | 'presenterNames'): boolean {
+    return (this.programFields()?.fields ?? this.data()?.settings.publicFields ?? []).includes(field);
+  }
+
+  protected editProgramField(field: ProgramField | 'presenterNames', checked: boolean): void {
+    const event = this.data();
+    if (!event || this.busy() || field === 'presenterNames' && checked) return;
+    const draft = this.programFields() ?? { versionNo: event.versionNo, fields: event.settings.publicFields };
+    const fields = new Set(draft.fields);
+    if (checked) fields.add(field);
+    else fields.delete(field);
+    this.programFields.set({ ...draft, fields: [...fields] });
+  }
+
+  protected saveProgramFields(event: Event): void {
+    event.preventDefault();
+    const draft = this.programFields();
+    if (!draft) return;
+    this.act(this.api.command<EventManagement>('PATCH', this.eventPath() + '/feedback-settings', {
+      expectedVersionNo: draft.versionNo, publicFields: draft.fields,
+    }), this.copy.programFieldsSaved, saved => {
+      this.data.set(saved);
+      this.programFields.set(null);
+    }, false, error => this.handleProgramError(error));
+  }
+
   protected createPresentation(event: Event): void {
     event.preventDefault();
     const title = this.title().trim();
@@ -356,12 +393,15 @@ export class AqManagement {
     });
   }
 
-  protected beginPresentationEdit(source: Presentation, trigger?: HTMLButtonElement): void {
+  protected beginPresentationEdit(source: Presentation, trigger?: HTMLButtonElement, mode: PresentationEdit['mode'] = 'edit'): void {
     if (this.busy()) return;
     if (trigger) this.presentationEditTrigger = trigger;
     const { title, venue, startAt, endAt } = source.presentation;
+    const duplicateTitle = title + this.copy.presentationDuplicateSuffix;
     this.presentationConflict.set(false);
-    this.presentationEdit.set({ source, title, venue: venue ?? '', start: utcDateTime(startAt), end: utcDateTime(endAt) });
+    this.presentationEdit.set({ source, mode,
+      title: mode === 'duplicate' && duplicateTitle.length <= 200 ? duplicateTitle : title,
+      venue: venue ?? '', start: utcDateTime(startAt), end: utcDateTime(endAt) });
     afterNextRender(() => this.presentationEditTitle()?.nativeElement.focus(), { injector: this.injector });
   }
 
@@ -379,7 +419,7 @@ export class AqManagement {
 
   protected reloadPresentationEdit(): void {
     const edit = this.presentationEdit();
-    if (!edit) return;
+    if (!edit || edit.mode !== 'edit') return;
     const id = edit.source.presentation.id;
     this.act(this.api.read<Presentation>(this.presentationPath(id)), this.copy.presentationReloaded, result => {
       this.replacePresentation(result);
@@ -402,17 +442,20 @@ export class AqManagement {
       this.failed.set(true);
       return;
     }
-    this.act(this.api.command<Presentation>('PATCH', this.presentationPath(id), {
-      expectedVersionNo: edit.source.versionNo,
-      schedule: {
-        title, venue: venue || null,
-        startAt: unchangedStart ? startAt : start.toISOString(),
-        endAt: unchangedEnd ? endAt : end.toISOString(),
-      },
-    }), this.copy.presentationSaved, result => {
-      this.replacePresentation(result);
+    const schedule = {
+      title, venue: venue || null,
+      startAt: unchangedStart ? startAt : start.toISOString(),
+      endAt: unchangedEnd ? endAt : end.toISOString(),
+    };
+    const duplicate = edit.mode === 'duplicate';
+    const request = duplicate
+      ? this.api.command<Presentation>('POST', this.eventPath() + '/presentations', { schedule })
+      : this.api.command<Presentation>('PATCH', this.presentationPath(id), { expectedVersionNo: edit.source.versionNo, schedule });
+    this.act(request, duplicate ? this.copy.presentationDuplicated : this.copy.presentationSaved, result => {
+      if (duplicate) this.presentations.items.update(items => [...items, result]);
+      else this.replacePresentation(result);
       this.cancelPresentationEdit(true);
-    }, false, error => this.handlePresentationEditError(error));
+    }, false, error => this.handlePresentationEditError(error, !duplicate));
   }
 
   private presentationPath(id: string): string {
@@ -423,9 +466,9 @@ export class AqManagement {
     this.presentations.items.update(items => items.map(row => row.presentation.id === item.presentation.id ? item : row));
   }
 
-  private handlePresentationEditError(error: unknown): void {
+  private handlePresentationEditError(error: unknown, edit = true): void {
     const { httpStatus } = normalizeApiError(error);
-    if (httpStatus === 409) this.presentationConflict.set(true);
+    if (edit && httpStatus === 409) this.presentationConflict.set(true);
     if (isAccessLost(error)) this.clearEventAccess();
   }
 
@@ -712,17 +755,24 @@ export class AqManagement {
     }), '回答リンクを発行しました。', result => this.publicEntry.set(result.entryRef));
   }
 
-  protected addProgramTarget(): void {
+  protected programHasTarget(): boolean {
+    return this.data()?.settings.programTargets.some(entry => entry.targetId === this.targetId()) ?? false;
+  }
+
+  protected setProgramTarget(include: boolean): void {
     const target = this.targets.items().find(item => item.id === this.targetId());
     const event = this.data();
-    if (!target || !event) return;
-    const programTargets = [
-      ...event.settings.programTargets.filter(entry => entry.presentationId !== target.presentationId),
-      { presentationId: target.presentationId, targetId: target.id },
-    ];
+    if (!target || !event || this.programHasTarget() === include) return;
+    const programTargets = event.settings.programTargets.filter(entry => entry.presentationId !== target.presentationId);
+    if (include) programTargets.push({ presentationId: target.presentationId, targetId: target.id });
     this.act(this.api.command('PATCH', this.eventPath() + '/feedback-settings', {
       expectedVersionNo: event.versionNo, programTargets,
-    }), '発表一覧に回答リンクを追加しました。');
+    }), include ? this.copy.programTargetAdded : this.copy.programTargetRemoved,
+    undefined, true, error => this.handleProgramError(error));
+  }
+
+  private handleProgramError(error: unknown): void {
+    if (isAccessLost(error)) this.clearEventAccess();
   }
 
   protected presentationTitle(id: string): string {
