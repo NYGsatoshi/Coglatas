@@ -374,7 +374,17 @@ def main() -> int:
     args = parser.parse_args()
     try:
         if args.command in ('route', 'harness-route', 'diagnostic-route'):
-            changed = subprocess.run(['git', 'diff', '--name-only', args.base, 'HEAD'], check=True, capture_output=True, text=True).stdout.splitlines()
+            # Include both sides of renames and preserve filenames without Git quoting.
+            paths = subprocess.run(
+                ['git', 'diff', '--no-renames', '--name-only', '-z', args.base, 'HEAD', '--'],
+                check=True, capture_output=True,
+            ).stdout
+            try:
+                changed = paths.decode('utf-8').split('\0')
+            except UnicodeDecodeError:
+                # An unknown filename encoding cannot establish inapplicability.
+                print('true')
+                return 0
             matcher = {'route': relevant_path, 'harness-route': harness_path, 'diagnostic-route': diagnostic_path}[args.command]
             relevant = any(matcher(p) for p in changed)
             print('true' if relevant else 'false')
