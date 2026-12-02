@@ -609,7 +609,7 @@ public sealed class AqOperatorHostedPostgreSqlTests
             var historyRoute = campaignRoute + "/qr-history";
             var targetHistory = await GetAsync(host.Client, historyRoute + $"?targetId={targetId:D}&pageSize=2");
             Assert.Equal(2, targetHistory.GetProperty("items").GetArrayLength());
-            Assert.DoesNotContain(code!, targetHistory.GetRawText(), StringComparison.Ordinal);
+            Assert.DoesNotContain(code, targetHistory.GetRawText(), StringComparison.Ordinal);
             Assert.DoesNotContain(newCode!, targetHistory.GetRawText(), StringComparison.Ordinal);
             Assert.All(targetHistory.GetProperty("items").EnumerateArray(), item =>
             {
