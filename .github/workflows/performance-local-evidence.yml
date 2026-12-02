@@ -32,10 +32,10 @@ jobs:
       - name: Require trusted Main dispatch
         env:
           EVENT_REF: ${{ github.ref }}
-          EVENT_REPOSITORY: ${{ github.repository }}
+          EVENT_REPOSITORY_ID: ${{ github.repository_id }}
         run: |
           test "$EVENT_REF" = refs/heads/main
-          test "$EVENT_REPOSITORY" = NYGsatoshi/Coglatas
+          test "$EVENT_REPOSITORY_ID" = 1261244608
       - name: Checkout trusted Main verifier and policy
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

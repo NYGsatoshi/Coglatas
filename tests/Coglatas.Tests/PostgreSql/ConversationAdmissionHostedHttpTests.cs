@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using Coglatas.Application;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
@@ -21,6 +20,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -98,7 +98,13 @@ public sealed class ConversationAdmissionHostedHttpTests
         public User ForeignRecipient { get; private set; } = null!;
         public User OtherWorkspaceRecipient { get; private set; } = null!;
 
-        public static async Task<AdmissionHost> CreateAsync(string database, ILoggerProvider? logProvider = null)
+        public static async Task<AdmissionHost> CreateAsync(
+            string database,
+            ILoggerProvider? logProvider = null,
+            IReadOnlyDictionary<string, string?>? configurationOverrides = null,
+            Action<RateLimiterOptions>? configureRateLimiting = null,
+            IClock? clock = null,
+            bool seedLegacyUsers = false)
         {
             var temporaryRoot = Path.Combine(Path.GetTempPath(), "coglatas-admission-http", Guid.NewGuid().ToString("N"));
             var keyPath = Path.Combine(temporaryRoot, "keys");
@@ -127,8 +133,11 @@ public sealed class ConversationAdmissionHostedHttpTests
                 ["FileStorage:AllowedExtensions:0"] = ".txt",
                 ["FileStorage:AllowedContentTypes:0"] = "text/plain"
             });
+            if (configurationOverrides is not null) builder.Configuration.AddInMemoryCollection(configurationOverrides);
             builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(keyPath));
             builder.Services.AddApplication().AddInfrastructure(builder.Configuration).AddWebServices(builder.Configuration);
+            if (clock is not null)
+                builder.Services.AddSingleton(clock);
             builder.Services.AddControllers().AddApplicationPart(typeof(ConversationsController).Assembly);
             builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
             {
@@ -139,12 +148,21 @@ public sealed class ConversationAdmissionHostedHttpTests
                 options.EventsType = typeof(DbSessionCookieAuthenticationEvents);
             });
             builder.Services.AddAuthorization();
+            var rateLimitingEnabled = builder.Configuration.GetValue<bool>("Security:EnableRateLimiting");
+            if (rateLimitingEnabled)
+            {
+                builder.Services.AddRateLimiter(configureRateLimiting ?? HttpSecurityPolicy.ConfigureRateLimiting);
+            }
             var app = builder.Build();
             app.UseMiddleware<GlobalExceptionHandlingMiddleware>();
             app.UseMiddleware<SecurityHeadersMiddleware>();
             app.UseMiddleware<WorkspaceMemberManagementReadLoggingMiddleware>();
             app.UseMiddleware<TenantResolutionMiddleware>();
             app.UseAuthentication();
+            if (rateLimitingEnabled)
+            {
+                app.UseRateLimiter();
+            }
             app.Services.GetRequiredService<CsrfProtectionState>().MarkMiddlewareActive();
             app.UseMiddleware<CsrfProtectionMiddleware>();
             app.UseAuthorization();
@@ -157,7 +175,7 @@ public sealed class ConversationAdmissionHostedHttpTests
                 BaseAddress = new Uri(address)
             };
             var host = new AdmissionHost(app, client, temporaryRoot);
-            await host.SeedAsync();
+            await host.SeedAsync(seedLegacyUsers);
             client.DefaultRequestHeaders.Add("X-Tenant-Slug", host.Tenant.Slug);
             return host;
         }
@@ -204,7 +222,7 @@ public sealed class ConversationAdmissionHostedHttpTests
                 .ExecuteUpdateAsync(update => update.SetProperty(member => member.Status, TenantUserStatus.Suspended));
         }
 
-        private async Task SeedAsync()
+        private async Task SeedAsync(bool seedLegacyUsers)
         {
             await using var scope = app.Services.CreateAsyncScope();
             var currentTenant = scope.ServiceProvider.GetRequiredService<CurrentTenantService>();
@@ -219,7 +237,16 @@ public sealed class ConversationAdmissionHostedHttpTests
             Tenant = new Tenant { Name = "Admission HTTP", DisplayName = "Admission HTTP", Slug = $"admission-http-{Guid.NewGuid():N}" };
             var foreignTenant = new Tenant { Name = "Foreign HTTP", DisplayName = "Foreign HTTP", Slug = $"foreign-http-{Guid.NewGuid():N}" };
             db.Tenants.AddRange(Tenant, foreignTenant);
-            db.Users.AddRange(Actor, Recipient, ForeignRecipient, OtherWorkspaceRecipient);
+            if (seedLegacyUsers)
+            {
+                await PostgreSqlMigrationTestDatabase.InsertPreSessionGenerationUsersAsync(
+                    db, Actor, Recipient, ForeignRecipient, OtherWorkspaceRecipient);
+            }
+            else
+            {
+                db.Users.AddRange(Actor, Recipient, ForeignRecipient, OtherWorkspaceRecipient);
+            }
+
             await db.SaveChangesAsync();
             currentTenant.SetTenant(Tenant.Id, Tenant.Slug);
             Workspace = new Workspace { Name = "Admission HTTP workspace", Slug = $"http-workspace-{Guid.NewGuid():N}", CreatedByUserId = Actor.Id };

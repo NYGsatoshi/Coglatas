@@ -50,11 +50,23 @@ public sealed class GlobalExceptionHandlingMiddleware(
         }
         catch (Exception exception)
         {
-            logger.LogError(exception, "Unhandled request exception. TraceId: {TraceId}", context.TraceIdentifier);
+            var surveyRequest = AqPublicRoutes.IsPublicSurvey(context.Request.Path) ||
+                AqPublicRoutes.IsProtectedSurvey(context);
+            if (surveyRequest)
+            {
+                // Fixed diagnostic category only: never log the exception object,
+                // message, stack, type name, form content or request body for AQ.
+                logger.LogError("Unhandled survey failure. Category: {FailureCategory}. TraceId: {TraceId}",
+                    SurveyFailureCategory(exception), context.TraceIdentifier);
+            }
+            else
+            {
+                logger.LogError(exception, "Unhandled request exception. TraceId: {TraceId}", context.TraceIdentifier);
+            }
             context.Response.StatusCode = StatusCodes.Status500InternalServerError;
             context.Response.ContentType = "application/json";
 
-            if (IsWpcPath(context.Request.Path.Value))
+            if (IsWpcPath(context.Request.Path.Value) || surveyRequest)
             {
                 await context.Response.WriteAsJsonAsync(ApiEnvelope.Error(
                     context,
@@ -98,6 +110,18 @@ public sealed class GlobalExceptionHandlingMiddleware(
         }
     }
 
+    private static string SurveyFailureCategory(Exception exception) => exception switch
+    {
+        IOException => "io",
+        ArgumentException => "argument",
+        FormatException => "format",
+        InvalidOperationException => "invalid-operation",
+        NullReferenceException => "null-reference",
+        NotSupportedException => "unsupported",
+        OperationCanceledException => "cancellation",
+        _ => "other"
+    };
+
     private static Task WriteClientRequestErrorAsync(HttpContext context, int statusCode)
     {
         var unsupportedMediaType = statusCode == StatusCodes.Status415UnsupportedMediaType;
@@ -105,12 +129,23 @@ public sealed class GlobalExceptionHandlingMiddleware(
             ? StatusCodes.Status415UnsupportedMediaType
             : StatusCodes.Status400BadRequest;
         context.Response.ContentType = "application/json";
-        return context.Response.WriteAsJsonAsync(new ErrorResponse(
-            unsupportedMediaType ? "UnsupportedMediaType" : "InvalidRequest",
-            unsupportedMediaType
-                ? "The request Content-Type is not supported."
-                : "The request body is invalid.",
-            context.TraceIdentifier));
+        if (AqPublicRoutes.IsPublicSurvey(context.Request.Path))
+        {
+            return context.Response.WriteAsJsonAsync(ApiEnvelope.Error(
+                context, context.Response.StatusCode,
+                unsupportedMediaType ? "UnsupportedMediaType" : "MalformedJson",
+                "The public survey request is invalid."));
+        }
+        var code = unsupportedMediaType ? "UnsupportedMediaType" : "InvalidRequest";
+        var message = unsupportedMediaType
+            ? "The request Content-Type is not supported."
+            : "The request body is invalid.";
+        if (!unsupportedMediaType && AqPublicRoutes.IsProtectedSurvey(context))
+        {
+            return context.Response.WriteAsJsonAsync(ApiEnvelope.Error(
+                context, context.Response.StatusCode, code, message));
+        }
+        return context.Response.WriteAsJsonAsync(new ErrorResponse(code, message, context.TraceIdentifier));
     }
 
     private static bool IsFormRequest(HttpRequest request) =>

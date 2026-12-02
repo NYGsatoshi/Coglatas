@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Coglatas.Application.Files;
@@ -257,6 +256,8 @@ public sealed class SecurityArchitectureFilePolicyTransportTests
         Assert.True(detail.Id == target.Attachment && detail.FileObjectId == target.File &&
             detail.OwnerType == AttachmentOwnerType.Workspace && detail.OwnerId == target.Workspace,
             "Current Attachment HTTP reads must resolve the same File and Workspace.");
+        Assert.Equal("[redacted:file]", detail.OriginalFileName);
+        Assert.Null(detail.UploadedByUserId);
     }
 
     private static async Task AssertOwnerBytesAsync(HttpClient owner, Target target)

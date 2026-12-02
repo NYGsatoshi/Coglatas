@@ -1,0 +1,1235 @@
+{
+  "schema_version": 1,
+  "purpose": "MQ-05 read-only working profile; no adoption or causal savings claim",
+  "observed_at": "2026-12-01T12:17:31Z",
+  "scope": "PR CI attempt 1 job elapsed time, not GitHub billed minutes, CPU time, all repository workflows, or the MQ-02 window-clipped phase total.",
+  "methods": {
+    "job_seconds": "completed_at - started_at for every completed job in the named PR CI run",
+    "critical_path_seconds": "last required PR CI gate completed_at - run.created_at",
+    "chain_start_gaps": "first job started_at - run.created_at; each dependent job started_at - maximum prerequisite completed_at",
+    "gap_interpretation": "Scheduling/orchestration residual. No independent runner-ready or capacity telemetry, so not attributed specifically to runner queueing.",
+    "log_timing": "GitHub step timestamps have one-second precision. Inner scanner/test reporter durations are retained with their own precision. The shared parallel helper buffers each child log, waits for all children, then prints logs, so outer log timestamps do not measure individual lane start/end.",
+    "identities": "Project/file/line/title identities parsed from every Playwright list-reporter status record, with ordinal coverage 1..474 and duplicate checks; observational only, not canonical TestCase.id or an independent source discovery roster."
+  },
+  "sources": {
+    "native_capture": {
+      "path": "docs/verification/merge-queue-post-2496/capture.json",
+      "collected_at": "2026-12-01T08:08:46.507853Z",
+      "collector_revision": "sha256:68b2a7e4c6253a42d45922a97d98dbacd958ba7e11ea018fe78774c6c67ebc31",
+      "published_url": "https://github.com/Coglatate/Coglatas/blob/4b754a13063b141a0915a451a0aa84b15643d1ff/docs/verification/merge-queue-post-2496/capture.json",
+      "repository_commit": "4b754a13063b141a0915a451a0aa84b15643d1ff",
+      "collected_at_meaning": "Capture normalization timestamp; not a source-retrieval or completion instant."
+    },
+    "prior_capture": {
+      "repository_commit": "bc8a51b1ba3c06facd184f77ae3e3280d0f6a495",
+      "path": "docs/verification/merge-queue-baseline/2026-12-01.capture.json",
+      "published_url": "https://github.com/Coglatate/Coglatas/blob/bc8a51b1ba3c06facd184f77ae3e3280d0f6a495/docs/verification/merge-queue-baseline/2026-12-01.capture.json"
+    },
+    "live_api_queries": [
+      "GET /repos/Coglatate/Coglatas/actions/runs/46620732958",
+      "GET /repos/Coglatate/Coglatas/actions/runs/46620732958/jobs?filter=all&per_page=100",
+      "GET /repos/Coglatate/Coglatas/actions/jobs/142432309239/logs",
+      "GET /repos/Coglatate/Coglatas/actions/jobs/142551614842/logs",
+      "GET /repos/Coglatate/Coglatas/actions/jobs/142551175665/logs",
+      "GET /repos/Coglatate/Coglatas/actions/jobs/142402733101/logs",
+      "GET /repos/Coglatate/Coglatas/issues/1736"
+    ],
+    "log_tool": "mcp__codex_apps__github_fetch_workflow_job_logs with repo_full_name=Coglatate/Coglatas and the job IDs above",
+    "source_command": "git show <immutable-head>:<path>",
+    "inspected_source_hashes": [
+      {
+        "head_sha": "a786a4225c7308733f0e2495f886d9d641260e63",
+        "path": "scripts/ci/run-frontend-parallel.sh",
+        "available": true,
+        "sha256": "20dc300da3c74c2d658d990591ddcc92419fbe029b94274ec442854e18da347e"
+      },
+      {
+        "head_sha": "a786a4225c7308733f0e2495f886d9d641260e63",
+        "path": "scripts/ci/parallel-lane-lib.sh",
+        "available": true,
+        "sha256": "c9d6dbe5dbb6fb6d776f745234b1539883faf2d15557ede6591cff68e4a828ea"
+      },
+      {
+        "head_sha": "a786a4225c7308733f0e2495f886d9d641260e63",
+        "path": "scripts/ci/run-security-runtime-parallel.sh",
+        "available": true,
+        "sha256": "d0ba95bf392cb6a38e1cea6a62fe50e5f96e21af2a63ddbc82beb5c1656d24fa"
+      },
+      {
+        "head_sha": "a786a4225c7308733f0e2495f886d9d641260e63",
+        "path": "playwright.config.ts",
+        "available": true,
+        "sha256": "2357eabca5bc0ac76274b6f37de65231c031c6ca0d8aaf7fdd40627b191fcaee"
+      },
+      {
+        "head_sha": "a786a4225c7308733f0e2495f886d9d641260e63",
+        "path": ".github/workflows/ci.yml",
+        "available": true,
+        "sha256": "9359a2b153978b66fab262d083ac54277b888c3e10df4930dd16e084a9f489fa"
+      },
+      {
+        "head_sha": "e708f0a265db5db4cb3b5b3fd023c993c477e1bf",
+        "path": "scripts/ci/run-frontend-parallel.sh",
+        "available": true,
+        "sha256": "20dc300da3c74c2d658d990591ddcc92419fbe029b94274ec442854e18da347e"
+      },
+      {
+        "head_sha": "e708f0a265db5db4cb3b5b3fd023c993c477e1bf",
+        "path": "scripts/ci/parallel-lane-lib.sh",
+        "available": true,
+        "sha256": "c9d6dbe5dbb6fb6d776f745234b1539883faf2d15557ede6591cff68e4a828ea"
+      },
+      {
+        "head_sha": "e708f0a265db5db4cb3b5b3fd023c993c477e1bf",
+        "path": "scripts/ci/run-security-runtime-parallel.sh",
+        "available": true,
+        "sha256": "d0ba95bf392cb6a38e1cea6a62fe50e5f96e21af2a63ddbc82beb5c1656d24fa"
+      },
+      {
+        "head_sha": "e708f0a265db5db4cb3b5b3fd023c993c477e1bf",
+        "path": "playwright.config.ts",
+        "available": true,
+        "sha256": "2357eabca5bc0ac76274b6f37de65231c031c6ca0d8aaf7fdd40627b191fcaee"
+      },
+      {
+        "head_sha": "e708f0a265db5db4cb3b5b3fd023c993c477e1bf",
+        "path": ".github/workflows/ci.yml",
+        "available": true,
+        "sha256": "3dc4ff5efa9308b878ea8b1df9c7725a2399dda2157e866c94f0fcf351f4ec1b"
+      }
+    ]
+  },
+  "native": {
+    "run": {
+      "id": 46585859720,
+      "head_sha": "a786a4225c7308733f0e2495f886d9d641260e63",
+      "event": "merge_group",
+      "created_at": "2026-12-01T05:50:07Z",
+      "run_started_at": "2026-12-01T05:50:07Z",
+      "updated_at": "2026-12-01T06:16:09Z",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720"
+    },
+    "jobs": [
+      {
+        "id": 142431474195,
+        "name": "CI preflight + route",
+        "run_id": 46585859720,
+        "started_at": "2026-12-01T05:50:10Z",
+        "completed_at": "2026-12-01T05:50:47Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142431474195",
+        "elapsed_seconds": 37
+      },
+      {
+        "id": 142431746626,
+        "name": ".NET build producer",
+        "run_id": 46585859720,
+        "started_at": "2026-12-01T05:50:50Z",
+        "completed_at": "2026-12-01T05:53:30Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142431746626",
+        "elapsed_seconds": 160
+      },
+      {
+        "id": 142431746642,
+        "name": "Frontend build producer",
+        "run_id": 46585859720,
+        "started_at": "2026-12-01T05:50:50Z",
+        "completed_at": "2026-12-01T05:52:10Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142431746642",
+        "elapsed_seconds": 80
+      },
+      {
+        "id": 142432309239,
+        "name": "frontend-test",
+        "run_id": 46585859720,
+        "started_at": "2026-12-01T05:52:13Z",
+        "completed_at": "2026-12-01T06:16:08Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142432309239",
+        "elapsed_seconds": 1435
+      },
+      {
+        "id": 142432859080,
+        "name": "security-scan",
+        "run_id": 46585859720,
+        "started_at": "2026-12-01T05:53:33Z",
+        "completed_at": "2026-12-01T05:53:47Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142432859080",
+        "elapsed_seconds": 14
+      },
+      {
+        "id": 142432859104,
+        "name": "PR Functional runtime from shared artifacts",
+        "run_id": 46585859720,
+        "started_at": "2026-12-01T05:53:33Z",
+        "completed_at": "2026-12-01T05:54:30Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142432859104",
+        "elapsed_seconds": 57
+      },
+      {
+        "id": 142432859129,
+        "name": "build-test",
+        "run_id": 46585859720,
+        "started_at": "2026-12-01T05:53:33Z",
+        "completed_at": "2026-12-01T05:54:23Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142432859129",
+        "elapsed_seconds": 50
+      },
+      {
+        "id": 142432859154,
+        "name": "ReSharper PR fast lane / ReSharper InspectCode / PR",
+        "run_id": 46585859720,
+        "started_at": "2026-12-01T05:53:33Z",
+        "completed_at": "2026-12-01T05:54:45Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142432859154",
+        "elapsed_seconds": 72
+      },
+      {
+        "id": 142433212968,
+        "name": "specification-contract",
+        "run_id": 46585859720,
+        "started_at": "2026-12-01T05:54:26Z",
+        "completed_at": "2026-12-01T05:54:40Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142433212968",
+        "elapsed_seconds": 14
+      },
+      {
+        "id": 142433262642,
+        "name": "PR same-document actor replacement",
+        "run_id": 46585859720,
+        "started_at": "2026-12-01T05:54:33Z",
+        "completed_at": "2026-12-01T05:57:25Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142433262642",
+        "elapsed_seconds": 172
+      },
+      {
+        "id": 142433262708,
+        "name": "PR Fast Functional domains / validate-selection",
+        "run_id": 46585859720,
+        "started_at": "2026-12-01T05:54:34Z",
+        "completed_at": "2026-12-01T05:54:46Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142433262708",
+        "elapsed_seconds": 12
+      },
+      {
+        "id": 142433368092,
+        "name": "PR Fast Functional domains / Functional authz-negative",
+        "run_id": 46585859720,
+        "started_at": "2026-12-01T05:54:49Z",
+        "completed_at": "2026-12-01T05:56:45Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142433368092",
+        "elapsed_seconds": 116
+      },
+      {
+        "id": 142433368093,
+        "name": "PR Fast Functional domains / Functional collaboration",
+        "run_id": 46585859720,
+        "started_at": "2026-12-01T05:54:49Z",
+        "completed_at": "2026-12-01T05:56:40Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142433368093",
+        "elapsed_seconds": 111
+      },
+      {
+        "id": 142433368125,
+        "name": "PR Fast Functional domains / Functional files",
+        "run_id": 46585859720,
+        "started_at": "2026-12-01T05:54:49Z",
+        "completed_at": "2026-12-01T05:56:50Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142433368125",
+        "elapsed_seconds": 121
+      },
+      {
+        "id": 142433368169,
+        "name": "PR Fast Functional domains / Functional core",
+        "run_id": 46585859720,
+        "started_at": "2026-12-01T05:54:49Z",
+        "completed_at": "2026-12-01T05:56:26Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142433368169",
+        "elapsed_seconds": 97
+      },
+      {
+        "id": 142434192738,
+        "name": "PR Fast Functional domains / functional-fast",
+        "run_id": 46585859720,
+        "started_at": "2026-12-01T05:56:53Z",
+        "completed_at": "2026-12-01T05:57:09Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142434192738",
+        "elapsed_seconds": 16
+      },
+      {
+        "id": 142434318617,
+        "name": "functional-fast",
+        "run_id": 46585859720,
+        "started_at": "2026-12-01T05:57:12Z",
+        "completed_at": "2026-12-01T05:57:16Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142434318617",
+        "elapsed_seconds": 4
+      }
+    ],
+    "total_job_seconds": 2568,
+    "checkout_sha": "a786a4225c7308733f0e2495f886d9d641260e63",
+    "critical_gate": "frontend-test",
+    "critical_path_seconds": 1561,
+    "critical_chain_execution_seconds": 1552,
+    "critical_chain_gap_seconds": 9,
+    "critical_chain": [
+      {
+        "name": "request to route",
+        "seconds": 3
+      },
+      {
+        "name": "CI preflight + route",
+        "job_id": 142431474195,
+        "seconds": 37
+      },
+      {
+        "name": "route to frontend producer",
+        "seconds": 3
+      },
+      {
+        "name": "Frontend build producer",
+        "job_id": 142431746642,
+        "seconds": 80
+      },
+      {
+        "name": "producer to frontend-test",
+        "seconds": 3
+      },
+      {
+        "name": "frontend-test",
+        "job_id": 142432309239,
+        "seconds": 1435
+      }
+    ],
+    "total_job_minutes": 42.8,
+    "frontend": {
+      "job_id": 142432309239,
+      "job_seconds": 1435,
+      "before_parallel_seconds": 40,
+      "parallel_step_seconds": 1388,
+      "after_parallel_seconds": 7,
+      "host_ui_install": {
+        "started_at": "2026-12-01T05:52:29Z",
+        "completed_at": "2026-12-01T05:52:30Z",
+        "seconds": 1
+      },
+      "angular_install_seconds": 23,
+      "artifact_download_seconds": 2,
+      "observation_upload_seconds": 4,
+      "producer": {
+        "job_seconds": 80,
+        "angular_install_seconds": 24,
+        "angular_build_seconds": 42,
+        "storybook": "skipped"
+      },
+      "angular": {
+        "files_passed": 176,
+        "tests_passed": 2360,
+        "reporter_seconds": 543.24
+      },
+      "playwright": {
+        "workers": 1,
+        "scheduled": 474,
+        "passed": 461,
+        "skipped": 13,
+        "reported_duration": "21.9m",
+        "rounded_duration_seconds": 1314,
+        "printed_case_seconds_sum": 1299.076,
+        "max_printed_case_seconds": 23.8
+      },
+      "static_architecture_test_reporter_seconds": 95.688284036,
+      "lane_outcomes": {
+        "unit": 0,
+        "static": 0,
+        "playwright": 0
+      }
+    },
+    "security": {
+      "job_id": 142432859080,
+      "job_seconds": 14,
+      "runtime_lanes_executed": false,
+      "dependency_image_openapi_scans_executed": false
+    },
+    "required_external_contexts": [
+      {
+        "name": "publication-readiness",
+        "completed_at": "2026-12-01T05:50:33Z",
+        "job_id": 142431475137
+      },
+      {
+        "name": "performance-fast",
+        "completed_at": "2026-12-01T05:50:34Z",
+        "job_id": 142431587889
+      }
+    ]
+  },
+  "pr2501": {
+    "run": {
+      "id": 46620732958,
+      "head_sha": "e708f0a265db5db4cb3b5b3fd023c993c477e1bf",
+      "event": "pull_request",
+      "created_at": "2026-12-01T09:51:37Z",
+      "run_started_at": "2026-12-01T09:51:37Z",
+      "updated_at": "2026-12-01T10:21:59Z",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46620732958"
+    },
+    "checkout_sha": "3f7e48ccb9cd91b31b1ba14c4850e25cb646334e",
+    "base_sha": "786cd31d978c1babb672b0df3171940fde5fa02c",
+    "jobs": [
+      {
+        "id": 142549472158,
+        "name": "CI preflight + route",
+        "run_id": 46620732958,
+        "started_at": "2026-12-01T09:51:41Z",
+        "completed_at": "2026-12-01T09:52:18Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46620732958/job/142549472158",
+        "elapsed_seconds": 37
+      },
+      {
+        "id": 142549872643,
+        "name": ".NET build producer",
+        "run_id": 46620732958,
+        "started_at": "2026-12-01T09:52:22Z",
+        "completed_at": "2026-12-01T09:54:32Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46620732958/job/142549872643",
+        "elapsed_seconds": 130
+      },
+      {
+        "id": 142549872723,
+        "name": "Frontend build producer",
+        "run_id": 46620732958,
+        "started_at": "2026-12-01T09:52:22Z",
+        "completed_at": "2026-12-01T09:55:17Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46620732958/job/142549872723",
+        "elapsed_seconds": 175
+      },
+      {
+        "id": 142551175658,
+        "name": "build-test",
+        "run_id": 46620732958,
+        "started_at": "2026-12-01T09:54:36Z",
+        "completed_at": "2026-12-01T10:09:19Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46620732958/job/142551175658",
+        "elapsed_seconds": 883
+      },
+      {
+        "id": 142551175665,
+        "name": "security-scan",
+        "run_id": 46620732958,
+        "started_at": "2026-12-01T09:54:35Z",
+        "completed_at": "2026-12-01T10:21:58Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46620732958/job/142551175665",
+        "elapsed_seconds": 1643
+      },
+      {
+        "id": 142551176075,
+        "name": "ReSharper PR fast lane / ReSharper InspectCode / PR",
+        "run_id": 46620732958,
+        "started_at": "2026-12-01T09:54:35Z",
+        "completed_at": "2026-12-01T09:55:55Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46620732958/job/142551176075",
+        "elapsed_seconds": 80
+      },
+      {
+        "id": 142551614842,
+        "name": "frontend-test",
+        "run_id": 46620732958,
+        "started_at": "2026-12-01T09:55:20Z",
+        "completed_at": "2026-12-01T10:12:38Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46620732958/job/142551614842",
+        "elapsed_seconds": 1038
+      },
+      {
+        "id": 142551614929,
+        "name": "PR Functional runtime from shared artifacts",
+        "run_id": 46620732958,
+        "started_at": "2026-12-01T09:55:20Z",
+        "completed_at": "2026-12-01T09:56:46Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46620732958/job/142551614929",
+        "elapsed_seconds": 86
+      },
+      {
+        "id": 142552488544,
+        "name": "PR same-document actor replacement",
+        "run_id": 46620732958,
+        "started_at": "2026-12-01T09:56:49Z",
+        "completed_at": "2026-12-01T09:59:32Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46620732958/job/142552488544",
+        "elapsed_seconds": 163
+      },
+      {
+        "id": 142552488679,
+        "name": "PR Fast Functional domains / validate-selection",
+        "run_id": 46620732958,
+        "started_at": "2026-12-01T09:56:49Z",
+        "completed_at": "2026-12-01T09:57:01Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46620732958/job/142552488679",
+        "elapsed_seconds": 12
+      },
+      {
+        "id": 142552632423,
+        "name": "PR Fast Functional domains / Functional authz-negative",
+        "run_id": 46620732958,
+        "started_at": "2026-12-01T09:57:03Z",
+        "completed_at": "2026-12-01T09:58:55Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46620732958/job/142552632423",
+        "elapsed_seconds": 112
+      },
+      {
+        "id": 142552632434,
+        "name": "PR Fast Functional domains / Functional collaboration",
+        "run_id": 46620732958,
+        "started_at": "2026-12-01T09:57:04Z",
+        "completed_at": "2026-12-01T09:58:44Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46620732958/job/142552632434",
+        "elapsed_seconds": 100
+      },
+      {
+        "id": 142552632496,
+        "name": "PR Fast Functional domains / Functional core",
+        "run_id": 46620732958,
+        "started_at": "2026-12-01T09:57:04Z",
+        "completed_at": "2026-12-01T09:59:13Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46620732958/job/142552632496",
+        "elapsed_seconds": 129
+      },
+      {
+        "id": 142552632525,
+        "name": "PR Fast Functional domains / Functional files",
+        "run_id": 46620732958,
+        "started_at": "2026-12-01T09:57:04Z",
+        "completed_at": "2026-12-01T09:58:59Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46620732958/job/142552632525",
+        "elapsed_seconds": 115
+      },
+      {
+        "id": 142553911191,
+        "name": "PR Fast Functional domains / functional-fast",
+        "run_id": 46620732958,
+        "started_at": "2026-12-01T09:59:16Z",
+        "completed_at": "2026-12-01T09:59:27Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46620732958/job/142553911191",
+        "elapsed_seconds": 11
+      },
+      {
+        "id": 142554047011,
+        "name": "functional-fast",
+        "run_id": 46620732958,
+        "started_at": "2026-12-01T09:59:31Z",
+        "completed_at": "2026-12-01T09:59:36Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46620732958/job/142554047011",
+        "elapsed_seconds": 5
+      },
+      {
+        "id": 142559798517,
+        "name": "specification-contract",
+        "run_id": 46620732958,
+        "started_at": "2026-12-01T10:09:22Z",
+        "completed_at": "2026-12-01T10:09:29Z",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46620732958/job/142559798517",
+        "elapsed_seconds": 7
+      }
+    ],
+    "total_job_seconds": 4726,
+    "total_job_minutes": 78.766667,
+    "critical_gate": "security-scan",
+    "critical_path_seconds": 1821,
+    "critical_chain_execution_seconds": 1810,
+    "critical_chain_gap_seconds": 11,
+    "critical_chain": [
+      {
+        "name": "request to route",
+        "seconds": 4
+      },
+      {
+        "name": "CI preflight + route",
+        "job_id": 142549472158,
+        "seconds": 37
+      },
+      {
+        "name": "route to .NET producer",
+        "seconds": 4
+      },
+      {
+        "name": ".NET build producer",
+        "job_id": 142549872643,
+        "seconds": 130
+      },
+      {
+        "name": "producer to security-scan",
+        "seconds": 3
+      },
+      {
+        "name": "security-scan",
+        "job_id": 142551175665,
+        "seconds": 1643
+      }
+    ],
+    "frontend": {
+      "job_id": 142551614842,
+      "job_seconds": 1038,
+      "before_parallel_seconds": 37,
+      "parallel_step_seconds": 997,
+      "after_parallel_seconds": 4,
+      "slack_before_last_required_gate_seconds": 560,
+      "host_ui_install": {
+        "started_at": "2026-12-01T09:55:43Z",
+        "completed_at": "2026-12-01T09:55:43Z",
+        "seconds": 0,
+        "precision_note": "Zero at one-second API resolution, not proof of zero work."
+      },
+      "angular_install_seconds": 14,
+      "artifact_download_seconds": 1,
+      "observation_upload_seconds": 2,
+      "producer": {
+        "job_seconds": 175,
+        "angular_install_seconds": 15,
+        "angular_build_seconds": 31,
+        "storybook_seconds": 100
+      },
+      "angular": {
+        "files_passed": 176,
+        "tests_passed": 2360,
+        "reporter_seconds": 332.03
+      },
+      "playwright": {
+        "workers": 1,
+        "scheduled": 474,
+        "passed": 461,
+        "skipped": 13,
+        "reported_duration": "15.6m",
+        "rounded_duration_seconds": 936,
+        "printed_case_seconds_sum": 928.14
+      },
+      "static_architecture_test_reporter_seconds": 50.959142661,
+      "static_license_test_reporter_seconds": 0.378075599,
+      "lane_outcomes": {
+        "unit": 0,
+        "static": 0,
+        "playwright": 0
+      }
+    },
+    "security": {
+      "job_id": 142551175665,
+      "job_seconds": 1643,
+      "before_parallel_seconds": 366,
+      "parallel_step_seconds": 1261,
+      "after_parallel_seconds": 16,
+      "dotnet_artifact_download_seconds": 3,
+      "restore_seconds": 13,
+      "nuget_scan_seconds": 11,
+      "openapi_contract_seconds": 233,
+      "contract_upload_seconds": 1,
+      "zap_harness_contract_seconds": 12,
+      "runtime_image_build_seconds": 82,
+      "trivy_seconds": 11,
+      "gitleaks_seconds": 1,
+      "sanitized_zap_upload_seconds": 2,
+      "parallel_step_started_at": "2026-12-01T10:00:41Z",
+      "parallel_step_completed_at": "2026-12-01T10:21:42Z",
+      "isolated_lanes": [
+        "security-core",
+        "security-schemathesis",
+        "security-zap"
+      ],
+      "lane_outcomes": {
+        "core": 0,
+        "schemathesis": 0,
+        "zap": 0
+      },
+      "schemathesis": [
+        {
+          "lane": "pr",
+          "role": "anonymous",
+          "seed": 1256826717,
+          "phases": "examples,coverage,fuzzing",
+          "max_examples": 3,
+          "examples_seconds": 4.81,
+          "coverage_seconds": 233.83,
+          "fuzzing_seconds": 77.8,
+          "total_scan_seconds": 316.77,
+          "requests": 104088,
+          "operations": 468,
+          "scanner_exit": 0
+        },
+        {
+          "lane": "pr",
+          "role": "alpha-restricted",
+          "seed": 1256827024,
+          "phases": "examples,coverage,fuzzing",
+          "max_examples": 3,
+          "examples_seconds": 3.13,
+          "coverage_seconds": 396.21,
+          "fuzzing_seconds": 73.95,
+          "total_scan_seconds": 473.55,
+          "requests": 103868,
+          "operations": 466,
+          "scanner_exit": 0
+        },
+        {
+          "lane": "pr",
+          "role": "alpha-owner",
+          "seed": 1256826818,
+          "phases": "examples,coverage,fuzzing",
+          "max_examples": 3,
+          "examples_seconds": 5.94,
+          "coverage_seconds": 257.9,
+          "fuzzing_seconds": 41.13,
+          "total_scan_seconds": 305.37,
+          "requests": 103868,
+          "operations": 466,
+          "scanner_exit": 0
+        }
+      ],
+      "schemathesis_total_reporter_seconds": 1095.69,
+      "schemathesis_coverage_reporter_seconds": 887.94,
+      "zap": [
+        {
+          "role": "alpha-owner",
+          "phases": [
+            {
+              "name": "passiveScan-config",
+              "seconds": 0
+            },
+            {
+              "name": "alertFilter",
+              "seconds": 0
+            },
+            {
+              "name": "replacer",
+              "seconds": 0
+            },
+            {
+              "name": "openapi",
+              "seconds": 17
+            },
+            {
+              "name": "requestor",
+              "seconds": 0
+            },
+            {
+              "name": "passiveScan-wait",
+              "seconds": 18
+            },
+            {
+              "name": "activeScan-config",
+              "seconds": 0
+            },
+            {
+              "name": "activeScan-policy",
+              "seconds": 0
+            },
+            {
+              "name": "activeScan",
+              "seconds": 228
+            },
+            {
+              "name": "passiveScan-wait",
+              "seconds": 0
+            },
+            {
+              "name": "script",
+              "seconds": 0
+            },
+            {
+              "name": "script",
+              "seconds": 1
+            },
+            {
+              "name": "report",
+              "seconds": 0
+            },
+            {
+              "name": "exitStatus",
+              "seconds": 0
+            }
+          ],
+          "timed_phase_seconds": 264
+        },
+        {
+          "role": "alpha-restricted",
+          "phases": [
+            {
+              "name": "passiveScan-config",
+              "seconds": 0
+            },
+            {
+              "name": "alertFilter",
+              "seconds": 0
+            },
+            {
+              "name": "replacer",
+              "seconds": 0
+            },
+            {
+              "name": "openapi",
+              "seconds": 14
+            },
+            {
+              "name": "requestor",
+              "seconds": 0
+            },
+            {
+              "name": "passiveScan-wait",
+              "seconds": 20
+            },
+            {
+              "name": "activeScan-config",
+              "seconds": 0
+            },
+            {
+              "name": "activeScan-policy",
+              "seconds": 0
+            },
+            {
+              "name": "activeScan",
+              "seconds": 229
+            },
+            {
+              "name": "passiveScan-wait",
+              "seconds": 0
+            },
+            {
+              "name": "script",
+              "seconds": 0
+            },
+            {
+              "name": "script",
+              "seconds": 1
+            },
+            {
+              "name": "report",
+              "seconds": 0
+            },
+            {
+              "name": "exitStatus",
+              "seconds": 0
+            }
+          ],
+          "timed_phase_seconds": 264
+        },
+        {
+          "role": "beta-owner",
+          "phases": [
+            {
+              "name": "passiveScan-config",
+              "seconds": 0
+            },
+            {
+              "name": "alertFilter",
+              "seconds": 0
+            },
+            {
+              "name": "replacer",
+              "seconds": 0
+            },
+            {
+              "name": "openapi",
+              "seconds": 13
+            },
+            {
+              "name": "requestor",
+              "seconds": 0
+            },
+            {
+              "name": "passiveScan-wait",
+              "seconds": 23
+            },
+            {
+              "name": "activeScan-config",
+              "seconds": 0
+            },
+            {
+              "name": "activeScan-policy",
+              "seconds": 0
+            },
+            {
+              "name": "activeScan",
+              "seconds": 224
+            },
+            {
+              "name": "passiveScan-wait",
+              "seconds": 0
+            },
+            {
+              "name": "script",
+              "seconds": 0
+            },
+            {
+              "name": "script",
+              "seconds": 1
+            },
+            {
+              "name": "report",
+              "seconds": 0
+            },
+            {
+              "name": "exitStatus",
+              "seconds": 0
+            }
+          ],
+          "timed_phase_seconds": 261
+        }
+      ],
+      "last_finishing_lane": "unknown",
+      "sublane_limit": "Schemathesis has the largest directly measured scanner work (1095.69 s); unmeasured startup and cleanup plus buffered logs prevent exact complete-lane attribution. ZAP phase sums likewise omit untimed work."
+    }
+  },
+  "previous_security": {
+    "run": {
+      "id": 46576525250,
+      "head_sha": "1aab6630b2fb1de0c01f5392f54cbe37bce43f79",
+      "event": "pull_request",
+      "created_at": "2026-12-01T04:32:57Z",
+      "run_started_at": "2026-12-01T04:32:57Z",
+      "updated_at": "2026-12-01T05:06:05Z",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46576525250"
+    },
+    "job": {
+      "id": 142402733101,
+      "name": "security-scan",
+      "run_id": 46576525250,
+      "started_at": "2026-12-01T04:39:07Z",
+      "completed_at": "2026-12-01T05:06:04Z",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/46576525250/job/142402733101"
+    },
+    "steps": [
+      {
+        "name": "Set up job",
+        "started_at": "2026-12-01T04:39:08Z",
+        "completed_at": "2026-12-01T04:39:10Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Require successful build producer",
+        "started_at": "2026-12-01T04:39:10Z",
+        "completed_at": "2026-12-01T04:39:10Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Checkout complete history",
+        "started_at": "2026-12-01T04:39:10Z",
+        "completed_at": "2026-12-01T04:39:14Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Download redistributed .NET build for security contract",
+        "started_at": "2026-12-01T04:39:14Z",
+        "completed_at": "2026-12-01T04:39:19Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Restore redistributed .NET build for security contract",
+        "started_at": "2026-12-01T04:39:19Z",
+        "completed_at": "2026-12-01T04:39:19Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Download redistributed security OpenAPI build",
+        "started_at": "2026-12-01T04:39:19Z",
+        "completed_at": "2026-12-01T04:39:20Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Restore redistributed security OpenAPI build",
+        "started_at": "2026-12-01T04:39:20Z",
+        "completed_at": "2026-12-01T04:39:20Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Create masked SEC-03 synthetic credential",
+        "started_at": "2026-12-01T04:39:20Z",
+        "completed_at": "2026-12-01T04:39:20Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Set up .NET SDK",
+        "started_at": "2026-12-01T04:39:20Z",
+        "completed_at": "2026-12-01T04:39:21Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Restore",
+        "started_at": "2026-12-01T04:39:21Z",
+        "completed_at": "2026-12-01T04:39:35Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Reject vulnerable NuGet packages",
+        "started_at": "2026-12-01T04:39:35Z",
+        "completed_at": "2026-12-01T04:39:47Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Generate and verify SEC-01 / AV-MIG contract",
+        "started_at": "2026-12-01T04:39:47Z",
+        "completed_at": "2026-12-01T04:43:32Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Upload OpenAPI 3.1 contract",
+        "started_at": "2026-12-01T04:43:32Z",
+        "completed_at": "2026-12-01T04:43:33Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Validate Compose files",
+        "started_at": "2026-12-01T04:43:33Z",
+        "completed_at": "2026-12-01T04:43:36Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Validate SEC-02 security Compose invariants",
+        "started_at": "2026-12-01T04:43:36Z",
+        "completed_at": "2026-12-01T04:43:36Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Test SEC-03 scanner harness contract",
+        "started_at": "2026-12-01T04:43:36Z",
+        "completed_at": "2026-12-01T04:43:37Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Test security runtime state contract",
+        "started_at": "2026-12-01T04:43:37Z",
+        "completed_at": "2026-12-01T04:43:37Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Test SEC-04 Schemathesis contract",
+        "started_at": "2026-12-01T04:43:37Z",
+        "completed_at": "2026-12-01T04:43:37Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Test SEC-06 ZAP contract",
+        "started_at": "2026-12-01T04:43:37Z",
+        "completed_at": "2026-12-01T04:43:49Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Test AUD-02 lifecycle contract",
+        "started_at": "2026-12-01T04:43:49Z",
+        "completed_at": "2026-12-01T04:43:49Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Report security validation mode",
+        "started_at": "2026-12-01T04:43:49Z",
+        "completed_at": "2026-12-01T04:43:49Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Build reusable security runtime image",
+        "started_at": "2026-12-01T04:43:49Z",
+        "completed_at": "2026-12-01T04:45:13Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Run isolated security runtime lanes in parallel",
+        "started_at": "2026-12-01T04:45:13Z",
+        "completed_at": "2026-12-01T05:05:45Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Scan repository filesystem with Trivy",
+        "started_at": "2026-12-01T05:05:45Z",
+        "completed_at": "2026-12-01T05:05:53Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Scan PR diff or current ref history with Gitleaks",
+        "started_at": "2026-12-01T05:05:53Z",
+        "completed_at": "2026-12-01T05:05:58Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Upload SEC-06 sanitized ZAP evidence",
+        "started_at": "2026-12-01T05:05:58Z",
+        "completed_at": "2026-12-01T05:06:02Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Upload security reports on failure",
+        "started_at": "2026-12-01T05:06:02Z",
+        "completed_at": "2026-12-01T05:06:02Z",
+        "conclusion": "skipped"
+      },
+      {
+        "name": "Post Set up .NET SDK",
+        "started_at": "2026-12-01T05:06:02Z",
+        "completed_at": "2026-12-01T05:06:02Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Post Checkout complete history",
+        "started_at": "2026-12-01T05:06:02Z",
+        "completed_at": "2026-12-01T05:06:02Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Complete job",
+        "started_at": "2026-12-01T05:06:02Z",
+        "completed_at": "2026-12-01T05:06:02Z",
+        "conclusion": "success"
+      }
+    ],
+    "job_seconds": 1617,
+    "parallel_step_seconds": 1232,
+    "openapi_contract_seconds": 225,
+    "runtime_image_build_seconds": 84,
+    "interpretation": "Prior successful full-security observation. Different immutable head, input/seed and runner resource conditions are not matched; not an A/B control."
+  },
+  "shared_frontend_environment": {
+    "runner_image": "ubuntu-24.04",
+    "runner_image_version": "20261122.23.1",
+    "runner_version": "2.338.2",
+    "host_node": "26.13.1",
+    "host_npm_selected": "11.17.0",
+    "container_npm_observed": "11.19.0",
+    "playwright_image": "mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f",
+    "npm_cache_key": "node-cache-Linux-x64-npm-c03c6b7f25e3264b7bba98ef305c11ca790ef16925a528f252498877943b2509",
+    "cache_hit_both": true,
+    "physical_runner_resources_matched": false
+  },
+  "identity_summary": {
+    "native": {
+      "records": 474,
+      "unique_identities": 474,
+      "duplicate_identities": [],
+      "ordinals_complete": true,
+      "passed": 461,
+      "skipped": 13,
+      "failed": 0,
+      "observed_retry_or_flaky_markers": [],
+      "reported_case_seconds_sum": 1299.076
+    },
+    "pr2501": {
+      "records": 474,
+      "unique_identities": 474,
+      "duplicate_identities": [],
+      "ordinals_complete": true,
+      "passed": 461,
+      "skipped": 13,
+      "failed": 0,
+      "observed_retry_or_flaky_markers": [],
+      "reported_case_seconds_sum": 928.14
+    },
+    "comparison": {
+      "same_identity_set": true,
+      "same_status_per_identity": true,
+      "separate_discovery_manifest_available": false,
+      "coverage_equivalence_proven": false,
+      "note": "Log-derived project/file/line/title identities are observational, not canonical Playwright testId or a separate native discovery manifest."
+    },
+    "appendix": "playwright-identities.json"
+  },
+  "comparability_limits": [
+    "Native merge-group and #2501 pull_request are different events, immutable heads, routes and workloads. Native runtime security was skipped; #2501 executed full security, Storybook and the license test.",
+    "Same observed frontend identities/statuses and image/cache metadata do not establish paired resource conditions or causal performance improvement.",
+    "Only one observation per selected route; no confidence interval, reproducibility claim or attributed savings.",
+    "Reported Playwright minutes and individual test durations are rounded. Outer log timestamps reflect buffered replay, not each test's wall-clock occurrence.",
+    "No canonical source discovery roster, retry/lifecycle receipt, complete Angular identities, or independently verified producer artifact/byte provenance was collected.",
+    "Summed job seconds are unrounded execution intervals for this PR CI workflow, not billable runner time, all workflows, or queue waiting."
+  ],
+  "decision": {
+    "status": "KEEP_CURRENT_REQUIRED_GATE",
+    "immediate_change_recommended": false,
+    "rationale": "The measurable native bottleneck is single-worker Playwright; current evidence does not authorize a worker/shard or coverage change. Full security is not on this native candidate's critical path. Removing host npm installation has a measured 1 s native ceiling.",
+    "prior_no_go": {
+      "url": "https://github.com/Coglatate/Coglatas/issues/1736",
+      "state": "open",
+      "updated_at": "2026-11-05T23:55:08Z",
+      "decision": "REQUIRED_GATE_NO_GO",
+      "prior_additional_runner_seconds": 766,
+      "prior_additional_runner_percent": 20.1
+    },
+    "bounded_next_step": "Keep the full unsharded gate and current worker budget; add source-bound discovery plus real execution identity/status/retry/skip receipts and monotonic lane timing in a separately reviewed evidence prerequisite.",
+    "prerequisites": [
+      "Exact-source Playwright TestCase.id discovery, separate from runtime skip observations; bind checkout SHA, run and attempt.",
+      "Record real Reporter events for TestCase.id, status, retry, outcome and lifecycle; reject missing/duplicate/unknown identities and incomplete or malformed receipts. Preserve existing retry and skip policy in the observation prerequisite; independently review skips, retries, interruptions and global errors before any future optimization qualification.",
+      "Preserve full Angular/Vitest and Security coverage, all six required checks, Group keyboard/Search observations and browser failure artifact ownership.",
+      "Independently authenticate producer job/artifact ID and downloaded archive content; do not treat REST metadata alone as byte provenance.",
+      "Record monotonic per-lane setup/test/cleanup timing and all runner seconds/transfer bytes, then evaluate any future bounded experiment against the full reference at exact source."
+    ],
+    "savings_claimed": false
+  }
+}
