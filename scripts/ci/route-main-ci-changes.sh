@@ -52,7 +52,7 @@ route_all() {
   write_output "frontend_unit_features" ""
   write_output "functional_reason" "unknown-diff-run-all"
   if [[ -n "$summary_file" ]]; then
-    echo "Unable to establish a safe diff base; all CI work is enabled." >> "$summary_file"
+    echo "Unable to establish a safe complete diff; all CI work is enabled." >> "$summary_file"
   fi
 }
 
@@ -63,8 +63,10 @@ if [[ -z "$base_sha" || "$base_sha" == "$zero_sha" || -z "$head_sha" ]] || \
   exit 0
 fi
 
-changed_file_list="${RUNNER_TEMP:-/tmp}/ci-changed-files.txt"
-if ! git diff --no-renames --name-only "$base_sha" "$head_sha" > "$changed_file_list"; then
+changed_file_list="${RUNNER_TEMP:-/tmp}/ci-changed-files.nul"
+# Classify the entire candidate tree change, including both rename endpoints.
+# NUL termination preserves filenames that Git would otherwise quote or split.
+if ! git diff --no-renames --name-only -z "$base_sha" "$head_sha" -- > "$changed_file_list"; then
   route_all
   exit 0
 fi
@@ -98,7 +100,7 @@ functional_reason="validated-documentation-only"
 
 # Only positively identified documentation is exempt from real-stack coverage.
 # Unknown paths and shared build/CI inputs run all fast domains conservatively.
-while IFS= read -r functional_path; do
+while IFS= read -r -d '' functional_path; do
   [[ -n "$functional_path" ]] || continue
   case "$functional_path" in
     docs/verification/functional-ci/*|docs/ci/functional-compose-harness.md)
@@ -127,6 +129,13 @@ add_backend_scope() {
   local scope="$1"
   backend=true
   backend_tests=true
+
+  # Directory-derived scopes become filter terms and single-line step outputs.
+  # Unknown identifiers must not introduce filter operators or output records.
+  if [[ ! "$scope" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+    backend_test_full=true
+    return 0
+  fi
 
   if [[ "$scope" == "PostgreSql" ]]; then
     backend_ef=true
@@ -239,10 +248,16 @@ mark_backend_content_domains() {
   fi
 }
 
-changed_lines_for() {
+load_changed_lines() {
   local path="$1"
-  git diff --unified=0 "$base_sha" "$head_sha" -- "$path" \
-    | sed -n '/^[+-][^+-]/s/^[+-]//p'
+  # Call this directly, not inside an argument's command substitution: Bash can
+  # discard a failed substitution's status when the surrounding command succeeds.
+  if ! changed_lines="$(git diff --no-renames --no-ext-diff --no-textconv --no-color \
+    --unified=0 "$base_sha" "$head_sha" -- "$path" \
+    | sed -n '/^[+-][^+-]/s/^[+-]//p')"; then
+    route_all
+    exit 0
+  fi
 }
 
 mark_backend_file_by_name() {
@@ -283,7 +298,8 @@ mark_backend_file_by_name() {
   esac
 
   if [[ "$matched" != "true" ]]; then
-    mark_backend_content_domains "$(changed_lines_for "$path")"
+    load_changed_lines "$path"
+    mark_backend_content_domains "$changed_lines"
   fi
 }
 
@@ -311,7 +327,8 @@ mark_backend_test_file() {
   if [[ -f "$path" ]]; then
     trait_text="$(grep -E 'TaskV1PR07[B-D]' "$path" 2>/dev/null || true)"
   fi
-  trait_text+=$'\n'"$(changed_lines_for "$path")"
+  load_changed_lines "$path"
+  trait_text+=$'\n'"$changed_lines"
   [[ "$trait_text" == *TaskV1PR07B* ]] && backend_pr07b=true
   [[ "$trait_text" == *TaskV1PR07C* ]] && backend_pr07c=true
   [[ "$trait_text" == *TaskV1PR07D* ]] && backend_pr07d=true
@@ -329,6 +346,13 @@ mark_unit_for_path() {
   local path="$1"
   if [[ "$path" =~ ^frontend/src/app/features/([^/]+)/ ]]; then
     local feature="${BASH_REMATCH[1]}"
+    # Feature slugs become a comma-separated step output. Unsafe components
+    # select full unit coverage before any filesystem-based scoped selection.
+    if [[ ! "$feature" =~ ^[A-Za-z0-9_-]+$ ]]; then
+      frontend_unit=true
+      frontend_unit_full=true
+      return 0
+    fi
     if find "frontend/src/app/features/$feature" -type f -name '*.spec.ts' -print -quit 2>/dev/null | grep -q .; then
       frontend_unit=true
       add_frontend_feature "$feature"
@@ -368,7 +392,7 @@ mark_frontend_runtime() {
   fi
 }
 
-while IFS= read -r path; do
+while IFS= read -r -d '' path; do
   [[ -n "$path" ]] || continue
 
   case "$path" in
@@ -438,7 +462,8 @@ while IFS= read -r path; do
       ;;
     src/Coglatas.Application/DependencyInjection.cs|src/Coglatas.Application/Common/*|src/Coglatas.Application/Security/*|src/Coglatas.Application/Tenancy/*)
       mark_backend_full
-      mark_pr07_from_text "$path $(changed_lines_for "$path")"
+      load_changed_lines "$path"
+      mark_pr07_from_text "$path $changed_lines"
       ;;
     src/Coglatas.Application/*)
       backend=true
@@ -447,25 +472,29 @@ while IFS= read -r path; do
       else
         mark_backend_full
       fi
-      mark_pr07_from_text "$path $(changed_lines_for "$path")"
+      load_changed_lines "$path"
+      mark_pr07_from_text "$path $changed_lines"
       ;;
     src/Coglatas.Domain/Entities/IdentityEntities.cs|src/Coglatas.Domain/Common/*)
       mark_backend_full
       backend_ef=true
-      mark_pr07_from_text "$path $(changed_lines_for "$path")"
+      load_changed_lines "$path"
+      mark_pr07_from_text "$path $changed_lines"
       ;;
     src/Coglatas.Domain/Entities/MessagingEntities.cs|src/Coglatas.Domain/Entities/CommunicationEntities.cs)
       backend=true
       backend_ef=true
       add_backend_scope "Messaging"
       add_backend_scope "PostgreSql"
-      mark_pr07_from_text "$path $(changed_lines_for "$path")"
+      load_changed_lines "$path"
+      mark_pr07_from_text "$path $changed_lines"
       ;;
     src/Coglatas.Domain/Entities/*|src/Coglatas.Domain/Enums/*)
       backend=true
       backend_ef=true
       add_backend_scope "PostgreSql"
-      mark_backend_content_domains "$(changed_lines_for "$path")"
+      load_changed_lines "$path"
+      mark_backend_content_domains "$changed_lines"
       ;;
     src/Coglatas.Infrastructure/Persistence/Migrations/*)
       backend=true
@@ -477,11 +506,13 @@ while IFS= read -r path; do
       backend=true
       backend_ef=true
       add_backend_scope "PostgreSql"
-      mark_backend_content_domains "$(changed_lines_for "$path")"
+      load_changed_lines "$path"
+      mark_backend_content_domains "$changed_lines"
       ;;
     src/Coglatas.Infrastructure/DependencyInjection.cs)
       backend=true
-      mark_backend_content_domains "$(changed_lines_for "$path")"
+      load_changed_lines "$path"
+      mark_backend_content_domains "$changed_lines"
       ;;
     src/Coglatas.Infrastructure/Persistence/*)
       backend=true
@@ -493,22 +524,26 @@ while IFS= read -r path; do
       ;;
     src/Coglatas.Infrastructure/BackgroundJobs/*)
       add_backend_scope "Notifications"
-      mark_pr07_from_text "$path $(changed_lines_for "$path")"
+      load_changed_lines "$path"
+      mark_pr07_from_text "$path $changed_lines"
       ;;
     src/Coglatas.Infrastructure/TaskExecution/*)
       add_backend_scope "Projects"
-      mark_pr07_from_text "$path $(changed_lines_for "$path")"
+      load_changed_lines "$path"
+      mark_pr07_from_text "$path $changed_lines"
       ;;
     src/Coglatas.Infrastructure/Security/*)
       mark_backend_full
       ;;
     src/Coglatas.Infrastructure/*)
       mark_backend_full
-      mark_pr07_from_text "$path $(changed_lines_for "$path")"
+      load_changed_lines "$path"
+      mark_pr07_from_text "$path $changed_lines"
       ;;
     src/Coglatas.Web/Controllers/AuthController.cs|src/Coglatas.Web/Controllers/InvitesController.cs|src/Coglatas.Web/Controllers/SecurityController.cs|src/Coglatas.Web/Controllers/AdminController.cs|src/Coglatas.Web/Program.cs|src/Coglatas.Web/Security/*|src/Coglatas.Web/Tenancy/*)
       mark_backend_full
-      mark_pr07_from_text "$path $(changed_lines_for "$path")"
+      load_changed_lines "$path"
+      mark_pr07_from_text "$path $changed_lines"
       ;;
     src/Coglatas.Web/Controllers/*)
       backend=true
@@ -517,11 +552,13 @@ while IFS= read -r path; do
     src/Coglatas.Web/Hubs/*)
       add_backend_scope "Realtime"
       add_backend_scope "Messaging"
-      mark_pr07_from_text "$path $(changed_lines_for "$path")"
+      load_changed_lines "$path"
+      mark_pr07_from_text "$path $changed_lines"
       ;;
     src/Coglatas.Web/*)
       mark_backend_full
-      mark_pr07_from_text "$path $(changed_lines_for "$path")"
+      load_changed_lines "$path"
+      mark_pr07_from_text "$path $changed_lines"
       ;;
   esac
 
@@ -730,6 +767,8 @@ if [[ -n "$summary_file" ]]; then
     echo "  - image/Trivy: $security_image"
     echo
     echo "Changed files:"
-    sed 's/^/- `/' "$changed_file_list" | sed 's/$/`/'
+    while IFS= read -r -d '' path; do
+      printf -- '- `%q`\n' "$path"
+    done < "$changed_file_list"
   } >> "$summary_file"
 fi
