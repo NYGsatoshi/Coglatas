@@ -22,6 +22,10 @@ FLAGS = {
 UPLOAD = "Upload validated frontend execution observations"
 
 
+def attempt_name(name):
+    return "${{ github.run_attempt == '1' && '" + name + "' || format('" + name + "-attempt-{0}', github.run_attempt) }}"
+
+
 def errors(job):
     result = []
     steps = job.get("steps", [])
@@ -50,7 +54,7 @@ def errors(job):
     if upload.get("uses") != "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a":
         result.append("reviewed artifact uploader is required")
     if upload.get("with") != {
-        "name": "frontend-execution-observations",
+        "name": attempt_name("frontend-execution-observations"),
         "path": "artifacts/frontend-execution-validated/*.json",
         "if-no-files-found": "error", "retention-days": "7",
     }:
@@ -126,13 +130,29 @@ class FrontendExecutionWorkflowTests(unittest.TestCase):
                 collect = next(step for step in steps if step.get("id") == f"collect-{scope}-observations")
                 self.assertEqual(collect["if"], "always() && needs.frontend-build.outputs.frontend_playwright == 'true'")
                 self.assertEqual(collect["run"], f"node scripts/ci/collect-{scope}-observations.mjs")
-                upload = next(step for step in steps if step.get("with", {}).get("name") == f"{scope}-observations")
+                upload = next(step for step in steps if step.get("with", {}).get("name") == attempt_name(f"{scope}-observations"))
                 self.assertEqual(upload["with"]["path"], f"artifacts/{scope}-observation-validated/*.json")
                 self.assertIn(f"steps.collect-{scope}-observations.outcome == 'success'", upload["if"])
                 self.assertTrue(upload["if"].startswith("always() && "))
-        failure = next(step for step in steps if step.get("with", {}).get("name") == "playwright-ui-test-artifacts")
+        failure = next(step for step in steps if step.get("with", {}).get("name") == attempt_name("playwright-ui-test-artifacts"))
         self.assertEqual(failure["if"], "failure() && needs.frontend-build.outputs.frontend_playwright == 'true'")
         self.assertEqual(failure["with"]["path"].splitlines(), ["playwright-report/", "test-results/"])
+
+    def test_each_frontend_artifact_preserves_attempt_one_and_isolates_reruns(self):
+        expected = {
+            UPLOAD: "frontend-execution-observations",
+            "Upload browser artifacts on failure": "playwright-ui-test-artifacts",
+            "Upload validated Group keyboard observations even after a retry succeeds": "group-keyboard-observations",
+            "Upload validated Search drawer observations even after a retry succeeds": "search-drawer-observations",
+        }
+        uploads = [step for step in self.job["steps"]
+                   if step.get("uses", "").startswith("actions/upload-artifact@")]
+        self.assertEqual(len(uploads), len(expected))
+        self.assertEqual({step["name"] for step in uploads}, set(expected))
+        for step in uploads:
+            with self.subTest(step=step["name"]):
+                self.assertEqual(step["with"]["name"], attempt_name(expected[step["name"]]))
+                self.assertNotIn("overwrite", step["with"])
 
     def test_observation_opt_in_belongs_only_to_existing_frontend_gate(self):
         owners = [(name, step.get("name")) for name, job in self.jobs.items() for step in job.get("steps", [])

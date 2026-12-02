@@ -32,6 +32,29 @@ passed, including evidence validation and upload.
   ZIP has not been independently revalidated; keep NOT_VERIFIED.
   Retention: observation expires Dec 8; producer expires Dec 2 UTC.
 
+## Repeat the reference without replacing evidence
+
+The four PR/frontend-test output names retain the existing name for workflow
+attempt 1. On later attempts, append `-attempt-N` to the base name: frontend
+execution observations, Group keyboard, Search drawer, and failure-only
+browser artifacts each remain separate. No upload uses overwrite. Main
+artifact naming, producer names, test selection, validation, retention and
+failure conditions are unchanged. This addresses a fixed-name collision risk;
+it is not yet hosted rerun qualification.
+
+After the initial candidate run, independently retain its artifact ID/digest
+and producer receipt. Before a targeted frontend consumer retry, check that the
+same-run build producer archive is still available, the exact tested checkout
+is unchanged, and the existing producer/route results remain valid. Do not
+use an expired, replaced or mismatched archive. Do not rerun the entire
+workflow solely to collect a pair: other fixed-name producer artifacts are
+outside this change. Do not delete existing receipts to make a retry succeed.
+Record the actual producing attempt separately from the new consumer attempt;
+select evidence by exact artifact ID, name, digest, checkout and run/attempt.
+The first-attempt and repeated-attempt observations must be independently
+verified before using the comparator below. A repeated job is not a controlled
+cold/warm experiment or a causal speedup measurement.
+
 ## Compare the unchanged reference
 
 From a checkout of this reviewed script, extract only the two bounded
@@ -65,4 +88,5 @@ authorization. The script does not independently authenticate the artifact
 or quantify runner/cache contention. It deliberately validates the original
 one-worker configuration only. A future sharding experiment must first
 satisfy #1736, with its own reviewed source mapping and union validator.
-No workflow changes or new CI admission rule are included in this follow-up.
+The only workflow follow-up is attempt-separated frontend output naming;
+no new CI admission rule, worker change or coverage change is included.
