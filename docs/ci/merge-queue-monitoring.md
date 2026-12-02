@@ -109,6 +109,36 @@ python3 -B scripts/ci/merge_queue_monitoring.py \
 
 Exit 1 denotes invalid input or fatal processing. Exit 0 does **not** authorize merging or establish full policy compliance. Verify actual event history, policy, required checks and evidence independently; do not infer a confirmed live correctness incident solely from a capture. Preserve the diagnostic output and exit status. The automated tests create a synthetic copy with a failed required job/check while the timeline still claims a landing, plus pre/post-landing retry, wrong/missing provenance, equal timestamps, different squash SHA and incomplete empty controls. Never alter retained live evidence. Hosted execution and independent review of these tests remain required before MQ-09 closure.
 
+
+## Candidate churn and execution accounting
+
+The monitoring JSON also reports `candidate_execution`, independent of the
+landing-time diagnostic result. It joins unique job IDs to the exact workflow
+run/attempt and candidate SHA, accounts for completed intervals clipped to
+the selected window, retains cancelled/retry and incomplete lower-bound
+minutes, and reconciles the sum to the collector's merge-group phase total.
+PR and Main-push jobs (even with the same SHA) are not group execution.
+A missing/mismatched binding or incomplete collection keeps attribution
+unresolved; retain the unbound IDs and reconcile the capture. This is not
+a claim that an unlanded candidate was obsolete or cancellable.
+
+The observed 2026-12-02 candidate-creation cohort [06:11,06:20) UTC
+contained 18 native PR CI runs, each with 17 job records in attempt 1 and
+all completed successfully. Five exact candidate SHAs landed; the other
+13 did not land as those exact SHAs in this cohort's completed observation.
+Sum of completed non-skipped job intervals: 14,456 s on the five landed
+candidates, 36,082 s on the other 13; 50,538 s total (842.3 min).
+The other-candidate share is 71.4% of this single-workflow cohort.
+The owner removed and re-enqueued the five PRs around 06:16–06:18 UTC;
+earlier candidates kept running. This is a run-creation cohort including
+full completion, not a window-clipped collector result, complete CI cost
+or a proof of recoverable minutes. Do not extrapolate it to billing or
+causal savings. Retain unchanged grouping and checks. Plan enrollment order
+before adding PRs, avoid gratuitous removal/reordering, and compare a later
+comparable stable-enrollment cohort. Do not cancel candidates from age,
+branch-name prefix, apparent duplication or this report alone.
+
+
 ## Final landing and closeout
 
 After adopted changes are integrated, capture one actual reviewed PR from enqueue to landed Main. Link PR, candidate SHA/ref, group run and attempt, six registered check-run URLs, applicable receipt evidence, final landed SHA and Main runs. If candidate and landed SHA differ, preserve both and verify the join rather than assuming tree equivalence transfers checks. Confirm effective rules and review policy. Publish the final matched comparison, keep/revert decisions and known residual gaps in #2445. Leave MQ-09 and the parent open until the actual landing and required decision evidence exist.

@@ -825,5 +825,87 @@ class MonitoringReplayTests(unittest.TestCase):
                     self.assertEqual(json.loads(result.stdout)["status"], state)
 
 
+    def test_candidate_execution_preserves_landing_and_other_group_cost(self):
+        snapshot = fixture()
+        alternate = copy.deepcopy(snapshot["runs"][0])
+        alternate.update(id=900, head_sha="d" * 40,
+                         head_branch=alternate["head_branch"].replace("pr-11-", "pr-99-"))
+        snapshot["runs"].append(alternate)
+        job = copy.deepcopy(snapshot["jobs"][0])
+        job.update(id=1900, run_id=900, head_sha="d" * 40,
+                   completed_at="2026-12-01T04:01:10Z")
+        snapshot["jobs"].append(job)
+        # Same SHA on a Main push is separate work, not another group cost.
+        add_execution(snapshot, job_id=5000, event="push",
+                      start="2026-12-01T04:02:00Z", end="2026-12-01T04:03:00Z")
+        snapshot["runs"][-1]["head_sha"] = GROUP_SHA
+        snapshot["jobs"][-1]["head_sha"] = GROUP_SHA
+        result = assess(snapshot)["candidate_execution"]
+        self.assertTrue(result["binding_complete"])
+        self.assertTrue(result["reconciles_collector_group_total"])
+        self.assertEqual(result["collector_group_execution_minutes"], 2)
+        self.assertEqual(result["by_attribution"]["exact_landing_observed"],
+                         {"candidates": 1, "completed_execution_minutes": 1})
+        self.assertEqual(result["by_attribution"]["no_exact_landing_observed"],
+                         {"candidates": 1, "completed_execution_minutes": 1})
+
+    def test_candidate_execution_deduplicates_repeated_pages_and_preserves_retries(self):
+        snapshot = fixture()
+        add_rerun(snapshot, conclusion="success")
+        for key in ("runs", "jobs", "check_runs", "pull_requests", "timeline", "commit_pulls"):
+            snapshot[key] += copy.deepcopy(snapshot[key])
+        result = assess(snapshot)["candidate_execution"]
+        self.assertTrue(result["binding_complete"])
+        self.assertEqual(result["bound_group_execution_minutes"], 1.5)
+        self.assertEqual(result["candidates"][0]["rerun_minutes"], 0.5)
+        self.assertEqual(result["candidates"][0]["counted_jobs"], 7)
+
+    def test_candidate_execution_cannot_attribute_wrong_sha_or_missing_attempt(self):
+        for mutation in ("sha", "attempt"):
+            with self.subTest(mutation=mutation):
+                snapshot = fixture()
+                if mutation == "sha":
+                    snapshot["jobs"][0]["head_sha"] = "e" * 40
+                else:
+                    snapshot["jobs"][0]["run_attempt"] = 9
+                result = assess(snapshot)["candidate_execution"]
+                self.assertFalse(result["binding_complete"])
+                self.assertEqual(result["unbound_job_ids"], [1100])
+                self.assertEqual(result["by_attribution"]["exact_landing_observed"]["candidates"], 0)
+                self.assertEqual(result["by_attribution"]["unresolved"]["candidates"], 1)
+
+    def test_candidate_execution_partial_capture_remains_unresolved(self):
+        snapshot = fixture()
+        snapshot["coverage"].update(complete=False, errors=[{"endpoint": "actions/runs", "status": 403}])
+        result = assess(snapshot)["candidate_execution"]
+        self.assertFalse(result["binding_complete"])
+        self.assertEqual(result["bound_group_execution_minutes"], 1)
+        self.assertEqual(result["by_attribution"]["unresolved"]["completed_execution_minutes"], 1)
+
+    def test_candidate_execution_empty_and_incomplete_jobs_are_distinct(self):
+        result = assess(fixture("empty"))["candidate_execution"]
+        self.assertTrue(result["binding_complete"])
+        self.assertEqual(result["candidates"], [])
+        snapshot = fixture()
+        add_execution(snapshot, job_id=5100, event="merge_group",
+                      start="2026-12-01T04:59:30Z", end=None)
+        snapshot["runs"][-1]["head_branch"] = snapshot["runs"][0]["head_branch"]
+        snapshot["runs"][-1]["head_sha"] = GROUP_SHA
+        snapshot["jobs"][-1]["head_sha"] = GROUP_SHA
+        result = assess(snapshot)["candidate_execution"]
+        self.assertEqual(result["candidates"][0]["completed_execution_minutes"], 1)
+        self.assertEqual(result["candidates"][0]["incomplete_jobs"], 1)
+        self.assertEqual(result["candidates"][0]["incomplete_lower_bound_minutes"], 0.5)
+
+    def test_candidate_execution_is_window_clipped_and_does_not_infer_waste(self):
+        snapshot = fixture()
+        snapshot["window"]["to"] = "2026-12-01T04:00:35Z"
+        result = assess(snapshot)["candidate_execution"]
+        self.assertTrue(result["binding_complete"])
+        self.assertAlmostEqual(result["bound_group_execution_minutes"], 25 / 60, places=6)
+        self.assertEqual(result["candidates"][0]["attribution"], "no_exact_landing_observed")
+        self.assertIn("not proof", result["limitation"])
+
+
 if __name__ == "__main__":
     unittest.main()
