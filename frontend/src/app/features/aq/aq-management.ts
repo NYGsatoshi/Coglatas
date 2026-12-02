@@ -16,6 +16,7 @@ import { AQ_PARTICIPANT_COPY } from './aq-participant-copy';
 import { AQ_PRESENTATION_COPY } from './aq-presentation-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqDesignPreview } from './aq-design-preview';
+import { AqWorkspaceSurveyLink } from './aq-workspace-survey-link';
 import { AqDescriptionView } from './aq-description-view';
 import { maximumAqDescriptionLength } from './aq-description';
 import { currentSurveyOrderAlgorithmVersion } from './aq-attempt-order';
@@ -1770,16 +1771,14 @@ export class AqManagement {
 
 
 @Component({
-  imports: [RouterLink, DatePipe],
+  imports: [RouterLink, DatePipe, AqWorkspaceSurveyLink],
   styleUrl: './aq-page.css',
   template: `
     <section class="aq-page" lang="ja">
       <a routerLink="/aq/feedback">発表一覧へ</a>
       <h1>運営する発表イベント</h1>
       @if (workspaceSelection().workspaceId; as workspaceId) {
-        <a [routerLink]="['/workspaces', workspaceId, 'survey-forms']" [attr.lang]="i18n.localeTag()">
-          {{ i18n.locale() === 'ja' ? 'ワークスペースのアンケート' : 'Workspace survey forms' }}
-        </a>
+        <app-aq-workspace-survey-link [workspaceId]="workspaceId" />
       }
       @if (busy()) { <p role="status">読み込み中…</p> }
       @if (failed()) {
@@ -1806,7 +1805,6 @@ export class AqManagement {
   `,
 })
 export class AqManagementIndex {
-  protected readonly i18n = inject(I18nService);
   protected readonly workspaceSelection = inject(WorkspaceSelectionFacade).selection;
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
