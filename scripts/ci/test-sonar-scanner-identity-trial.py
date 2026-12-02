@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import unittest.mock
 import xml.etree.ElementTree as ET
 
 spec = importlib.util.spec_from_file_location(
@@ -130,7 +131,6 @@ class ScannerIdentityTrialTests(unittest.TestCase):
         import os
         import shutil
         import subprocess
-        from unittest import mock
 
         source = MODULE.ROOT / "scripts/ci"
         with tempfile.TemporaryDirectory() as directory:
@@ -153,9 +153,9 @@ class ScannerIdentityTrialTests(unittest.TestCase):
             env = {"PROOF_SOURCE_SHA": sha, "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1",
                    "GITHUB_WORKSPACE": str(root), "RUNNER_TEMP": str(runner),
                    "GITHUB_OUTPUT": str(github_output), "PROOF_XML_COUNT": "2"}
-            with (mock.patch.object(MODULE, "ROOT", root),
-                  mock.patch.object(MODULE, "FOLDER", folder),
-                  mock.patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO())):
+            with (unittest.mock.patch.object(MODULE, "ROOT", root),
+                  unittest.mock.patch.object(MODULE, "FOLDER", folder),
+                  unittest.mock.patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO())):
                 helper = MODULE.reproduction()
                 verifier = MODULE.native()
                 info = helper.identity()
@@ -269,15 +269,14 @@ class ScannerIdentityTrialTests(unittest.TestCase):
 
     def test_collect_requires_the_qualified_two_xml_fixture(self):
         import os
-        from unittest import mock
 
-        helper = mock.Mock()
-        with mock.patch.object(MODULE, "reproduction", return_value=helper):
-            with mock.patch.dict(os.environ, {"PROOF_XML_COUNT": "1"}):
+        helper = unittest.mock.Mock()
+        with unittest.mock.patch.object(MODULE, "reproduction", return_value=helper):
+            with unittest.mock.patch.dict(os.environ, {"PROOF_XML_COUNT": "1"}):
                 with self.assertRaisesRegex(ValueError, "Expected qualified two-XML diagnostic fixture"):
                     MODULE.collect()
                 helper.collect.assert_not_called()
-            with mock.patch.dict(os.environ, {"PROOF_XML_COUNT": "2"}):
+            with unittest.mock.patch.dict(os.environ, {"PROOF_XML_COUNT": "2"}):
                 MODULE.collect()
                 helper.collect.assert_called_once_with()
 
