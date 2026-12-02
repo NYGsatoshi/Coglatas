@@ -34,6 +34,10 @@ public sealed class AqPublicSurveyController(
         string code,
         [FromQuery] string? cursor,
         [FromQuery(Name = "pageSize")] string? rawPageSize,
+        [FromQuery] string? search,
+        [FromQuery] string? venue,
+        [FromQuery] string? from,
+        [FromQuery] string? until,
         CancellationToken cancellationToken)
     {
         if (!IsEnabled())
@@ -54,15 +58,45 @@ public sealed class AqPublicSurveyController(
             return Fail("ValidationFailed");
         }
 
+        search = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        venue = string.IsNullOrWhiteSpace(venue) ? null : venue.Trim();
+        if (Request.Query["search"].Count > 1 || Request.Query["venue"].Count > 1 ||
+            Request.Query["from"].Count > 1 || Request.Query["until"].Count > 1 ||
+            (Request.Query.ContainsKey("from") && from is null) || (Request.Query.ContainsKey("until") && until is null) ||
+            search?.Length > AqProgramFilters.MaximumTextLength || venue?.Length > AqProgramFilters.MaximumTextLength ||
+            search?.Contains('\0') == true || venue?.Contains('\0') == true ||
+            !TryReadProgramTime(from, out var fromUtc) || !TryReadProgramTime(until, out var untilUtc) ||
+            fromUtc >= untilUtc)
+        {
+            return Fail("ValidationFailed");
+        }
+
+        var filters = search is null && venue is null && fromUtc is null && untilUtc is null
+            ? null : new AqProgramFilters(search, venue, fromUtc, untilUtc);
         try
         {
-            var program = await surveys.ReadProgramAsync(code, cursor, pageSize, cancellationToken);
+            var program = await surveys.ReadProgramAsync(code, cursor, pageSize, cancellationToken, filters);
             return program is null ? Fail("NotFound") : Ok(ApiEnvelope.Success(HttpContext, program));
         }
         catch (AqInvalidProgramCursorException)
         {
             return Fail("ValidationFailed");
         }
+    }
+
+    private static bool TryReadProgramTime(string? value, out DateTimeOffset? utc)
+    {
+        utc = null;
+        if (value is null)
+            return true;
+
+        // Accept only UTC ISO instants so the filter is independent of the server time zone.
+        if (!DateTimeOffset.TryParseExact(value, ["yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'"],
+                CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var instant))
+            return false;
+
+        utc = instant;
+        return true;
     }
 
     [HttpGet("surveys/{code}")]

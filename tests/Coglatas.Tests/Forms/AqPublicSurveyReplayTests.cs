@@ -141,7 +141,8 @@ public sealed class AqPublicSurveyReplayTests
         public AqPublicSurveyTarget Survey => survey;
         public int Commits { get; private set; }
 
-        public Task<AqPublicProgram?> ReadProgramAsync(string codeDigest, string? cursor, int pageSize, CancellationToken cancellationToken) =>
+        public Task<AqPublicProgram?> ReadProgramAsync(string codeDigest, string? cursor, int pageSize, CancellationToken cancellationToken,
+            AqProgramFilters? filters = null) =>
             Task.FromResult<AqPublicProgram?>(null);
 
         public Task<AqPublicSurveyTarget?> ReadTargetAsync(string codeDigest, AqPublicSession? session, CancellationToken cancellationToken) =>

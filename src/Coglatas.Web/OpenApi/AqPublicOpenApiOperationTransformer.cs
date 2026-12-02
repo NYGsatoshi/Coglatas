@@ -22,6 +22,12 @@ public sealed class AqPublicOpenApiOperationTransformer : IOpenApiOperationTrans
                 Minimum = "1",
                 Maximum = AqPublicSurveyService.MaximumPageSize.ToString(System.Globalization.CultureInfo.InvariantCulture)
             });
+            ConfigureProgramQuery(operation, "search", Text(maximum: AqProgramFilters.MaximumTextLength), "Search the published presentation title.");
+            ConfigureProgramQuery(operation, "venue", Text(maximum: AqProgramFilters.MaximumTextLength), "Search the published venue.");
+            ConfigureProgramQuery(operation, "from", new OpenApiSchema { Type = JsonSchemaType.String, Format = "date-time" },
+                "Inclusive scheduled start bound as a UTC date and time ending in Z.");
+            ConfigureProgramQuery(operation, "until", new OpenApiSchema { Type = JsonSchemaType.String, Format = "date-time" },
+                "Exclusive scheduled start bound as a UTC date and time ending in Z.");
             return Task.CompletedTask;
         }
 

@@ -49,7 +49,15 @@ export interface ProgramEntry {
   venue?: string;
   presenterDisplayNames?: string[];
 }
+export interface ProgramFilters {
+  search?: string;
+  venue?: string;
+  from?: string;
+  until?: string;
+}
+
 export interface Program {
+  filters?: ('search' | 'venue' | 'time')[];
   title?: string;
   timeZone?: string;
   presentations: ProgramEntry[];
@@ -82,10 +90,10 @@ export class AqApi {
   private readonly publicHttp = new HttpClient(inject(HttpBackend));
   private readonly csrf = inject(CsrfTokenService);
 
-  program(code: string, cursor?: string): Observable<Program> {
+  program(code: string, cursor?: string, filters?: ProgramFilters): Observable<Program> {
     return this.publicHttp.get<Envelope<Program>>(
       '/api/v1/public/events/' + aqSegment(code) + '/presentations',
-      { withCredentials: true, params: cursor ? { cursor } : {} },
+      { withCredentials: true, params: { ...filters, ...(cursor ? { cursor } : {}) } },
     ).pipe(map(response => response.data));
   }
 
