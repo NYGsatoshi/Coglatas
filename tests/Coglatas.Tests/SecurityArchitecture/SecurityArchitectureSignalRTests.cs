@@ -321,13 +321,7 @@ public sealed class SecurityArchitectureSignalRTests
             var routes = SecurityArchitectureSignalREventTests.CatalogueRoutes()
                 .Where(item => item.EventType != "Security.AuthorizationStateChanged.v1").ToArray();
             Assert.Equal(16, routes.Length);
-            foreach (var route in routes)
-            {
-                var initial = await SecurityArchitectureSignalREventTests.EnqueueAsync(database, scope,
-                    SecurityCiFixtureSeed.TenantAMemberUserId, route.EventType, targetOverride: route.Override);
-                await member.WaitEventAsync(initial);
-                await app.WaitDeliveredAsync(initial);
-            }
+            await AssertInitialDeliveriesAsync(database, scope, app, member, routes);
             await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
             {
                 var sessions = await db.Sessions.Where(s => s.UserId == SecurityCiFixtureSeed.TenantAMemberUserId).ToListAsync();
@@ -365,17 +359,59 @@ public sealed class SecurityArchitectureSignalRTests
             using var freshClient = await app.LoginAsync("member", SecurityCiFixtureSeed.TenantASlug, SecurityCiFixtureSeed.TenantAMemberEmail);
             await using var fresh = await app.ConnectAsync(freshClient, "member", SecurityCiFixtureSeed.TenantASlug);
             await SecurityArchitectureSignalREventTests.SubscribeAllAsync(fresh, scope);
-            foreach (var route in routes)
+            // Fresh authority is stable; the old session stays invalid.
+            // Await each bounded resource batch before recording its original
+            // positive and old-session exclusion controls in catalogue order.
+            foreach (var batch in StableNonUserRouteBatches(routes))
             {
-                var restored = await SecurityArchitectureSignalREventTests.EnqueueAsync(database, scope,
-                    SecurityCiFixtureSeed.TenantAMemberUserId, route.EventType, targetOverride: route.Override);
-                await fresh.WaitEventAsync(restored);
-                await app.WaitDeliveredAsync(restored);
-                controls.ObserveIsolation(route.EventType, route.Target, "FRESH_SESSION_DELIVERY_OLD_SESSION_EXCLUDED",
-                    fresh, restored, member, restored);
+                var pending = new Task<Guid>[batch.Length];
+                for (var index = 0; index < batch.Length; index++)
+                    pending[index] = DeliverStableRouteAsync(database, app, scope, fresh, batch[index]);
+                var delivered = await Task.WhenAll(pending);
+                for (var index = 0; index < batch.Length; index++)
+                {
+                    var route = batch[index];
+                    var restored = delivered[index];
+                    controls.ObserveIsolation(route.EventType, route.Target, "FRESH_SESSION_DELIVERY_OLD_SESSION_EXCLUDED",
+                        fresh, restored, member, restored);
+                }
             }
             await controls.SaveAsync();
         });
+    }
+
+    private static async Task AssertInitialDeliveriesAsync(
+        string database, Scope scope, SecurityArchitectureSignalRFixture app,
+        RealtimeSocket member, IReadOnlyList<SecurityArchitectureSignalREventTests.EventRoute> routes)
+    {
+        // The caller owns and disposes the fixture and socket only after this
+        // awaited helper completes. No disposable local is captured by a closure.
+        // Preserve the serial announcement batch and the pre-invalidation fence.
+        foreach (var batch in routes.Chunk(4))
+        {
+            if (batch.Any(route => route.EventType == "Announcements.AnnouncementChanged.v1"))
+            {
+                foreach (var route in batch)
+                    await AssertInitialDeliveryAsync(database, scope, app, member, route);
+            }
+            else
+            {
+                var pending = new Task[batch.Length];
+                for (var index = 0; index < batch.Length; index++)
+                    pending[index] = AssertInitialDeliveryAsync(database, scope, app, member, batch[index]);
+                await Task.WhenAll(pending);
+            }
+        }
+    }
+
+    private static async Task AssertInitialDeliveryAsync(
+        string database, Scope scope, SecurityArchitectureSignalRFixture app,
+        RealtimeSocket member, SecurityArchitectureSignalREventTests.EventRoute route)
+    {
+        var initial = await SecurityArchitectureSignalREventTests.EnqueueAsync(database, scope,
+            SecurityCiFixtureSeed.TenantAMemberUserId, route.EventType, targetOverride: route.Override);
+        await member.WaitEventAsync(initial);
+        await app.WaitDeliveredAsync(initial);
     }
 
     [PostgreSqlFact]
@@ -566,18 +602,21 @@ public sealed class SecurityArchitectureSignalRTests
             var routes = SecurityArchitectureSignalREventTests.CatalogueRoutes();
             await SecurityArchitectureSignalREventTests.SubscribeAllAsync(alpha, alphaScope, controls);
             await SecurityArchitectureSignalREventTests.SubscribeAllAsync(beta, betaScope);
-            foreach (var route in routes)
+            foreach (var batch in StableNonUserRouteBatches(routes))
             {
-                var alphaEvent = await SecurityArchitectureSignalREventTests.EnqueueAsync(database, alphaScope,
-                    SecurityCiFixtureSeed.TenantAMemberUserId, route.EventType, targetOverride: route.Override);
-                await alpha.WaitEventAsync(alphaEvent);
-                await app.WaitDeliveredAsync(alphaEvent);
-                var betaEvent = await SecurityArchitectureSignalREventTests.EnqueueAsync(database, betaScope,
-                    SecurityCiFixtureSeed.TenantAMemberUserId, route.EventType, targetOverride: route.Override);
-                await beta.WaitEventAsync(betaEvent);
-                await app.WaitDeliveredAsync(betaEvent);
-                controls.ObserveIsolation(route.EventType, route.Target, "TENANT_SWITCH_CONNECTION_PINNING", beta, betaEvent, alpha, betaEvent);
-                Assert.False(beta.Received(alphaEvent));
+                var pending = new Task<(Guid Alpha, Guid Beta)>[batch.Length];
+                for (var index = 0; index < batch.Length; index++)
+                    pending[index] = DeliverTenantSwitchPairAsync(database, app, alphaScope, betaScope,
+                        alpha, beta, batch[index]);
+                var delivered = await Task.WhenAll(pending);
+                for (var index = 0; index < batch.Length; index++)
+                {
+                    var route = batch[index];
+                    var (alphaEvent, betaEvent) = delivered[index];
+                    controls.ObserveIsolation(route.EventType, route.Target, "TENANT_SWITCH_CONNECTION_PINNING",
+                        beta, betaEvent, alpha, betaEvent);
+                    Assert.False(beta.Received(alphaEvent));
+                }
             }
             // Metadata invalidation is last and removes subscriptions. Restore
             // them while both memberships are valid before testing revocation.
@@ -612,17 +651,66 @@ public sealed class SecurityArchitectureSignalRTests
                 await db.SaveChangesAsync();
             }
             await SecurityArchitectureSignalREventTests.SubscribeAllAsync(alpha, alphaScope);
-            foreach (var route in routes.Where(item => item.EventType != "Security.AuthorizationStateChanged.v1"))
+            var restoredRoutes = routes.Where(item => item.EventType != "Security.AuthorizationStateChanged.v1").ToArray();
+            foreach (var batch in StableNonUserRouteBatches(restoredRoutes))
             {
-                var restored = await SecurityArchitectureSignalREventTests.EnqueueAsync(database, alphaScope,
-                    SecurityCiFixtureSeed.TenantAMemberUserId, route.EventType, targetOverride: route.Override);
-                await alpha.WaitEventAsync(restored);
-                await app.WaitDeliveredAsync(restored);
-                controls.ObserveIsolation(route.EventType, route.Target, "TENANT_SWITCH_RESTORED_ORIGINAL_TENANT_MEMBERSHIP",
-                    alpha, restored, beta, restored);
+                var pending = new Task<Guid>[batch.Length];
+                for (var index = 0; index < batch.Length; index++)
+                    pending[index] = DeliverStableRouteAsync(database, app, alphaScope, alpha, batch[index]);
+                var delivered = await Task.WhenAll(pending);
+                for (var index = 0; index < batch.Length; index++)
+                {
+                    var route = batch[index];
+                    var restored = delivered[index];
+                    controls.ObserveIsolation(route.EventType, route.Target, "TENANT_SWITCH_RESTORED_ORIGINAL_TENANT_MEMBERSHIP",
+                        alpha, restored, beta, restored);
+                }
             }
             await controls.SaveAsync();
         });
+    }
+
+    private static IEnumerable<SecurityArchitectureSignalREventTests.EventRoute[]> StableNonUserRouteBatches(
+        SecurityArchitectureSignalREventTests.EventRoute[] routes)
+    {
+        // Preserve the order of the catalogue. User-target routes include
+        // notification/announcement state and the authorization invalidation
+        // event; never execute them concurrently with another route.
+        for (var offset = 0; offset < routes.Length;)
+        {
+            var count = 1;
+            if (routes[offset].Target != RealtimeSubscriptionType.User)
+            {
+                while (count < 4 && offset + count < routes.Length &&
+                       routes[offset + count].Target != RealtimeSubscriptionType.User)
+                    count++;
+            }
+            yield return routes[offset..(offset + count)];
+            offset += count;
+        }
+    }
+
+    private static async Task<(Guid Alpha, Guid Beta)> DeliverTenantSwitchPairAsync(
+        string database, SecurityArchitectureSignalRFixture app, Scope alphaScope, Scope betaScope,
+        RealtimeSocket alpha, RealtimeSocket beta, SecurityArchitectureSignalREventTests.EventRoute route)
+    {
+        // Keep each route's original alpha-before-beta completion fence.
+        // The caller awaits the entire batch before recording isolation or
+        // changing authority; no concurrent socket sends or recorder writes.
+        var alphaEvent = await DeliverStableRouteAsync(database, app, alphaScope, alpha, route);
+        var betaEvent = await DeliverStableRouteAsync(database, app, betaScope, beta, route);
+        return (alphaEvent, betaEvent);
+    }
+
+    private static async Task<Guid> DeliverStableRouteAsync(
+        string database, SecurityArchitectureSignalRFixture app, Scope scope, RealtimeSocket recipient,
+        SecurityArchitectureSignalREventTests.EventRoute route)
+    {
+        var eventId = await SecurityArchitectureSignalREventTests.EnqueueAsync(database, scope,
+            SecurityCiFixtureSeed.TenantAMemberUserId, route.EventType, targetOverride: route.Override);
+        await recipient.WaitEventAsync(eventId);
+        await app.WaitDeliveredAsync(eventId);
+        return eventId;
     }
 
     private static async Task<(Guid Message, Guid Event)> PostMessageAsync(HttpClient client, string database, Scope scope)
