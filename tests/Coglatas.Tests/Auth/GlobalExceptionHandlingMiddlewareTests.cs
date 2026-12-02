@@ -231,12 +231,12 @@ public sealed class GlobalExceptionHandlingMiddlewareTests
         await middleware.InvokeAsync(context);
 
         Assert.Equal(2, logger.Entries.Count);
-        Assert.All(logger.Entries, entry =>
+        foreach (var entry in logger.Entries)
         {
             Assert.Equal(LogLevel.Error, entry.Level);
             Assert.Null(entry.Error);
             Assert.DoesNotContain("synthetic-private-detail", entry.Message, StringComparison.Ordinal);
-        });
+        }
         Assert.Equal($"Unhandled survey failure. Category: {category}. TraceId: synthetic-phase-trace",
             logger.Entries[0].Message);
         Assert.Equal($"Unhandled roster preview failure. Phase: {phase}.", logger.Entries[1].Message);

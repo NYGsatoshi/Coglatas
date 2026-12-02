@@ -101,8 +101,8 @@ public sealed class AqRosterImportController(
     internal static string? GetFailurePhase(HttpContext context)
     {
         var action = context.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>();
-        if (action is null || action.ControllerTypeInfo?.AsType() != typeof(AqRosterImportController) ||
-            action.MethodInfo?.Name != nameof(Preview))
+        if (action is null || action.ControllerTypeInfo != typeof(AqRosterImportController) ||
+            action.MethodInfo is not { Name: nameof(Preview) })
             return null;
 
         if (!context.Items.TryGetValue(FailurePhaseKey, out var phase))
