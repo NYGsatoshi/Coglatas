@@ -65,6 +65,20 @@ public sealed class AqResponseOpenApiTests
         Assert.Equal(["readerState", "submission"], schemas.GetProperty("FeedbackInboxRow")
             .GetProperty("required").EnumerateArray().Select(name => name.GetString()).Order(StringComparer.Ordinal));
 
+        const string targetReportCountPath =
+            "/api/v1/core/presentations/{presentationId}/survey-targets/{targetId}/feedback-report-count";
+        var reportCount = document.RootElement.GetProperty("paths").GetProperty(targetReportCountPath).GetProperty("get");
+        Assert.Equal(new[] { "presentationId", "targetId" }, reportCount.GetProperty("parameters").EnumerateArray()
+            .Where(parameter => parameter.GetProperty("in").GetString() == "path" &&
+                parameter.GetProperty("required").GetBoolean())
+            .Select(parameter => parameter.GetProperty("name").GetString()).Order(StringComparer.Ordinal));
+        var reportCountResponses = reportCount.GetProperty("responses");
+        Assert.True(reportCountResponses.GetProperty("404").GetProperty("content").TryGetProperty("application/json", out _));
+        var countSchema = schemas.GetProperty("TargetFeedbackReportCount");
+        Assert.Equal("unresolvedReportCount", Assert.Single(countSchema.GetProperty("required").EnumerateArray()).GetString());
+        Assert.Equal("int64", countSchema.GetProperty("properties").GetProperty("unresolvedReportCount")
+            .GetProperty("format").GetString());
+
         var export = document.RootElement.GetProperty("paths")
             .GetProperty("/api/v1/core/presentation-feedback-exports/{id}/download-grants/{grantId}/content").GetProperty("get");
         var exportContent = export.GetProperty("responses").GetProperty("200").GetProperty("content");
