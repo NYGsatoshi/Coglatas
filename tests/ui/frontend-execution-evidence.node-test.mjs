@@ -9,6 +9,7 @@ import { assertStaticEvidenceInvocation, compareCodeUnits, evidenceByteLimit, ex
   validateObservation, writeEvidenceJson } from './frontend-execution-evidence.mjs';
 
 import { compareObservations } from '../../scripts/ci/compare-frontend-observations.mjs';
+import { createPenpotPhaseProfile } from './penpot-phase-profile.mjs';
 
 const source = resolve('.');
 const timestamp = '2026-12-01T00:00:00.000Z';
@@ -369,4 +370,59 @@ void test('reference comparison publishes deterministic identity drift in code-u
   assert.equal(result.status, 'execution_drift');
   assert.deepEqual(result.removed, [key('1'), key('a')]);
   assert.deepEqual(result.added, [key('2'), key('3')]);
+});
+
+const penpotCounts = { navigation: 17, accessibility: 6, fontReady: 26, layout: 26, screenshot: 26, attachments: 26 };
+const penpotContext = { enabled: true, sourceSha: 'a'.repeat(40), runId: '1234', runAttempt: '2',
+  jobKey: 'frontend-test', projectName: 'chromium-mobile', width: 390, height: 844, retry: 0 };
+async function measurePenpot(profile, advance, omit = '') {
+  for (const [phase, count] of Object.entries(penpotCounts)) {
+    for (let i = 0; i < count; i++) {
+      if (phase === omit && i === 0) continue;
+      assert.equal(await profile.measure(phase, async () => { advance(); return 42; }), 42);
+    }
+  }
+}
+
+void test('Penpot phase observation retains fixed counts and excludes arbitrary context', async () => {
+  let tick = 0;
+  const profile = createPenpotPhaseProfile({ ...penpotContext, private: 'synthetic-canary' }, () => tick);
+  await measurePenpot(profile, () => { tick += 2; });
+  tick += 11;
+  const record = profile.finish();
+  assert.equal(record.purpose, 'PENPOT_PHASE_OBSERVATION_ONLY');
+  assert.equal(record.runAttempt, 2);
+  assert.equal(record.unmeasuredMs, 11);
+  assert.equal(record.durationMs, 265);
+  assert.deepEqual(record.phases, Object.fromEntries(Object.entries(penpotCounts)
+    .map(([phase, count]) => [phase, { count, durationMs: count * 2 }])));
+  assert.equal(JSON.stringify(record).includes('synthetic-canary'), false);
+  assert.equal(profile.finish(), null);
+});
+
+void test('Penpot profile does not emit incomplete, incorrectly scoped or overlapping observations', async () => {
+  for (const context of [penpotContext, { ...penpotContext, jobKey: 'main-frontend-test' },
+    { ...penpotContext, sourceSha: 'private' }, { ...penpotContext, width: 320 },
+    { ...penpotContext, retry: 3 }]) {
+    let tick = 0;
+    const profile = createPenpotPhaseProfile(context, () => tick);
+    await measurePenpot(profile, () => { tick++; }, context === penpotContext ? 'screenshot' : '');
+    assert.equal(profile.finish(), null);
+  }
+  let tick = 0;
+  const nested = createPenpotPhaseProfile(penpotContext, () => tick);
+  await measurePenpot(nested, () => { tick++; });
+  await nested.measure('navigation', () => nested.measure('layout', async () => { tick++; }));
+  assert.equal(nested.finish(), null);
+});
+
+void test('Penpot phase timing preserves operation failures and disabled operation behavior', async () => {
+  const error = new Error('synthetic original failure');
+  const profile = createPenpotPhaseProfile(penpotContext, () => 0);
+  await assert.rejects(profile.measure('screenshot', async () => { throw error; }), value => value === error);
+  assert.equal(profile.finish(), null);
+  const disabled = createPenpotPhaseProfile({ enabled: false }, () => { throw new Error('clock accessed'); });
+  assert.equal(await disabled.measure('navigation', async () => 17), 17);
+  await assert.rejects(disabled.measure('layout', async () => { throw error; }), value => value === error);
+  assert.equal(disabled.finish(), null);
 });
