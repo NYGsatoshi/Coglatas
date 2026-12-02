@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Tests.PostgreSql;
@@ -24,7 +23,7 @@ public sealed class SecurityArchitectureApiAuthorizationTests
                 contentTypes = row.GetProperty("requestContentTypes").EnumerateArray()
                     .Select(item => item.GetString()).ToArray()
             }).ToArray();
-        Assert.Equal(387, protectedEndpoints.Length);
+        Assert.Equal(SecurityArchitectureApiInventoryTests.ExpectedProtectedHttpEndpointCount, protectedEndpoints.Length);
         await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
         {

@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.Forms;
 using Coglatas.Application.Groups;
@@ -162,7 +161,7 @@ public sealed class FormParentBoundaryHostedHttpTests
                     if (groupId.HasValue)
                     {
                         // A retained child management role must not replace lost parent access.
-                        Assert.True(await scope.ServiceProvider.GetRequiredService<IGroupAuthorizationService>()
+                        Assert.False(await scope.ServiceProvider.GetRequiredService<IGroupAuthorizationService>()
                             .CanManageGroup(host.Actor.Id, groupId.Value));
                     }
                 }

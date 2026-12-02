@@ -2,12 +2,30 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Xml.Linq;
+using Coglatas.Application.SurveyFeedback;
 using Coglatas.Web.Controllers;
 
 namespace Coglatas.Tests.SecurityArchitecture;
 
 public sealed class SecurityArchitectureApiInventoryTests
 {
+    private const int PreAqProtectedHttpEndpointCount = 387;
+
+    private static readonly (Type Controller, int EndpointCount)[] AqProtectedControllers =
+    [
+        (typeof(AqRosterImportController), 2),
+        (typeof(AqSurveyEntryCodesController), 5),
+        (typeof(AqSurveyManagementController), 26),
+        (typeof(FeedbackCsvController), 4),
+        (typeof(FeedbackInvitationsController), 8),
+        (typeof(FeedbackModerationController), 8),
+        (typeof(FeedbackNotesController), 4),
+        (typeof(PresentationFeedbackController), 5)
+    ];
+
+    internal static int ExpectedProtectedHttpEndpointCount =>
+        PreAqProtectedHttpEndpointCount + AqProtectedControllers.Sum(controller => controller.EndpointCount);
+
     [Fact]
     public async Task ActualComposedHostInventoryPreservesAnonymousAndProtectedMetadataWithoutAcceptance() =>
         await ObserveAsync();
@@ -84,6 +102,22 @@ public sealed class SecurityArchitectureApiInventoryTests
             Assert.Equal("NONE", login.GetProperty("policySource").GetString());
             Assert.Equal(JsonValueKind.Null, login.GetProperty("effectivePolicy").ValueKind);
             Assert.False(login.GetProperty("authenticatedUserRequired").GetBoolean());
+            // Invitation bootstrap routes are intentionally public: authentication is
+            // established only after application-owned current-token validation.
+            foreach (var (route, method) in new[]
+            {
+                ("/api/invites/validate", "GET"),
+                ("/api/invites/accept", "POST")
+            })
+            {
+                var invite = Assert.Single(endpoints, row =>
+                    row.GetProperty("normalizedPath").GetString() == route &&
+                    row.GetProperty("method").GetString() == method);
+                Assert.True(invite.GetProperty("allowAnonymous").GetBoolean());
+                Assert.False(invite.GetProperty("authorizationRequired").GetBoolean());
+                Assert.False(invite.GetProperty("authenticatedUserRequired").GetBoolean());
+                Assert.Equal(JsonValueKind.Null, invite.GetProperty("effectivePolicy").ValueKind);
+            }
             var logout = Assert.Single(endpoints, row => row.GetProperty("normalizedPath").GetString() == "/api/auth/logout" &&
                 row.GetProperty("method").GetString() == "POST");
             Assert.True(logout.GetProperty("authenticatedUserRequired").GetBoolean());
@@ -118,8 +152,24 @@ public sealed class SecurityArchitectureApiInventoryTests
                 Assert.True(channelOperation.GetProperty("authenticatedUserRequired").GetBoolean());
                 Assert.False(channelOperation.GetProperty("allowAnonymous").GetBoolean());
             }
-            Assert.Equal(387, endpoints.Count(row => row.GetProperty("authorizationRequired").GetBoolean() &&
-                row.GetProperty("kind").GetString() != "HUB"));
+            var protectedHttp = endpoints.Where(row => row.GetProperty("authorizationRequired").GetBoolean() &&
+                row.GetProperty("kind").GetString() != "HUB").ToArray();
+            var aqControllers = AqProtectedControllers.Select(controller => controller.Controller.FullName!).ToHashSet(StringComparer.Ordinal);
+            Assert.Equal(PreAqProtectedHttpEndpointCount,
+                protectedHttp.Count(row => !aqControllers.Contains(row.GetProperty("controller").GetString()!)));
+            foreach (var (controller, count) in AqProtectedControllers)
+            {
+                var operations = endpoints.Where(row => row.GetProperty("controller").GetString() == controller.FullName).ToArray();
+                Assert.Equal(count, operations.Length);
+                Assert.All(operations, row =>
+                {
+                    Assert.StartsWith("/api/v1/core/", row.GetProperty("normalizedPath").GetString());
+                    Assert.False(row.GetProperty("allowAnonymous").GetBoolean());
+                    Assert.True(row.GetProperty("authorizationRequired").GetBoolean());
+                    Assert.True(row.GetProperty("authenticatedUserRequired").GetBoolean());
+                });
+            }
+            Assert.Equal(ExpectedProtectedHttpEndpointCount, protectedHttp.Length);
             Assert.Equal(28, endpoints.Count(row => row.GetProperty("authorizationRequired").GetBoolean() &&
                 !row.GetProperty("authenticatedUserRequired").GetBoolean()));
             var openApi = report.GetProperty("openApi");
@@ -138,7 +188,28 @@ public sealed class SecurityArchitectureApiInventoryTests
             var runtimeOnlyKeys = runtimeOnly.Select(row => (row.GetProperty("path").GetString(), row.GetProperty("method").GetString())).ToHashSet();
             var noPolicyOperations = endpoints.Where(row => !row.GetProperty("authorizationRequired").GetBoolean() &&
                 !runtimeOnlyKeys.Contains((row.GetProperty("normalizedPath").GetString(), row.GetProperty("method").GetString()))).ToArray();
-            Assert.Equal(17, noPolicyOperations.Length);
+            var aqPublicOperations = new[]
+            {
+                ("/api/v1/public/events/{code}/presentations", "GET", "PUBLIC_SURVEY_PUBLISHED_PROJECTION", "SURVEY_STORE_TYPED_CODE_CURRENT_PUBLICATION"),
+                ("/api/v1/public/surveys/{code}", "GET", "PUBLIC_SURVEY_PUBLISHED_PROJECTION", "SURVEY_STORE_TYPED_CODE_CURRENT_PUBLICATION"),
+                ("/api/v1/public/surveys/{code}/submissions", "POST", "PUBLIC_SURVEY_GUEST_SUBMISSION", "SURVEY_STORE_TYPED_CODE_CURRENT_ADMISSION_AND_ANTIFORGERY")
+            };
+            var aqPublic = noPolicyOperations.Where(row =>
+                row.GetProperty("controller").GetString() == typeof(AqPublicSurveyController).FullName).ToArray();
+            Assert.Equal(aqPublicOperations.Length, aqPublic.Length);
+            Assert.Equal(17, noPolicyOperations.Length - aqPublic.Length);
+            foreach (var (route, method, accessPath, authority) in aqPublicOperations)
+            {
+                var operation = Assert.Single(aqPublic, row => row.GetProperty("normalizedPath").GetString() == route &&
+                    row.GetProperty("method").GetString() == method);
+                Assert.True(operation.GetProperty("allowAnonymous").GetBoolean());
+                Assert.False(operation.GetProperty("authenticatedUserRequired").GetBoolean());
+                Assert.Equal("ANONYMOUS_BYPASS", operation.GetProperty("policySource").GetString());
+                Assert.Equal(JsonValueKind.Null, operation.GetProperty("effectivePolicy").ValueKind);
+                var access = operation.GetProperty("accessPathObservation");
+                Assert.Equal(accessPath, access.GetProperty("observedAccessPath").GetString());
+                Assert.Equal(authority, access.GetProperty("authenticationAuthority").GetString());
+            }
             Assert.Equal(6, noPolicyOperations.Count(row => row.GetProperty("accessPathObservation")
                 .GetProperty("observedAccessPath").GetString() == "APPLICATION_OWNED_AUTHENTICATION_AND_RESOURCE_AUTHORIZATION"));
             Assert.All(noPolicyOperations, row =>
@@ -157,8 +228,15 @@ public sealed class SecurityArchitectureApiInventoryTests
                 Assert.NotEqual("UNKNOWN_REQUIRES_REVIEW", row.GetProperty("observedBoundary").GetString());
                 Assert.Empty(row.GetProperty("specIds").EnumerateArray());
             });
-            Assert.Equal(15, realtime.GetProperty("events").GetArrayLength());
-            Assert.All(realtime.GetProperty("events").EnumerateArray(), row =>
+            Assert.Equal("AQ_ADDITIVE_V2", realtime.GetProperty("eventCatalogueGeneration").GetString());
+            var realtimeEvents = realtime.GetProperty("events").EnumerateArray().ToArray();
+            var aqInvalidation = Assert.Single(realtimeEvents,
+                row => row.GetProperty("eventType").GetString() == SurveyFeedbackInvalidation.EventName);
+            Assert.Equal(15, realtimeEvents.Length - 1);
+            Assert.Equal(1, aqInvalidation.GetProperty("payloadSchemaVersion").GetInt32());
+            Assert.Equal("CURRENT_SESSION_USER_ROUTE_AND_CURRENT_PRESENTATION_FEEDBACK_AUTHORITY_METADATA_ONLY",
+                aqInvalidation.GetProperty("observedDeliveryBoundary").GetString());
+            Assert.All(realtimeEvents, row =>
             {
                 Assert.NotEqual("UNKNOWN_REQUIRES_REVIEW", row.GetProperty("observedDeliveryBoundary").GetString());
                 Assert.Equal("UNVERIFIED", row.GetProperty("runtimeOutcome").GetString());
@@ -217,7 +295,7 @@ public sealed class SecurityArchitectureApiInventoryTests
         // The inspection's pre-start provider alone omits those operations.
         Assert.Equal(producerDigest, Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(webAssembly))));
         foreach (var argument in new[] { tool, "--assembly", webAssembly,
-            "--file-list", Path.Combine(directory, "openapi-files.cache"), "--framework", ".NETCoreApp,Version=v10.0",
+            "--file-list", Path.Combine(directory, "openapi-files.cache"), "--framework", ".NETCoreApp,Version=v11.0",
             "--output", directory, "--project", "Coglatas.Web", "--assets-file", assetsPath,
             "--platform", "AnyCPU", "--file-name", "composed-host-openapi", "--openapi-version", "OpenApi3_1" })
             start.ArgumentList.Add(argument);

@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Text;
 using Coglatas.Application.Files;
 using Coglatas.Domain.Enums;
@@ -131,7 +130,7 @@ public sealed partial class FileDownloadGrantLifecycleHostedHttpTests
         Assert.True(result.SelectionSnapshotId == snapshot && result.AttemptedCount == targets.Length &&
             result.SucceededCount == (deleted ? targets.Length : 0) && result.FailedCount == (deleted ? 0 : targets.Length));
         Assert.True(result.Items.Count == targets.Length &&
-            result.Items.Select(row => row.FileObjectId).Order().SequenceEqual(targets.Select(row => row.FileId).Order()) &&
+            result.Items.Select(row => row.FileObjectId).Order().SequenceEqual(targets.Select(row => (Guid?)row.FileId).Order()) &&
             result.Items.All(row => row.Succeeded == deleted && row.Outcome == (deleted ? "Deleted" : "NotDeleted")),
             "Each selected File must have exactly one bounded outcome reflecting current contribution authority.");
     }

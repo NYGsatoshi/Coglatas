@@ -10,6 +10,8 @@ import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from ci_safe_xml import parse_xml_file
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -17,7 +19,17 @@ def _production_file_ids(module: ET.Element, root: Path) -> dict[str, str]:
     """Map actual production source IDs without crediting tests or generated files."""
     files = {}
     for item in module.findall("./Files/File"):
-        path = Path(item.attrib["fullPath"])
+        original = item.attrib["fullPath"]
+        if original.startswith("/_/"):
+            # The deterministic PDB prefix is a source identity, not a host
+            # directory. Bind it to this checkout without changing report bytes.
+            relative = original[3:]
+            if (not relative or "\\" in relative or ":" in relative
+                    or any(part in ("", ".", "..") for part in relative.split("/"))):
+                raise ValueError("Invalid deterministic source path")
+            path = root / relative
+        else:
+            path = Path(original)
         path = (root / path).resolve()
         relative = path.relative_to(root.resolve())
         # Tests/tools can be measured but cannot satisfy production coverage.
@@ -31,7 +43,7 @@ def _production_file_ids(module: ET.Element, root: Path) -> dict[str, str]:
 
 def verify_report(report: Path, root: Path) -> dict:
     """Check actual sequence points, not the report's claimed summary totals."""
-    document = ET.parse(report).getroot()
+    document = parse_xml_file(report)
     if document.tag != "CoverageSession":
         raise ValueError("Expected OpenCover CoverageSession")
     production_files: set[str] = set()

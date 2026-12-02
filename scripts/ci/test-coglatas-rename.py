@@ -18,7 +18,8 @@ from unittest.mock import patch
 sys.dont_write_bytecode = True
 SCRIPT = Path(__file__).with_name("check-coglatas-rename.py")
 SPEC = importlib.util.spec_from_file_location("coglatas_naming_guard", SCRIPT)
-assert SPEC is not None and SPEC.loader is not None
+if SPEC is None or SPEC.loader is None:
+    raise AssertionError
 GUARD = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = GUARD
 SPEC.loader.exec_module(GUARD)
@@ -179,6 +180,28 @@ class LegacyNameGuardTests(unittest.TestCase):
         self.write("fixture.json", json.dumps({"name": INITIALS[0] + "\n"}))
         self.assertEqual(len(self.scan().findings), 1)
 
+    def test_raw_and_escaped_diagnostics_use_original_coordinates(self):
+        escaped = "".join(f"\\u{ord(letter):04x}" for letter in INITIALS[1])
+        source = f'[\r\n"é {INITIALS[0]}", "{escaped}",\r\n"{INITIALS[1]}"]'
+        self.write("fixture.json", source)
+        self.archive({"fixture.json": source})
+
+        coordinates = [(2, 4), (3, 2), (2, 11)]
+        self.assertEqual(self.scan().findings, [
+            GUARD.Finding(path, "content", line, column)
+            for path in ("fixture.json", "source.zip!/fixture.json")
+            for line, column in coordinates
+        ])
+
+    def test_cli_caps_details_but_retains_failure_and_total(self):
+        self.write("fixture.txt", (INITIALS[0] + " ") * 100)
+        self.archive({"fixture.txt": INITIALS[1]})
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.count("FAIL content:"), 100)
+        self.assertIn("1 additional finding(s) omitted", result.stdout)
+        self.assertIn("LegacyNameGuard FAIL: 101 finding(s)", result.stdout)
+
     def test_valid_json_with_non_string_values_passes(self):
         self.write("fixture.json", json.dumps({"value": [None, 12, True, {"name": "Coglatas"}]}))
         self.assertEqual(self.scan().findings, [])
@@ -287,6 +310,37 @@ class LegacyNameGuardTests(unittest.TestCase):
         result = self.scan()
         self.assertEqual(len(result.findings), 1)
         self.assertEqual(result.external_matches, 0)
+
+    def test_root_readme_canonical_sonarcloud_badges_are_external_identities(self):
+        project = f"{OWNER.lower()}_coglatas"
+        badge = (
+            "[![Coverage](https://sonarcloud.io/api/project_badges/measure?"
+            f"project={project}&metric=coverage)]"
+            f"(https://sonarcloud.io/summary/new_code?id={project})"
+        )
+        self.write("README.md", badge)
+        result = self.scan()
+        self.assertEqual(result.findings, [])
+        self.assertEqual(result.external_matches, 2)
+        self.assertEqual(self.run_cli().returncode, 0)
+
+        invalid = (
+            project,
+            f"https://sonarcloud.io/api/project_badges/measure?project={project}&metric=unknown)",
+            f"https://sonarcloud.io/api/project_badges/measure?project={project}&metric=coverage&extra=1)",
+            f"https://other.sonarcloud.io/api/project_badges/measure?project={project}&metric=coverage)",
+            f"http://sonarcloud.io/api/project_badges/measure?project={project}&metric=coverage)",
+            f"https://sonarcloud.io/summary/new_code?id={project}_internal)",
+            f"https://sonarcloud.io/summary/new_code?id={project}&extra=1)",
+        )
+        for value in invalid:
+            with self.subTest(value=value):
+                self.write("README.md", value)
+                self.assertEqual(len(self.scan().findings), 1)
+
+        self.write("README.md")
+        self.write("docs/another.md", badge)
+        self.assertEqual(len(self.scan().findings), 2)
 
     def test_valid_lockfile_digest_and_exact_dependency_are_classified(self):
         self.assertTrue(GUARD.valid_integrity(self.digest()))
@@ -457,6 +511,37 @@ class LegacyNameGuardTests(unittest.TestCase):
         result = self.scan()
         self.assertEqual(len(result.findings), 1)
         self.assertEqual(result.findings[0].path, "source.zip!/nested.zip!/README.md")
+
+    def test_byte_limit_is_shared_across_nested_siblings(self):
+        payload = b"Coglatas"
+        inner = io.BytesIO()
+        with zipfile.ZipFile(inner, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("README.md", payload)
+        child = inner.getvalue()
+        self.archive({"first.zip": child, "second.zip": child})
+        tree_size = 2 * (len(child) + len(payload))
+        with patch.object(GUARD, "MAX_ARCHIVE_BYTES", tree_size):
+            self.assertEqual(self.scan().findings, [])
+        with (patch.object(GUARD, "MAX_ARCHIVE_BYTES", tree_size - 1),
+              patch.object(zipfile.ZipFile, "read", autospec=True,
+                           side_effect=zipfile.ZipFile.read) as read):
+            self.assertEqual(self.scan().findings,
+                             [GUARD.Finding("source.zip!/second.zip", "archive-size")])
+            self.assertEqual([call.args[1].filename for call in read.call_args_list],
+                             ["first.zip", "README.md", "second.zip"])
+
+    def test_entry_limit_counts_nested_directories_and_stops_the_audit(self):
+        inner = io.BytesIO()
+        with zipfile.ZipFile(inner, "w") as archive:
+            archive.writestr("docs/", b"")
+        self.archive({"nested.zip": inner.getvalue()})
+        self.archive({"README.md": INITIALS[0]}, "subsequent.zip")
+        with patch.object(GUARD, "MAX_ARCHIVE_ENTRIES", 2):
+            self.assertEqual(self.scan().findings,
+                             [GUARD.Finding("subsequent.zip!/README.md", "content", 1, 1)])
+        with patch.object(GUARD, "MAX_ARCHIVE_ENTRIES", 1):
+            self.assertEqual(self.scan().findings,
+                             [GUARD.Finding("source.zip!/nested.zip", "archive-entry-count")])
 
     def test_archive_unsafe_paths_are_rejected_without_extraction(self):
         self.archive({"../outside.md": "Coglatas"})

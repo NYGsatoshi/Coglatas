@@ -1,0 +1,32 @@
+name: Configure main merge queue
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/setup-main-merge-queue.yml"
+      - "governance/rulesets/main-merge-queue.json"
+      - "scripts/ci/setup-main-merge-queue.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: configure-main-merge-queue
+  cancel-in-progress: false
+
+jobs:
+  configure:
+    if: github.repository_id == '1261244608' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: merge-queue-administration
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install the reviewed queue policy
+        env:
+          GH_TOKEN: ${{ secrets.MERGE_QUEUE_ADMIN_TOKEN }}
+        run: python3 scripts/ci/setup-main-merge-queue.py --apply
