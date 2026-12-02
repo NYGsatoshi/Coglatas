@@ -8,6 +8,21 @@ namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed partial class AqSurveyManagementService
 {
+    public async Task<Result<AqManagementPage<AqFormSummary>>> ListWorkspaceFormsAsync(
+        Guid workspaceId, string? cursor, int pageSize, CancellationToken token)
+    {
+        if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
+            return Failure<AqManagementPage<AqFormSummary>>(new("AuthenticationRequired", "Sign in to continue."));
+        if (workspaceId == Guid.Empty || currentTenant is not { IsAvailable: true, IsPlatformScope: false }
+            || !await forms.CanCreateForm(actor, workspaceId, null, null, token)
+            || !await HasAsync(actor, workspaceId, EditQuestions, token))
+            return NotFound<AqManagementPage<AqFormSummary>>();
+
+        return await PageAsync<FormDefinition, AqFormSummary>(
+            form => form.Purpose == FormPurpose.Survey && form.WorkspaceId == workspaceId && form.DeletedAt == null,
+            workspaceId, cursor, pageSize, ToFormSummary, token, "workspace-surveys");
+    }
+
     public async Task<Result<AqManagementPage<AqFormSummary>>> ListFormsAsync(
         Guid eventId, string? cursor, int pageSize, CancellationToken cancellationToken)
     {

@@ -1,3 +1,4 @@
+import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
 import { DatePipe } from '@angular/common';
 import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, linkedSignal, signal, viewChild } from '@angular/core';
@@ -5,7 +6,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
 import { catchError, distinctUntilChanged, firstValueFrom, forkJoin, map, Observable, of, switchMap } from 'rxjs';
-import { AqApi, ManageableEventCandidate, Page, SurveyField, SurveyLabelTranslations, aqSegment } from './aq-api';
+import { AqApi, ManageableEventCandidate, Page, SurveyField, SurveyLabelTranslations, aqSegment, surveyFormCreateBody } from './aq-api';
 import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { createCryptographicUuid, createLocalOpaqueId } from '../../core/security/client-id';
@@ -1033,10 +1034,7 @@ export class AqManagement {
     const scopeId = this.projectId();
     const template = this.standardTemplateVersion();
     if (!title || !scopeId) return;
-    this.act(this.api.command<{ id: string; versionNo: number }>('POST', 'forms', {
-      owner: { scopeType: 'project', scopeId }, purpose: 'survey', title,
-      ...(template ? { standardTemplateVersion: template } : {}),
-    }), '共通フォームを追加しました。', created => {
+    this.act(this.api.command<{ id: string; versionNo: number }>('POST', 'forms', surveyFormCreateBody('project', scopeId, title, template)), '共通フォームを追加しました。', created => {
       this.formTitle.set('');
       this.standardTemplateVersion.set('');
       if (template) {
@@ -1778,6 +1776,11 @@ export class AqManagement {
     <section class="aq-page" lang="ja">
       <a routerLink="/aq/feedback">発表一覧へ</a>
       <h1>運営する発表イベント</h1>
+      @if (workspaceSelection().workspaceId; as workspaceId) {
+        <a [routerLink]="['/workspaces', workspaceId, 'survey-forms']" [attr.lang]="i18n.localeTag()">
+          {{ i18n.locale() === 'ja' ? 'ワークスペースのアンケート' : 'Workspace survey forms' }}
+        </a>
+      }
       @if (busy()) { <p role="status">読み込み中…</p> }
       @if (failed()) {
         <p role="alert">イベント一覧を読み込めませんでした。</p>
@@ -1803,6 +1806,8 @@ export class AqManagement {
   `,
 })
 export class AqManagementIndex {
+  protected readonly i18n = inject(I18nService);
+  protected readonly workspaceSelection = inject(WorkspaceSelectionFacade).selection;
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly items = signal<ManageableEventCandidate[]>([]);

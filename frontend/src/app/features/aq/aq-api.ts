@@ -77,6 +77,12 @@ export function aqSegment(value: string): string {
   return encodeURIComponent(value);
 }
 
+export function surveyFormCreateBody(scopeType: 'workspace' | 'project', scopeId: string, title: string,
+  standardTemplateVersion?: string) {
+  return { owner: { scopeType, scopeId }, purpose: 'survey', title,
+    ...(standardTemplateVersion ? { standardTemplateVersion } : {}) };
+}
+
 @Injectable({ providedIn: 'root' })
 export class AqApi {
   private readonly http = inject(HttpClient);

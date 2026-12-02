@@ -19,6 +19,45 @@ namespace Coglatas.Tests.Aq;
 public sealed class AqOperatorHostedPostgreSqlTests
 {
     [PostgreSqlFact]
+    public Task WorkspaceAuthoringCreatesAndListsSurveyDraftsWithoutAnEvent() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+            {
+                await using var host = await AdmissionHost.CreateAsync(database);
+                await host.LoginAsync();
+                var workspaceRoute = $"/api/v1/core/workspaces/{host.Workspace.Id:D}/survey-forms";
+                using (var denied = await host.Client.GetAsync(workspaceRoute))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+
+                await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+                var membership = await db.WorkspaceMembers.SingleAsync(row =>
+                    row.WorkspaceId == host.Workspace.Id && row.UserId == host.Actor.Id);
+                membership.Role = WorkspaceRole.Admin;
+                db.Set<CapabilityGrant>().Add(new CapabilityGrant
+                {
+                    TenantId = host.Tenant.Id,
+                    SubjectUserId = host.Actor.Id,
+                    GrantedByUserId = host.Actor.Id,
+                    CapabilityKey = "survey.questions.edit",
+                    ScopeType = CapabilityScopeType.Workspace,
+                    ScopeId = host.Workspace.Id,
+                    GrantedAt = DateTimeOffset.UtcNow.AddMinutes(-1)
+                });
+                await db.SaveChangesAsync();
+
+                var draft = await WriteAsync(host.Client, HttpMethod.Post, "/api/v1/core/forms",
+                    new AqCreateFormRequest(new("workspace", host.Workspace.Id), "survey", "Workspace draft", null),
+                    HttpStatusCode.Created);
+                var reopened = await GetAsync(host.Client, workspaceRoute);
+                var listed = Assert.Single(reopened.GetProperty("items").EnumerateArray());
+                Assert.Equal(draft.GetProperty("id").GetGuid(), listed.GetProperty("id").GetGuid());
+                Assert.Equal("Workspace draft", listed.GetProperty("title").GetString());
+                Assert.False(await db.ActivityEvents.AnyAsync());
+                using var outside = await host.Client.GetAsync($"/api/v1/core/workspaces/{Guid.NewGuid():D}/survey-forms");
+                Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
+            });
+
+    [PostgreSqlFact]
     public Task StandardTemplateCreatesIndependentProjectDraftsUnderExistingCreationAuthority() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, _) =>
         {
