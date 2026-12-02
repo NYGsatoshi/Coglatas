@@ -298,7 +298,7 @@ public sealed class GlobalExceptionHandlingMiddlewareTests
 
     private sealed class PhaseProbeFormFile(string phase) : IFormFile
     {
-        private static readonly byte[] Header = Encoding.UTF8.GetBytes("presentationId,role,personRef,pendingRosterRef\\n");
+        private static readonly byte[] Header = Encoding.UTF8.GetBytes("presentationId,role,personRef,pendingRosterRef\n");
         public string ContentType => "text/csv";
         public string ContentDisposition => "form-data";
         public IHeaderDictionary Headers { get; } = new HeaderDictionary();
