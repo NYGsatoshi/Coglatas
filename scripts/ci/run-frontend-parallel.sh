@@ -7,6 +7,15 @@ cd "$repo_root"
 # shellcheck source=scripts/ci/parallel-lane-lib.sh
 source scripts/ci/parallel-lane-lib.sh
 
+case "${COGLATAS_FRONTEND_EXECUTION_EVIDENCE:-0}" in
+  1)
+    ci_parallel_enable_evidence
+    trap ci_parallel_cleanup_evidence EXIT
+    ;;
+  0) ;;
+  *) echo "::error::Invalid frontend execution evidence opt-in." >&2; exit 1 ;;
+esac
+
 enabled() {
   [[ "${1:-false}" == "true" ]]
 }

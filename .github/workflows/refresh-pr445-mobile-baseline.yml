@@ -41,15 +41,18 @@ jobs:
         run: |
           set -euo pipefail
           project="coglatas-pr445-baseline-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          export PLAYWRIGHT_NPM_CACHE_VOLUME=coglatas-playwright-npm-cache-node24-v1
-          export PLAYWRIGHT_ANGULAR_CACHE_VOLUME=coglatas-playwright-angular-cache-node24-v1
+          PLAYWRIGHT_UID="$(id -u)"
+          PLAYWRIGHT_GID="$(id -g)"
+          export PLAYWRIGHT_UID PLAYWRIGHT_GID
+          export PLAYWRIGHT_NPM_CACHE_VOLUME="coglatas-playwright-npm-cache-node24-u${PLAYWRIGHT_UID}-v2"
+          export PLAYWRIGHT_ANGULAR_CACHE_VOLUME="coglatas-playwright-angular-cache-node24-u${PLAYWRIGHT_UID}-v2"
 
           docker volume create "$PLAYWRIGHT_NPM_CACHE_VOLUME" >/dev/null
           docker volume create "$PLAYWRIGHT_ANGULAR_CACHE_VOLUME" >/dev/null
 
           set +e
           docker compose -p "$project" -f infra/compose/dev/playwright.yml run --build --rm angular-playwright \
-            bash -lc 'bash scripts/ci/npm-ci-retry.sh . && \
+            bash -c 'bash scripts/ci/npm-ci-retry.sh . && \
               bash scripts/ci/npm-ci-retry.sh frontend && \
               npm --prefix frontend run build && \
               node tests/ui/run-angular-playwright.mjs \

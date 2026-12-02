@@ -871,6 +871,15 @@ changing a direct dependency.
 
 This is configuration evidence. Check the actual GitHub Actions run before claiming a branch is green.
 
+The frontend gate also validates source-bound execution observations for the
+unchanged full static browser suite and monotonic timing for its selected child
+lanes. Discovery identities, every retry and runtime skip, and failed executions
+are recorded without replacing existing Group/Search or browser failure
+artifacts. These records are observation-only; they do not qualify a new shard
+layout or authenticate a GitHub artifact producer. See
+[merge queue critical-path evidence](ci/merge-queue-critical-path.md) for the
+profile, validation commands, limits, and rollback procedure.
+
 ### Issue #590 OS portability matrix
 
 `.github/workflows/os-portability.yml` runs one bounded toolchain/build/test contract on GitHub-hosted Ubuntu, Windows, and macOS. Each matrix leg uses `global.json`, Node 26, the repository-declared npm version, root and active-frontend lockfiles, Release .NET and Angular builds, the explicit DB-independent `Portability=CrossPlatform` .NET subset, Angular unit/helper tests, and COMPAT-04 `os-portability` discovery.

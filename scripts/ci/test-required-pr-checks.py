@@ -55,6 +55,49 @@ def dual_registry(context: str = "build-test-v2") -> dict[str, Any]:
     return result
 
 
+class LegacyNameGuardWorkflowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        path = guard.ROOT / ".github/workflows/legacy-name-guard.yml"
+        parser = MODULE_PATH.with_name("workflow-trust-boundaries-lib.rb")
+        workflow = path.read_text(encoding="utf-8")
+        result = subprocess.run(
+            ["ruby", "-E", "UTF-8", "-r", str(parser), "-e",
+             "puts JSON.generate(WorkflowYamlParser.parse_text(STDIN.read, 'workflow').to_data)"],
+            input=workflow, text=True, capture_output=True, check=True,
+        )
+        cls.config = json.loads(result.stdout)
+
+    def test_queue_push_is_excluded_without_dropping_other_triggers(self) -> None:
+        self.assertEqual({
+            "pull_request": "",
+            "push": {"branches-ignore": ["gh-readonly-queue/**"], "tags": ["**"]},
+            "merge_group": {"types": ["checks_requested"]},
+            "workflow_dispatch": "",
+        }, self.config["on"])
+
+    def test_queue_concurrency_is_event_and_candidate_scoped(self) -> None:
+        self.assertEqual({
+            "group": "legacy-name-guard-${{ github.event_name }}-"
+                     "${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}",
+            "cancel-in-progress": "${{ github.event_name != 'merge_group' }}",
+        }, self.config["concurrency"])
+
+    def test_queue_still_executes_both_guard_steps(self) -> None:
+        job = self.config["jobs"]["legacy-name-guard"]
+        self.assertEqual("LegacyNameGuard", job["name"])
+        self.assertNotIn("if", job)
+        self.assertNotIn("continue-on-error", job)
+        commands = [step for step in job["steps"] if "run" in step]
+        self.assertEqual([
+            "python3 scripts/ci/test-coglatas-rename.py",
+            "python3 scripts/ci/check-coglatas-rename.py",
+        ], [step["run"] for step in commands])
+        for step in commands:
+            self.assertNotIn("if", step)
+            self.assertNotIn("continue-on-error", step)
+
+
 class RegistryTests(unittest.TestCase):
     def test_registry_matches_governance_policy(self) -> None:
         self.assertEqual(6, len(REGISTRY["checks"]))
@@ -87,6 +130,8 @@ class StaticTopologyTests(unittest.TestCase):
         return f"""
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
 jobs:
   route:
     runs-on: ubuntu-latest
@@ -104,10 +149,9 @@ jobs:
 
     def test_routed_prerequisite_requires_always_aggregate(self) -> None:
         registry = registry_for_contexts("performance-fast")
-        errors = guard.required_check_errors(
-            ".github/workflows/performance-api.yml", self.routed_workflow(), registry
-        )
-        self.assertEqual([], errors)
+        workflow = self.routed_workflow()
+        for text in (workflow, workflow.replace("    if:", "    'if':")):
+            self.assertEqual([], guard.required_check_errors(".github/workflows/performance-api.yml", text, registry))
         errors = guard.required_check_errors(
             ".github/workflows/performance-api.yml", self.routed_workflow("success()"), registry
         )
@@ -127,6 +171,26 @@ jobs:
         )
         self.assertTrue(any("prerequisite job 'benchmark'" in error for error in errors))
 
+    def test_required_provider_cannot_lose_queue_requests(self) -> None:
+        registry = registry_for_contexts("performance-fast")
+        for trigger in ("", "  merge_group:\n    types: []\n",
+                        "  merge_group:\n    types: [checks_requested]\n    branches: [release]\n"):
+            workflow = self.routed_workflow().replace("  merge_group:\n    types: [checks_requested]\n", trigger)
+            with self.subTest(trigger=trigger):
+                errors = guard.required_check_errors(".github/workflows/performance-api.yml", workflow, registry)
+                self.assertTrue(any("merge_group checks_requested" in error for error in errors), errors)
+
+    def test_queue_event_must_be_under_on(self) -> None:
+        workflow = "on:\n  pull_request:\njobs:\n  merge_group:\n    runs-on: ubuntu-latest\n"
+        self.assertEqual((False, False), guard.event_state(workflow, "merge_group", activity="checks_requested"))
+
+    def test_implicit_and_explicit_checks_requested_activity(self) -> None:
+        for declaration in ("merge_group:", "merge_group:\n    types: [checks_requested]",
+                            "merge_group:\n    types:\n      - 'checks_requested'"):
+            with self.subTest(declaration=declaration):
+                self.assertEqual((True, True), guard.event_state(
+                    f"on:\n  {declaration}\n", "merge_group", activity="checks_requested"))
+
     def test_routed_prerequisite_does_not_allow_filtered_router(self) -> None:
         registry = registry_for_contexts("performance-fast")
         text = self.routed_workflow().replace(
@@ -141,11 +205,44 @@ jobs:
         errors = guard.required_check_errors(".github/workflows/performance-api.yml", text, registry)
         self.assertTrue(any("must not use continue-on-error" in error for error in errors))
 
+    def test_shared_prerequisite_is_reported_once_across_routed_roots(self) -> None:
+        registry = registry_for_contexts("performance-fast")
+        workflow = ".github/workflows/performance-api.yml"
+        text = self.routed_workflow().replace("  route:\n", "  route:\n    needs: prepare\n")
+        text = text.replace("    needs: route\n", "    needs: [route, prepare]\n")
+        text += "  prepare:\n    runs-on: ubuntu-latest\n"
+        self.assertEqual([], guard.required_check_errors(workflow, text, registry))
+
+        errors = guard.required_check_errors(workflow, text + "    continue-on-error: true\n", registry)
+        self.assertEqual([
+            f"{workflow}: required check prerequisite job 'prepare' must not use continue-on-error"
+        ], errors)
+
+    def test_prerequisite_cycle_and_missing_job_both_fail(self) -> None:
+        registry = registry_for_contexts("performance-fast")
+        workflow = ".github/workflows/performance-api.yml"
+        text = self.routed_workflow().replace("  route:\n", "  route:\n    needs: [prepare, missing]\n")
+        text += "  prepare:\n    needs: route\n    runs-on: ubuntu-latest\n"
+        errors = guard.required_check_errors(workflow, text, registry)
+        self.assertEqual([
+            f"{workflow}: required check prerequisite dependency cycle detected: prepare -> route",
+            f"{workflow}: required check prerequisite job 'missing' is missing",
+        ], errors)
+
+        with mock.patch.object(required, "MAX_PREREQUISITE_ERRORS", 1):
+            capped = guard.required_check_errors(workflow, text, registry)
+        self.assertEqual([
+            errors[0],
+            f"{workflow}: additional required check prerequisite errors omitted",
+        ], capped)
+
     def test_unfiltered_required_job_passes(self) -> None:
         text = """
 name: Publication Readiness
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
 jobs:
   publication-readiness:
     name: publication-readiness
@@ -179,8 +276,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 """
-        errors = guard.required_check_errors(".github/workflows/publication-readiness.yml", text, REGISTRY)
-        self.assertTrue(any("job-level if" in error for error in errors))
+        for key in ("if", "'if'", '"if"', r'"i\x66"', '"IF"'):
+            with self.subTest(key=key):
+                workflow = text.replace("    if:", f"    {key}:")
+                errors = guard.required_check_errors(".github/workflows/publication-readiness.yml", workflow, REGISTRY)
+                self.assertTrue(any("job-level if" in error for error in errors), errors)
+
+        duplicate = text.replace("    if:", "    if: always()\n    'if':")
+        errors = guard.required_check_errors(".github/workflows/publication-readiness.yml", duplicate, REGISTRY)
+        self.assertTrue(any("duplicate mapping key" in error for error in errors), errors)
 
     def test_needs_is_rejected(self) -> None:
         text = """
@@ -200,6 +304,8 @@ jobs:
         text = """
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
 jobs:
   dotnet-build:
     name: .NET build producer
@@ -217,6 +323,8 @@ jobs:
         text = """
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
 jobs:
   changes:
     name: CI preflight + route
@@ -267,7 +375,7 @@ jobs:
     runs-on: ubuntu-latest
   dotnet-build:
     name: .NET build producer
-    needs:
+    "needs":
       - changes
     runs-on: ubuntu-latest
   build-test:
@@ -290,7 +398,7 @@ jobs:
   dotnet-build:
     name: .NET build producer
     needs: changes
-    needs:
+    "needs":
       - changes
     runs-on: ubuntu-latest
   build-test:
@@ -300,7 +408,7 @@ jobs:
     timeout-minutes: 120
 """
         errors = guard.required_check_errors(".github/workflows/ci.yml", text, BUILD_REGISTRY)
-        self.assertTrue(any("duplicate job keys" in error or "invalid needs" in error for error in errors))
+        self.assertTrue(any("duplicate mapping key" in error for error in errors), errors)
 
     def test_declared_prerequisite_with_job_if_is_rejected(self) -> None:
         text = """
@@ -357,8 +465,11 @@ class CancellableConsumerTests(unittest.TestCase):
         cls.workflow = (required.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 
     def job_source(self, job: str) -> str:
-        start, end, _ = required._jobs(self.workflow)[job]
-        return "\n".join(self.workflow.splitlines()[start:end])
+        lines = self.workflow.splitlines()
+        start = lines.index(f"  {job}:")
+        end = next((index for index in range(start + 1, len(lines))
+                    if lines[index] and not lines[index].startswith("   ")), len(lines))
+        return "\n".join(lines[start:end])
 
     def errors_for_job(self, job: str, replacement: str) -> list[str]:
         return guard.required_check_errors(
@@ -371,18 +482,19 @@ class CancellableConsumerTests(unittest.TestCase):
         for job in required.CANCELLABLE_PR_CONSUMERS:
             with self.subTest(job=job):
                 block = required._jobs(self.workflow)[job]
-                self.assertEqual("${{ !cancelled() }}", required._field(self.workflow, block, "if"))
+                self.assertEqual("${{ !cancelled() }}", block.get("if"))
                 self.assertEqual([], self.errors_for_job(job, self.job_source(job)))
 
     def test_actual_consumer_commands_reject_every_non_successful_producer(self) -> None:
         for job in required.CANCELLABLE_PR_CONSUMERS:
-            source = self.job_source(job)
-            command = next(line.strip()[5:] for line in source.splitlines() if line.strip().startswith("run: "))
+            step = required._jobs(self.workflow)[job]["steps"][0]
+            command = step["run"]
+            route_environment = {key: "true" for key in step["env"] if key.startswith("ROUTE_")}
             for result in ("success", "failure", "cancelled", "skipped", "neutral", "", "unknown"):
                 with self.subTest(job=job, producer=result):
                     outcome = subprocess.run(
                         ["bash", "-e", "-o", "pipefail", "-c", command],
-                        env={**os.environ, "PRODUCER_RESULT": result},
+                        env={**os.environ, **route_environment, "PRODUCER_RESULT": result},
                         capture_output=True, timeout=5, check=False,
                     )
                     self.assertEqual(result == "success", outcome.returncode == 0)
@@ -407,14 +519,15 @@ class CancellableConsumerTests(unittest.TestCase):
                 ("shell: bash", "shell: bash -c 'exit 0' {0}"),
                 ("BASH_ENV: /dev/null", "BASH_ENV: unreviewed-startup.sh"),
                 ("          BASH_ENV: /dev/null\n", ""),
-                ('run: test "$PRODUCER_RESULT" = success', 'run: test "$PRODUCER_RESULT" = success || true'),
+                ('test "$PRODUCER_RESULT" = success', 'test "$PRODUCER_RESULT" = success || true'),
                 (f"- name: {name}", f"- name: {name}\n        continue-on-error: true"),
                 (f"- name: {name}", f"- name: {name}\n        if: success()"),
                 (f"- name: {name}", f"- run: echo earlier-step\n      - name: {name}"),
-                ('run: test "$PRODUCER_RESULT" = success', 'run: echo producer-was-not-checked'),
+                ('test "$PRODUCER_RESULT" = success', 'echo producer-was-not-checked'),
             ):
                 with self.subTest(job=job, mutation=replacement):
                     changed = self.job_source(job).replace(original, replacement, 1)
+                    self.assertNotEqual(self.job_source(job), changed)
                     self.assertTrue(any("first-step producer refusal" in e for e in self.errors_for_job(job, changed)))
 
     def test_cancellable_consumers_keep_registered_timeout_and_failure_results(self) -> None:
@@ -433,7 +546,7 @@ class CancellableConsumerTests(unittest.TestCase):
 
     def test_short_functional_aggregate_still_runs_after_cancellation(self) -> None:
         block = required._jobs(self.workflow)["functional-fast"]
-        self.assertEqual("${{ always() }}", required._field(self.workflow, block, "if"))
+        self.assertEqual("${{ always() }}", block.get("if"))
 
 
 class LiveRulesetTests(unittest.TestCase):
@@ -1313,9 +1426,10 @@ class BackendDatabaseBootstrapTests(unittest.TestCase):
         for step in ("Restore .NET tools", "Apply PostgreSQL migrations"):
             with self.subTest(step=step):
                 condition = self.condition(workflow, step)
-                self.assertIn("github.event_name != 'pull_request'", condition)
-                self.assertIn("needs.dotnet-build.outputs.backend_ef == 'true'", condition)
-                self.assertIn("needs.dotnet-build.outputs.backend_tests == 'true'", condition)
+                self.assertEqual(
+                    "if: needs.dotnet-build.outputs.backend_ef == 'true' || needs.dotnet-build.outputs.backend_tests == 'true'",
+                    condition,
+                )
 
     def test_migration_model_drift_validation_still_uses_ef_scope(self) -> None:
         workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text(encoding="utf-8")

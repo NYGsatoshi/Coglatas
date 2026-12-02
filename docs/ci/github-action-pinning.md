@@ -47,46 +47,20 @@ A full SHA that is not the SHA currently approved in the allowlist is also rejec
 
 Repository-local Actions and reusable workflows (`./...`) are bound by the repository commit and do not require an external allowlist entry.
 
-### Parsed workflow structure and unsupported flow nodes
+### Parsed workflow structure
 
-The pin validator uses the Ruby standard-library **Psych syntax tree** (not
-regex-based indentation guessing) to locate every job-level or step-level
-`uses` key, including quoted job identifiers and variable indentation.
-Its existing line-specific validator then enforces the immutable SHA, exact
-allowlist path, reviewed version comment and privilege rules. A decoded YAML
-`uses` spelling that cannot be matched to an exact reviewed source line
-fails closed; the parser never executes workflow expressions or loads YAML
-objects. Ruby/Psych must be installed; absence, syntax errors, aliases or
-merge keys that could conceal a job/step, duplicate keys and unsupported
-flow-style **jobs and steps** cause validation failure.
+The pin validator uses the repository's shared Ruby/Psych syntax tree to
+locate job-level and step-level action references, including quoted or
+decoded keys and flow-style mappings. The immutable SHA, exact allowlist
+path, version comment and privilege rules apply regardless of YAML spelling.
+Duplicate or ambiguous keys, aliases, merge keys and invalid job or step
+structures fail validation. Valid flow-style structures do not bypass pin
+validation; an action such as `actions/checkout@v7` remains invalid in a
+protected workflow. The parser does not evaluate workflow expressions or
+instantiate YAML objects.
 
-For example, neither of these is accepted, **even when the action SHA is
-approved or the step has only a `run` command**:
-
-```yaml
-jobs: {build: {runs-on: ubuntu-24.04, steps: [{run: echo hello}]}}
-```
-
-```yaml
-jobs:
-  build:
-    steps: [{uses: actions/checkout@v7}]
-```
-
-Use a block-style job and step instead:
-
-```yaml
-jobs:
-  build:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-```
-
-Flow mappings in **unrelated** event configuration such as
-`on.pull_request: {types: [opened]}` remain supported. Only protected
-workflow Action references are subject to the existing required full-SHA
-policy; unknown Action repositories are rejected in all scopes.
+Keep reviewed action refs and their version comments on the same line.
+Ruby with Psych is required for validation.
 
 ## Enforcement
 
@@ -101,7 +75,21 @@ policy; unknown Action repositories are rejected in all scopes.
 - missing/mismatched human-readable version comments;
 - missing required workflow paths.
 
-The validator emits a machine-readable inventory when `--inventory-out` is supplied. `publication-readiness` runs both the validator and its negative self-tests.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8223af0e7c824849bc6fa480c0568fcf6cbd7248ce9d6e977a7330fb5f694808 -->
+
+The validator uses the repository's Ruby/Psych workflow parser to read job and
+step `uses` fields, including quoted keys. Duplicate keys, aliases, and ambiguous
+job or step structures fail validation. Place the version comment immediately
+after the action reference on the same line.
+
+The Python validator and its tests require Ruby with Psych available on
+`PATH`. The validator emits a machine-readable inventory when
+`--inventory-out` is supplied. `publication-readiness` runs both the validator
+and its negative self-tests.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Dependency update flow
 

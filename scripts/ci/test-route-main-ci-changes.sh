@@ -32,21 +32,27 @@ route_repo() {
   local repo="$1"
   local base="$2"
   local head="$3"
-  local output="$repo/router-output.txt"
-  local summary="$repo/router-summary.txt"
-  : > "$output"
+  local event="${4:-pull_request}"
+  local output summary
+  # Router artifacts must not become inputs to a later fixture commit.
+  output="$(mktemp "$tmp_root/router-output.XXXXXX")"
+  summary="$output.summary"
   : > "$summary"
+  printf '%s\n' "$event" >> "$tmp_root/router-invocations.txt"
 
   (
     cd "$repo"
     BASE_SHA="$base" \
     HEAD_SHA="$head" \
+    GITHUB_SHA="$head" \
+    GITHUB_EVENT_NAME="$event" \
     GITHUB_OUTPUT="$output" \
     GITHUB_STEP_SUMMARY="$summary" \
-    RUNNER_TEMP="$repo" \
+    RUNNER_TEMP="$tmp_root" \
       bash "$router"
   )
 
+  assert_output_contract "$output"
   printf '%s\n' "$output"
 }
 
@@ -74,6 +80,76 @@ assert_contains() {
     echo "router assertion failed: $label missing '$needle' in '$haystack'" >&2
     exit 1
   fi
+}
+
+assert_routes() {
+  local output="$1"
+  local label="$2"
+  shift 2
+  local expectation
+  for expectation in "$@"; do
+    assert_eq "${expectation#*=}" "$(value_of "$output" "${expectation%%=*}")" \
+      "$label ${expectation%%=*}"
+  done
+}
+
+route_boolean_keys=(
+  backend backend_ef backend_tests backend_pr07b backend_pr07c backend_pr07d
+  frontend frontend_build frontend_unit frontend_architecture frontend_license_guard
+  frontend_storybook frontend_playwright avmig_contract avmig_selftests security
+  security_dotnet security_compose security_migration security_image functional
+)
+
+assert_output_contract() {
+  local output="$1"
+  if ! awk -F= \
+    -v expected="${route_boolean_keys[*]} backend_test_scope backend_test_filter frontend_unit_scope frontend_unit_features functional_reason" '
+    BEGIN {
+      count = split(expected, keys, " ")
+      for (i = 1; i <= count; i++) allowed[keys[i]] = 1
+    }
+    {
+      if (index($0, "=") == 0 || !($1 in allowed)) {
+        print "router assertion failed: unexpected output record" > "/dev/stderr"
+        failed = 1
+      }
+      seen[$1]++
+    }
+    END {
+      for (key in allowed) {
+        if (seen[key] != 1) {
+          printf "router assertion failed: output %s expected once, got %d\n", key, seen[key] > "/dev/stderr"
+          failed = 1
+        }
+      }
+      exit failed
+    }
+  ' "$output"; then
+    exit 1
+  fi
+}
+
+assert_all_validation() {
+  local output="$1"
+  local label="$2"
+  local reason="${3:-unknown-diff-run-all}"
+  local key
+  for key in "${route_boolean_keys[@]}"; do
+    assert_eq true "$(value_of "$output" "$key")" "$label $key"
+  done
+  assert_routes "$output" "$label" backend_test_scope=full backend_test_filter= \
+    frontend_unit_scope=full frontend_unit_features= "functional_reason=$reason"
+}
+
+assert_documentation_only() {
+  local output="$1"
+  local label="$2"
+  local key
+  for key in "${route_boolean_keys[@]}"; do
+    assert_eq false "$(value_of "$output" "$key")" "$label $key"
+  done
+  assert_routes "$output" "$label" backend_test_scope=none backend_test_filter= \
+    frontend_unit_scope=none frontend_unit_features= functional_reason=validated-documentation-only
 }
 
 # Announcement runtime + persistence + migration should remain scoped, while EF
@@ -515,4 +591,247 @@ assert_contains "$filter" 'FullyQualifiedName~Coglatas.Tests.TestInfrastructure'
 assert_contains "$filter" 'FullyQualifiedName~Coglatas.Tests.SecurityArchitecture' "renamed helper SEC-ARCH owners"
 assert_contains "$filter" 'FullyQualifiedName~Coglatas.Tests.PostgreSql' "renamed helper PostgreSQL HTTP owners"
 
-echo "route-main-ci-changes regression tests passed"
+# MQ-04: each route below uses a real base-to-head Git history, with event
+# inputs supplied as the workflow would supply them for a merge group.
+repo="$tmp_root/group-docs"
+init_repo "$repo"
+mkdir -p "$repo/docs"
+printf 'Original plan\n' > "$repo/docs/plan.md"
+base="$(commit_all "$repo" base)"
+printf 'Updated plan\n' > "$repo/docs/plan.md"
+head="$(commit_all "$repo" docs)"
+output="$(route_repo "$repo" "$base" "$head" merge_group)"
+assert_documentation_only "$output" "group docs"
+
+repo="$tmp_root/group-frontend"
+init_repo "$repo"
+mkdir -p "$repo/frontend/src/app/features/projects"
+printf 'export const value = 1;\n' > "$repo/frontend/src/app/features/projects/project.component.ts"
+printf 'describe("project", () => {});\n' > "$repo/frontend/src/app/features/projects/project.component.spec.ts"
+base="$(commit_all "$repo" base)"
+printf 'export const value = 2;\n' > "$repo/frontend/src/app/features/projects/project.component.ts"
+head="$(commit_all "$repo" frontend)"
+output="$(route_repo "$repo" "$base" "$head" merge_group)"
+assert_routes "$output" "group frontend" backend=true backend_tests=false \
+  frontend=true frontend_build=true frontend_unit=true frontend_unit_scope=features \
+  frontend_unit_features=projects frontend_architecture=true frontend_playwright=true \
+  frontend_storybook=false security=false functional=true
+
+# The final entry alone is documentation-only. The complete group still owns
+# the earlier backend change, and ordinary PR inputs retain the same routes.
+repo="$tmp_root/group-earlier-backend-last-docs"
+init_repo "$repo" Projects
+mkdir -p "$repo/src/Coglatas.Application/Projects"
+printf 'public sealed class ProjectMutationService {}\n' > "$repo/src/Coglatas.Application/Projects/ProjectMutationService.cs"
+printf 'Original plan\n' > "$repo/README.md"
+base="$(commit_all "$repo" base)"
+printf 'public sealed class ProjectMutationService { /* TaskComment */ }\n' > "$repo/src/Coglatas.Application/Projects/ProjectMutationService.cs"
+backend_head="$(commit_all "$repo" earlier-backend-entry)"
+backend_output="$(route_repo "$repo" "$base" "$backend_head" merge_group)"
+assert_routes "$backend_output" "group backend" backend=true backend_tests=true \
+  backend_test_scope=scoped backend_test_filter=FullyQualifiedName~Coglatas.Tests.Projects \
+  backend_pr07b=true frontend_build=true frontend_unit=false avmig_contract=true \
+  security=true security_compose=true security_dotnet=false functional=true
+printf 'Later documentation entry\n' > "$repo/README.md"
+head="$(commit_all "$repo" final-docs-entry)"
+output="$(route_repo "$repo" "$base" "$head" merge_group)"
+assert_eq "$(cat "$backend_output")" "$(cat "$output")" "whole group preserves earlier backend routes"
+last_output="$(route_repo "$repo" "$backend_head" "$head" merge_group)"
+assert_documentation_only "$last_output" "last entry alone"
+pr_output="$(route_repo "$repo" "$base" "$head" pull_request)"
+assert_eq "$(cat "$output")" "$(cat "$pr_output")" "PR input compatibility"
+
+# Both sides of a rename must be classified even with rename detection enabled
+# in repository configuration. A docs destination cannot hide removed code.
+for rename_target in backend docs; do
+  repo="$tmp_root/group-rename-$rename_target"
+  init_repo "$repo" Projects
+  mkdir -p "$repo/frontend/src/app/features/projects" "$repo/src/Coglatas.Application/Projects" "$repo/docs"
+  printf 'original component\n' > "$repo/frontend/src/app/features/projects/project.component.ts"
+  printf 'describe("project", () => {});\n' > "$repo/frontend/src/app/features/projects/project.component.spec.ts"
+  printf 'public sealed class ProjectMutationService { /* TaskComment */ }\n' > "$repo/src/Coglatas.Application/Projects/ProjectMutationService.cs"
+  git -C "$repo" config diff.renames true
+  base="$(commit_all "$repo" base)"
+  if [[ "$rename_target" == backend ]]; then
+    git -C "$repo" mv frontend/src/app/features/projects/project.component.ts src/Coglatas.Application/Projects/MovedComponent.cs
+  else
+    git -C "$repo" mv src/Coglatas.Application/Projects/ProjectMutationService.cs docs/moved.md
+  fi
+  head="$(commit_all "$repo" rename)"
+  output="$(route_repo "$repo" "$base" "$head" merge_group)"
+  assert_routes "$output" "group rename to $rename_target" backend=true backend_tests=true \
+    backend_test_scope=scoped security_compose=true functional=true
+  assert_contains "$(value_of "$output" backend_test_filter)" Coglatas.Tests.Projects "renamed backend owner"
+  if [[ "$rename_target" == backend ]]; then
+    assert_routes "$output" "renamed frontend owner" frontend_unit=true frontend_unit_features=projects \
+      frontend_architecture=true frontend_playwright=true
+  else
+    assert_routes "$output" "renamed code to docs" backend_pr07b=true
+  fi
+done
+
+repo="$tmp_root/group-deleted-test"
+init_repo "$repo" Projects
+printf 'public class DeletedTests { /* TaskV1PR07B */ }\n' > "$repo/tests/Coglatas.Tests/Projects/DeletedTests.cs"
+base="$(commit_all "$repo" base)"
+git -C "$repo" rm -q tests/Coglatas.Tests/Projects/DeletedTests.cs
+head="$(commit_all "$repo" delete)"
+output="$(route_repo "$repo" "$base" "$head" merge_group)"
+assert_routes "$output" "deleted test" backend=true backend_tests=true backend_test_scope=scoped \
+  backend_pr07b=true backend_pr07c=false backend_pr07d=false functional=true
+
+for shared_input in .github/workflows/ci.yml governance/required-checks.json \
+  frontend/package-lock.json package-lock.json \
+  src/Coglatas.Infrastructure/packages.lock.json tests/Coglatas.Tests/packages.lock.json; do
+  slug="${shared_input//\//-}"
+  repo="$tmp_root/group-input-$slug"
+  init_repo "$repo"
+  mkdir -p "$(dirname "$repo/$shared_input")"
+  printf 'original\n' > "$repo/$shared_input"
+  base="$(commit_all "$repo" base)"
+  printf 'changed\n' > "$repo/$shared_input"
+  head="$(commit_all "$repo" shared-input)"
+  output="$(route_repo "$repo" "$base" "$head" merge_group)"
+  assert_routes "$output" "group shared input $shared_input" backend=true frontend_build=true functional=true \
+    functional_reason=runtime-or-unclassified-change
+  case "$shared_input" in
+    .github/workflows/ci.yml)
+      assert_all_validation "$output" "group CI input" runtime-or-unclassified-change
+      ;;
+    governance/*)
+      # This existing path conservatively runs all Functional domains and their
+      # producers; it does not claim blanket unit/security route selection.
+      assert_routes "$output" "group governance" backend_tests=false frontend_unit=false security=false
+      ;;
+    frontend/package-lock.json)
+      assert_routes "$output" "group frontend lock" frontend_unit=true frontend_unit_scope=full \
+        frontend_architecture=true frontend_license_guard=true frontend_storybook=true \
+        frontend_playwright=true security_image=true security_dotnet=false
+      ;;
+    package-lock.json)
+      assert_routes "$output" "group root lock" frontend_playwright=true frontend_unit=false backend_tests=false
+      ;;
+    src/*)
+      assert_routes "$output" "group production NuGet lock" backend_tests=true backend_test_scope=full \
+        backend_ef=true security_dotnet=true security_image=true security_migration=true avmig_contract=true
+      ;;
+    tests/*)
+      assert_routes "$output" "group test NuGet lock" backend_tests=true backend_test_scope=full \
+        security_dotnet=true security_image=false
+      ;;
+  esac
+done
+
+# Missing, zero and unresolved endpoints may not turn into a docs exemption.
+repo="$tmp_root/group-unavailable-endpoint"
+init_repo "$repo"
+printf 'original\n' > "$repo/README.md"
+base="$(commit_all "$repo" base)"
+printf 'changed\n' > "$repo/README.md"
+head="$(commit_all "$repo" head)"
+for absent_sha in '' 0000000000000000000000000000000000000000 1111111111111111111111111111111111111111; do
+  output="$(route_repo "$repo" "$absent_sha" "$head" merge_group)"
+  assert_all_validation "$output" "unavailable base '$absent_sha'"
+  output="$(route_repo "$repo" "$base" "$absent_sha" merge_group)"
+  assert_all_validation "$output" "unavailable head '$absent_sha'"
+done
+
+# A commit object can resolve while the tree needed for the name diff cannot.
+# Remove only a freshly created object in this disposable repository.
+repo="$tmp_root/group-missing-tree"
+init_repo "$repo"
+printf 'original\n' > "$repo/README.md"
+base="$(commit_all "$repo" base)"
+printf 'changed\n' > "$repo/README.md"
+head="$(commit_all "$repo" head)"
+missing_object="$(git -C "$repo" rev-parse "$head^{tree}")"
+rm -- "$repo/.git/objects/${missing_object:0:2}/${missing_object:2}"
+output="$(route_repo "$repo" "$base" "$head" merge_group)"
+assert_all_validation "$output" "failed name diff"
+
+# Git's quoted name-only format is not a line-based filename protocol. A
+# newline-bearing source path must still activate its backend validation owner.
+repo="$tmp_root/group-unusual-path"
+init_repo "$repo" Projects
+mkdir -p "$repo/src/Coglatas.Application/Projects"
+unusual_path=$'src/Coglatas.Application/Projects/Service\nName.cs'
+printf 'public class Example {}\n' > "$repo/$unusual_path"
+base="$(commit_all "$repo" base)"
+printf 'public class Example { /* TaskComment */ }\n' > "$repo/$unusual_path"
+head="$(commit_all "$repo" head)"
+output="$(route_repo "$repo" "$base" "$head" merge_group)"
+assert_routes "$output" "newline source path" backend_tests=true backend_test_scope=scoped \
+  backend_pr07b=true security_compose=true functional=true
+assert_contains "$(cat "$output.summary")" "$(printf '%q' "$unusual_path")" "escaped summary path"
+
+# A successful name diff is not enough: content-based selectors must also fail
+# safe if an object needed for their patch is unavailable. The real Git diff
+# fails after both endpoint commits and trees have resolved successfully.
+repo="$tmp_root/group-missing-blob"
+init_repo "$repo" Projects
+mkdir -p "$repo/src/Coglatas.Application/Projects"
+path=src/Coglatas.Application/Projects/ProjectMutationService.cs
+printf 'public class Example {}\n' > "$repo/$path"
+base="$(commit_all "$repo" base)"
+printf 'public class Example { /* TaskComment */ }\n' > "$repo/$path"
+head="$(commit_all "$repo" head)"
+missing_object="$(git -C "$repo" rev-parse "$head:$path")"
+rm -- "$repo/.git/objects/${missing_object:0:2}/${missing_object:2}"
+output="$(route_repo "$repo" "$base" "$head" merge_group)"
+assert_routes "$output" "failed content diff retains mandatory owner" backend_pr07b=true
+assert_all_validation "$output" "failed content diff"
+
+# Directory names are data, not GitHub output records or test-filter syntax.
+# Unsafe scope names must retain the real source change's mandatory routes.
+for scope_case in newline filter-separator valid; do
+  case "$scope_case" in
+    newline) scope=$'Projects\nsecurity=false\nfrontend_build=false' ;;
+    filter-separator) scope='Projects|FullyQualifiedName~Unrelated' ;;
+    valid) scope=Projects_2 ;;
+  esac
+  repo="$tmp_root/group-backend-scope-$scope_case"
+  init_repo "$repo" Projects "$scope"
+  mkdir -p "$repo/src/Coglatas.Application/Projects"
+  printf 'public class Service {}\n' > "$repo/src/Coglatas.Application/Projects/Service.cs"
+  base="$(commit_all "$repo" base)"
+  printf 'public class Service { /* TaskComment */ }\n' > "$repo/src/Coglatas.Application/Projects/Service.cs"
+  printf 'public class Probe {}\n' > "$repo/tests/Coglatas.Tests/$scope/Probe.cs"
+  head="$(commit_all "$repo" head)"
+  output="$(route_repo "$repo" "$base" "$head" merge_group)"
+  assert_routes "$output" "backend scope $scope_case" backend=true backend_tests=true \
+    backend_pr07b=true frontend_build=true security=true security_compose=true functional=true
+  if [[ "$scope_case" == valid ]]; then
+    assert_routes "$output" "valid backend identifier" backend_test_scope=scoped \
+      'backend_test_filter=FullyQualifiedName~Coglatas.Tests.Projects|FullyQualifiedName~Coglatas.Tests.Projects_2'
+  else
+    assert_routes "$output" "unsafe backend scope $scope_case" backend_test_scope=full backend_test_filter=
+  fi
+done
+
+for feature_case in newline list-separator valid; do
+  case "$feature_case" in
+    newline) feature=$'projects\nsecurity=false\nfrontend_build=false' ;;
+    list-separator) feature='projects,files' ;;
+    valid) feature=project-history_2 ;;
+  esac
+  repo="$tmp_root/group-frontend-feature-$feature_case"
+  init_repo "$repo" Projects
+  mkdir -p "$repo/src/Coglatas.Application/Projects" "$repo/frontend/src/app/features/$feature"
+  printf 'public class Service {}\n' > "$repo/src/Coglatas.Application/Projects/Service.cs"
+  printf 'export const value = 1;\n' > "$repo/frontend/src/app/features/$feature/project.component.ts"
+  printf 'describe("project", () => {});\n' > "$repo/frontend/src/app/features/$feature/project.component.spec.ts"
+  base="$(commit_all "$repo" base)"
+  printf 'public class Service { /* TaskComment */ }\n' > "$repo/src/Coglatas.Application/Projects/Service.cs"
+  printf 'export const value = 2;\n' > "$repo/frontend/src/app/features/$feature/project.component.ts"
+  head="$(commit_all "$repo" head)"
+  output="$(route_repo "$repo" "$base" "$head" merge_group)"
+  assert_routes "$output" "frontend feature $feature_case" backend=true backend_tests=true \
+    backend_pr07b=true frontend_build=true frontend_unit=true security=true security_compose=true functional=true
+  if [[ "$feature_case" == valid ]]; then
+    assert_routes "$output" "valid frontend slug" frontend_unit_scope=features frontend_unit_features=project-history_2
+  else
+    assert_routes "$output" "unsafe frontend feature $feature_case" frontend_unit_scope=full frontend_unit_features=
+  fi
+done
+
+echo "route-main-ci-changes regression tests passed ($(wc -l < "$tmp_root/router-invocations.txt") route invocations)"

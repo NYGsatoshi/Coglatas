@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
@@ -17,6 +18,7 @@ public sealed class InviteAcceptancePostgreSqlTests
 {
     private const string Token = "issue-527-invite-token";
     private const string InviteEmail = "invitee@example.com";
+    private const string ExistingPassword = "ExistingPassword123";
     private const string InvitePassword = "InvitePassword123";
     private static readonly DateTimeOffset Now = new(2026, 9, 2, 3, 0, 0, TimeSpan.Zero);
 
@@ -55,17 +57,18 @@ public sealed class InviteAcceptancePostgreSqlTests
             Assert.Equal(WorkspaceRole.Member, workspaceMembership.Role);
             Assert.Equal(1, await verify.Sessions.CountAsync(item => item.UserId == user.Id));
 
-            var auditRows = await verify.AuditLogs
+            var auditMetadata = await verify.AuditLogs
                 .IgnoreQueryFilters()
                 .Where(item => item.Action == "InviteAccepted")
+                .Select(item => item.MetadataJson)
                 .ToListAsync();
-            Assert.NotEmpty(auditRows);
-            Assert.All(auditRows, row =>
+            Assert.NotEmpty(auditMetadata);
+            foreach (var metadata in auditMetadata)
             {
-                Assert.DoesNotContain(Token, row.MetadataJson ?? string.Empty, StringComparison.Ordinal);
-                Assert.DoesNotContain(InviteEmail, row.MetadataJson ?? string.Empty, StringComparison.OrdinalIgnoreCase);
-                Assert.DoesNotContain(InvitePassword, row.MetadataJson ?? string.Empty, StringComparison.Ordinal);
-            });
+                Assert.DoesNotContain(Token, metadata ?? string.Empty, StringComparison.Ordinal);
+                Assert.DoesNotContain(InviteEmail, metadata ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(InvitePassword, metadata ?? string.Empty, StringComparison.Ordinal);
+            }
         });
     }
 
@@ -85,8 +88,8 @@ public sealed class InviteAcceptancePostgreSqlTests
             var secondService = CreateService(secondScope.Context, secondScope.CurrentTenant);
 
             var results = await Task.WhenAll(
-                firstService.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored display name", InvitePassword)),
-                secondService.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored display name", InvitePassword)));
+                firstService.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored display name", ExistingPassword)),
+                secondService.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored display name", ExistingPassword)));
 
             var success = Assert.Single(results, result => result.IsSuccess);
             var denied = Assert.Single(results, result => !result.IsSuccess);
@@ -132,7 +135,7 @@ public sealed class InviteAcceptancePostgreSqlTests
                 await using (var scope = CreateTenantScope(database, graph.Tenant))
                 {
                     var service = CreateService(scope.Context, scope.CurrentTenant);
-                    var result = await service.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored", InvitePassword));
+                    var result = await service.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored", ExistingPassword));
 
                     Assert.False(result.IsSuccess);
                     Assert.Equal("Invite is invalid or expired.", result.Error);
@@ -175,7 +178,7 @@ public sealed class InviteAcceptancePostgreSqlTests
             await using (var scope = CreateTenantScope(database, graph.Tenant))
             {
                 var service = CreateService(scope.Context, scope.CurrentTenant);
-                var result = await service.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored", InvitePassword));
+                var result = await service.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored", ExistingPassword));
 
                 Assert.False(result.IsSuccess);
                 Assert.Equal("Invite is invalid or expired.", result.Error);
@@ -219,7 +222,7 @@ public sealed class InviteAcceptancePostgreSqlTests
             await using (var scope = CreateTenantScope(database, graph.Tenant))
             {
                 var service = CreateService(scope.Context, scope.CurrentTenant);
-                var result = await service.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored", InvitePassword));
+                var result = await service.AcceptInviteAsync(new AcceptInviteRequest(Token, "Ignored", ExistingPassword));
 
                 Assert.True(result.IsSuccess, result.Error);
             }
@@ -264,17 +267,18 @@ public sealed class InviteAcceptancePostgreSqlTests
             Assert.False(await verify.Sessions.AnyAsync());
             Assert.Null((await verify.Invites.SingleAsync(item => item.Id == graph.Invite.Id)).AcceptedAt);
 
-            var denialRows = await verify.AuditLogs
+            var auditMetadata = await verify.AuditLogs
                 .IgnoreQueryFilters()
                 .Where(item => item.Action == "InviteAcceptanceDenied")
+                .Select(item => item.MetadataJson)
                 .ToListAsync();
-            Assert.NotEmpty(denialRows);
-            Assert.All(denialRows, row =>
+            Assert.NotEmpty(auditMetadata);
+            foreach (var metadata in auditMetadata)
             {
-                Assert.DoesNotContain(Token, row.MetadataJson ?? string.Empty, StringComparison.Ordinal);
-                Assert.DoesNotContain(InviteEmail, row.MetadataJson ?? string.Empty, StringComparison.OrdinalIgnoreCase);
-                Assert.DoesNotContain(InvitePassword, row.MetadataJson ?? string.Empty, StringComparison.Ordinal);
-            });
+                Assert.DoesNotContain(Token, metadata ?? string.Empty, StringComparison.Ordinal);
+                Assert.DoesNotContain(InviteEmail, metadata ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(InvitePassword, metadata ?? string.Empty, StringComparison.Ordinal);
+            }
         });
     }
 
@@ -302,6 +306,84 @@ public sealed class InviteAcceptancePostgreSqlTests
             Assert.False(await verify.Sessions.AnyAsync());
             Assert.Null((await verify.Invites.SingleAsync(item => item.Id == graph.Invite.Id)).AcceptedAt);
             Assert.False(await verify.AuditLogs.IgnoreQueryFilters().AnyAsync(item => item.Action == "InviteAccepted"));
+        });
+    }
+
+    [PostgreSqlFact]
+    public async Task LoginAndExistingAccountInviteCannotIssueFromAnOutdatedAccountSnapshot()
+    {
+        var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
+        {
+            var graph = await SeedInviteAsync(database, seedExistingEligibleUser: true);
+            var userId = graph.ExistingUser!.Id;
+            await using var acceptance = CreateTenantScope(database, graph.Tenant);
+            var snapshot = await acceptance.Context.Users.SingleAsync(user => user.Id == userId);
+
+            await using (var change = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var account = await change.Users.SingleAsync(user => user.Id == userId);
+                account.SystemRole = SystemRole.Teacher;
+                await new SessionRepository(change).RevokeUserSessionsAsync(userId, Now);
+                await change.SaveChangesAsync();
+                Assert.NotEqual(snapshot.SessionGeneration, account.SessionGeneration);
+            }
+
+            var service = CreateService(acceptance.Context, acceptance.CurrentTenant);
+            var login = await service.LoginAsync(new LoginRequest(InviteEmail, ExistingPassword));
+            var acceptanceResult = await service.AcceptInviteAsync(new AcceptInviteRequest(Token, "Invitee", ExistingPassword));
+
+            Assert.False(login.IsSuccess);
+            Assert.False(acceptanceResult.IsSuccess);
+            await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var denialMetadata = await verify.AuditLogs.IgnoreQueryFilters()
+                .Where(item => item.Action == "InviteAcceptanceDenied" && item.EntityType == "Invite" && item.EntityId == graph.Invite.Id)
+                .Select(item => item.MetadataJson)
+                .SingleAsync();
+            Assert.NotNull(denialMetadata);
+            using var denial = JsonDocument.Parse(denialMetadata);
+            Assert.Equal("AccountChanged", denial.RootElement.GetProperty("reason").GetString());
+            Assert.False(await verify.Sessions.AnyAsync(session => session.UserId == userId));
+            Assert.Null((await verify.Invites.SingleAsync(invite => invite.Id == graph.Invite.Id)).AcceptedAt);
+        });
+    }
+
+    [PostgreSqlFact]
+    public async Task SessionOutsideTheBulkRevocationQueryCannotAuthenticate()
+    {
+        var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
+        {
+            var graph = await SeedInviteAsync(database, seedExistingEligibleUser: true);
+            var userId = graph.ExistingUser!.Id;
+            await using (var change = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var count = await new SessionRepository(change).RevokeUserSessionsAsync(userId, Now);
+                Assert.Equal(0, count);
+                await change.SaveChangesAsync();
+            }
+
+            await using var scope = CreateTenantScope(database, graph.Tenant);
+            var sessions = new SessionRepository(scope.Context);
+            var lateSession = new Session
+            {
+                UserId = userId,
+                AccountGeneration = graph.ExistingUser.SessionGeneration,
+                SessionKeyHash = new Sha256TokenHasher().HashToken(Guid.NewGuid().ToString()),
+                ExpiresAt = Now.AddHours(1)
+            };
+            await sessions.AddAsync(lateSession);
+            await scope.Context.SaveChangesAsync();
+
+            var clock = new FixedClock(Now);
+            var validator = new UserSessionService(sessions, new TenantRepository(scope.Context),
+                new DbAuditLogger(scope.Context, clock, new AnonymousCurrentUser(), scope.CurrentTenant),
+                clock, new EfUnitOfWork(scope.Context));
+            var result = await validator.ValidateSessionAsync(userId, lateSession.Id, null, false);
+
+            Assert.False(result.IsValid);
+            Assert.Equal("SessionGenerationChanged", result.FailureReason);
+            Assert.Null((await sessions.GetCurrentByIdWithUserAsync(lateSession.Id))!.RevokedAt);
         });
     }
 
@@ -412,7 +494,7 @@ public sealed class InviteAcceptancePostgreSqlTests
                 DisplayName = "Existing Invitee",
                 Email = InviteEmail,
                 NormalizedEmail = InviteEmail.ToUpperInvariant(),
-                PasswordHash = hasher.HashPassword("ExistingPassword123"),
+                PasswordHash = hasher.HashPassword(ExistingPassword),
                 SystemRole = SystemRole.User,
                 Status = UserStatus.Active
             };

@@ -1,0 +1,631 @@
+{
+  "schema_version": 1,
+  "repository": "example/merge-queue",
+  "branch": "main",
+  "window": {
+    "from": "2026-12-01T04:00:00Z",
+    "to": "2026-12-01T05:00:00Z"
+  },
+  "collector_revision": "fixture-v1",
+  "collected_at": "2026-12-01T05:01:00Z",
+  "registry": {
+    "$schema": "./required-checks.schema.json",
+    "version": 1,
+    "policy_control_id": "GOV-CHECKS-001",
+    "ruleset": {
+      "name": "Public Main Protection - Strict External Review",
+      "enforcement": "active",
+      "strict_required_status_checks_policy": true
+    },
+    "checks": [
+      {
+        "gate_id": "GOV-GATE-BUILD-001",
+        "kind": "workflow-job",
+        "workflow": ".github/workflows/ci.yml",
+        "job": "build-test",
+        "context": "build-test",
+        "scope": "all-pr",
+        "trigger": {
+          "mode": "unfiltered-pull-request",
+          "event": "pull_request"
+        },
+        "producer": {
+          "type": "github-actions-check",
+          "integration_id": 15368,
+          "app_slug": "github-actions"
+        },
+        "ruleset_integration_id": 15368,
+        "allowed_conclusions": [
+          "success"
+        ],
+        "timeout_minutes": 120,
+        "staleness_policy": "exact-head-and-timeout",
+        "rename": {
+          "state": "stable",
+          "previous_context": null,
+          "previous_workflow": null,
+          "previous_job": null,
+          "migration_issue": null
+        },
+        "prerequisites": [
+          "dotnet-build"
+        ]
+      },
+      {
+        "gate_id": "GOV-GATE-FRONTEND-001",
+        "kind": "workflow-job",
+        "workflow": ".github/workflows/ci.yml",
+        "job": "frontend-test",
+        "context": "frontend-test",
+        "scope": "all-pr",
+        "trigger": {
+          "mode": "unfiltered-pull-request",
+          "event": "pull_request"
+        },
+        "producer": {
+          "type": "github-actions-check",
+          "integration_id": 15368,
+          "app_slug": "github-actions"
+        },
+        "ruleset_integration_id": 15368,
+        "allowed_conclusions": [
+          "success"
+        ],
+        "timeout_minutes": 120,
+        "staleness_policy": "exact-head-and-timeout",
+        "rename": {
+          "state": "stable",
+          "previous_context": null,
+          "previous_workflow": null,
+          "previous_job": null,
+          "migration_issue": null
+        },
+        "prerequisites": [
+          "frontend-build"
+        ]
+      },
+      {
+        "gate_id": "GOV-GATE-SECURITY-001",
+        "kind": "workflow-job",
+        "workflow": ".github/workflows/ci.yml",
+        "job": "security-scan",
+        "context": "security-scan",
+        "scope": "all-pr",
+        "trigger": {
+          "mode": "unfiltered-pull-request",
+          "event": "pull_request"
+        },
+        "producer": {
+          "type": "github-actions-check",
+          "integration_id": 15368,
+          "app_slug": "github-actions"
+        },
+        "ruleset_integration_id": 15368,
+        "allowed_conclusions": [
+          "success"
+        ],
+        "timeout_minutes": 90,
+        "staleness_policy": "exact-head-and-timeout",
+        "rename": {
+          "state": "stable",
+          "previous_context": null,
+          "previous_workflow": null,
+          "previous_job": null,
+          "migration_issue": null
+        },
+        "prerequisites": [
+          "dotnet-build"
+        ]
+      },
+      {
+        "gate_id": "GOV-GATE-PUBLICATION-001",
+        "kind": "workflow-job",
+        "workflow": ".github/workflows/publication-readiness.yml",
+        "job": "publication-readiness",
+        "context": "publication-readiness",
+        "scope": "all-pr",
+        "trigger": {
+          "mode": "unfiltered-pull-request",
+          "event": "pull_request"
+        },
+        "producer": {
+          "type": "github-actions-check",
+          "integration_id": 15368,
+          "app_slug": "github-actions"
+        },
+        "ruleset_integration_id": 15368,
+        "allowed_conclusions": [
+          "success"
+        ],
+        "timeout_minutes": 20,
+        "staleness_policy": "exact-head-and-timeout",
+        "rename": {
+          "state": "stable",
+          "previous_context": null,
+          "previous_workflow": null,
+          "previous_job": null,
+          "migration_issue": null
+        },
+        "prerequisites": []
+      },
+      {
+        "gate_id": "GOV-GATE-FUNCTIONAL-001",
+        "kind": "workflow-job",
+        "workflow": ".github/workflows/ci.yml",
+        "job": "functional-fast",
+        "context": "functional-fast",
+        "scope": "all-pr",
+        "trigger": {
+          "mode": "unfiltered-pull-request",
+          "event": "pull_request"
+        },
+        "producer": {
+          "type": "github-actions-check",
+          "integration_id": 15368,
+          "app_slug": "github-actions"
+        },
+        "ruleset_integration_id": 15368,
+        "allowed_conclusions": [
+          "success"
+        ],
+        "timeout_minutes": 5,
+        "staleness_policy": "exact-head-and-timeout",
+        "prerequisites": [
+          "changes",
+          "functional-runtime",
+          "functional-run"
+        ],
+        "conditional_prerequisites": {
+          "functional-runtime": "needs.changes.outputs.functional == 'true'",
+          "functional-run": "needs.changes.outputs.functional == 'true'"
+        },
+        "rename": {
+          "state": "stable",
+          "previous_context": null,
+          "previous_workflow": null,
+          "previous_job": null,
+          "migration_issue": null
+        }
+      },
+      {
+        "gate_id": "GOV-GATE-PERFORMANCE-001",
+        "kind": "workflow-job",
+        "workflow": ".github/workflows/performance-api.yml",
+        "job": "gate",
+        "context": "performance-fast",
+        "scope": "all-pr",
+        "trigger": {
+          "mode": "unfiltered-pull-request",
+          "event": "pull_request"
+        },
+        "producer": {
+          "type": "github-actions-check",
+          "integration_id": 15368,
+          "app_slug": "github-actions"
+        },
+        "ruleset_integration_id": 15368,
+        "allowed_conclusions": [
+          "success"
+        ],
+        "timeout_minutes": 5,
+        "staleness_policy": "exact-head-and-timeout",
+        "prerequisites": [
+          "route",
+          "benchmark"
+        ],
+        "conditional_prerequisites": {
+          "benchmark": "needs.route.outputs.required == 'true'"
+        },
+        "rename": {
+          "state": "stable",
+          "previous_context": null,
+          "previous_workflow": null,
+          "previous_job": null,
+          "migration_issue": null
+        }
+      }
+    ]
+  },
+  "coverage": {
+    "complete": true,
+    "errors": [],
+    "scan_from": "2026-12-01T04:00:00Z",
+    "boundary_note": "Synthetic fixture contains all execution intervals."
+  },
+  "runs": [
+    {
+      "id": 100,
+      "run_attempt": 1,
+      "check_suite_id": 200,
+      "workflow_id": 300,
+      "name": "PR CI",
+      "path": ".github/workflows/ci.yml",
+      "event": "merge_group",
+      "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "head_branch": "gh-readonly-queue/main/pr-11-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "created_at": "2026-12-01T04:00:10Z",
+      "run_started_at": "2026-12-01T04:00:10Z",
+      "updated_at": "2026-12-01T04:01:00Z",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/example/merge-queue/actions/runs/100",
+      "pull_requests": []
+    },
+    {
+      "id": 101,
+      "run_attempt": 1,
+      "check_suite_id": 201,
+      "workflow_id": 301,
+      "name": "Publication Readiness",
+      "path": ".github/workflows/publication-readiness.yml",
+      "event": "merge_group",
+      "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "head_branch": "gh-readonly-queue/main/pr-11-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "created_at": "2026-12-01T04:00:10Z",
+      "run_started_at": "2026-12-01T04:00:10Z",
+      "updated_at": "2026-12-01T04:00:50Z",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/example/merge-queue/actions/runs/101",
+      "pull_requests": []
+    },
+    {
+      "id": 102,
+      "run_attempt": 1,
+      "check_suite_id": 202,
+      "workflow_id": 302,
+      "name": "API Performance",
+      "path": ".github/workflows/performance-api.yml",
+      "event": "merge_group",
+      "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "head_branch": "gh-readonly-queue/main/pr-11-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "created_at": "2026-12-01T04:00:10Z",
+      "run_started_at": "2026-12-01T04:00:10Z",
+      "updated_at": "2026-12-01T04:01:10Z",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/example/merge-queue/actions/runs/102",
+      "pull_requests": []
+    }
+  ],
+  "jobs": [
+    {
+      "id": 1100,
+      "run_id": 100,
+      "run_attempt": 1,
+      "name": "build-test",
+      "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T04:00:10Z",
+      "completed_at": "2026-12-01T04:00:20Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/example/merge-queue/actions/runs/100/job/1100",
+      "check_run_url": "https://api.github.com/repos/example/merge-queue/check-runs/1100",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Validate fixture",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-01T04:00:10Z",
+          "completed_at": "2026-12-01T04:00:20Z"
+        }
+      ]
+    },
+    {
+      "id": 1101,
+      "run_id": 100,
+      "run_attempt": 1,
+      "name": "frontend-test",
+      "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T04:00:20Z",
+      "completed_at": "2026-12-01T04:00:30Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/example/merge-queue/actions/runs/100/job/1101",
+      "check_run_url": "https://api.github.com/repos/example/merge-queue/check-runs/1101",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Validate fixture",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-01T04:00:20Z",
+          "completed_at": "2026-12-01T04:00:30Z"
+        }
+      ]
+    },
+    {
+      "id": 1102,
+      "run_id": 100,
+      "run_attempt": 1,
+      "name": "security-scan",
+      "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T04:00:30Z",
+      "completed_at": "2026-12-01T04:00:40Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/example/merge-queue/actions/runs/100/job/1102",
+      "check_run_url": "https://api.github.com/repos/example/merge-queue/check-runs/1102",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Validate fixture",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-01T04:00:30Z",
+          "completed_at": "2026-12-01T04:00:40Z"
+        }
+      ]
+    },
+    {
+      "id": 1103,
+      "run_id": 101,
+      "run_attempt": 1,
+      "name": "publication-readiness",
+      "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T04:00:40Z",
+      "completed_at": "2026-12-01T04:00:50Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/example/merge-queue/actions/runs/101/job/1103",
+      "check_run_url": "https://api.github.com/repos/example/merge-queue/check-runs/1103",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Validate fixture",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-01T04:00:40Z",
+          "completed_at": "2026-12-01T04:00:50Z"
+        }
+      ]
+    },
+    {
+      "id": 1104,
+      "run_id": 100,
+      "run_attempt": 1,
+      "name": "functional-fast",
+      "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T04:00:50Z",
+      "completed_at": "2026-12-01T04:01:00Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/example/merge-queue/actions/runs/100/job/1104",
+      "check_run_url": "https://api.github.com/repos/example/merge-queue/check-runs/1104",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Validate fixture",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-01T04:00:50Z",
+          "completed_at": "2026-12-01T04:01:00Z"
+        }
+      ]
+    },
+    {
+      "id": 1105,
+      "run_id": 102,
+      "run_attempt": 1,
+      "name": "performance-fast",
+      "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T04:01:00Z",
+      "completed_at": "2026-12-01T04:01:10Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/example/merge-queue/actions/runs/102/job/1105",
+      "check_run_url": "https://api.github.com/repos/example/merge-queue/check-runs/1105",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Validate fixture",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-01T04:01:00Z",
+          "completed_at": "2026-12-01T04:01:10Z"
+        }
+      ]
+    }
+  ],
+  "check_runs": [
+    {
+      "id": 1100,
+      "name": "build-test",
+      "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "check_suite": {
+        "id": 200
+      },
+      "app": {
+        "id": 15368,
+        "slug": "github-actions"
+      },
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T04:00:10Z",
+      "completed_at": "2026-12-01T04:00:20Z",
+      "html_url": "https://github.com/example/merge-queue/actions/runs/100/job/1100",
+      "details_url": "https://github.com/example/merge-queue/actions/runs/100/job/1100"
+    },
+    {
+      "id": 1101,
+      "name": "frontend-test",
+      "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "check_suite": {
+        "id": 200
+      },
+      "app": {
+        "id": 15368,
+        "slug": "github-actions"
+      },
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T04:00:20Z",
+      "completed_at": "2026-12-01T04:00:30Z",
+      "html_url": "https://github.com/example/merge-queue/actions/runs/100/job/1101",
+      "details_url": "https://github.com/example/merge-queue/actions/runs/100/job/1101"
+    },
+    {
+      "id": 1102,
+      "name": "security-scan",
+      "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "check_suite": {
+        "id": 200
+      },
+      "app": {
+        "id": 15368,
+        "slug": "github-actions"
+      },
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T04:00:30Z",
+      "completed_at": "2026-12-01T04:00:40Z",
+      "html_url": "https://github.com/example/merge-queue/actions/runs/100/job/1102",
+      "details_url": "https://github.com/example/merge-queue/actions/runs/100/job/1102"
+    },
+    {
+      "id": 1103,
+      "name": "publication-readiness",
+      "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "check_suite": {
+        "id": 201
+      },
+      "app": {
+        "id": 15368,
+        "slug": "github-actions"
+      },
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T04:00:40Z",
+      "completed_at": "2026-12-01T04:00:50Z",
+      "html_url": "https://github.com/example/merge-queue/actions/runs/101/job/1103",
+      "details_url": "https://github.com/example/merge-queue/actions/runs/101/job/1103"
+    },
+    {
+      "id": 1104,
+      "name": "functional-fast",
+      "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "check_suite": {
+        "id": 200
+      },
+      "app": {
+        "id": 15368,
+        "slug": "github-actions"
+      },
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T04:00:50Z",
+      "completed_at": "2026-12-01T04:01:00Z",
+      "html_url": "https://github.com/example/merge-queue/actions/runs/100/job/1104",
+      "details_url": "https://github.com/example/merge-queue/actions/runs/100/job/1104"
+    },
+    {
+      "id": 1105,
+      "name": "performance-fast",
+      "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "check_suite": {
+        "id": 202
+      },
+      "app": {
+        "id": 15368,
+        "slug": "github-actions"
+      },
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T04:01:00Z",
+      "completed_at": "2026-12-01T04:01:10Z",
+      "html_url": "https://github.com/example/merge-queue/actions/runs/102/job/1105",
+      "details_url": "https://github.com/example/merge-queue/actions/runs/102/job/1105"
+    }
+  ],
+  "pull_requests": [
+    {
+      "number": 11,
+      "head": {
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "base": {
+        "ref": "main",
+        "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "merge_commit_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "merged_at": "2026-12-01T04:01:20Z",
+      "state": "closed",
+      "html_url": "https://github.com/example/merge-queue/pull/11"
+    }
+  ],
+  "timeline": [
+    {
+      "pr_number": 11,
+      "id": 501,
+      "event": "added_to_merge_queue",
+      "created_at": "2026-12-01T04:00:00Z",
+      "commit_id": null,
+      "actor": {
+        "login": "fixture-maintainer"
+      }
+    },
+    {
+      "pr_number": 11,
+      "id": 502,
+      "event": "removed_from_merge_queue",
+      "created_at": "2026-12-01T04:01:19Z",
+      "commit_id": null,
+      "actor": {
+        "login": "github-merge-queue[bot]"
+      }
+    },
+    {
+      "pr_number": 11,
+      "id": 503,
+      "event": "merged",
+      "created_at": "2026-12-01T04:01:20Z",
+      "commit_id": "cccccccccccccccccccccccccccccccccccccccc",
+      "actor": {
+        "login": "fixture-maintainer"
+      }
+    }
+  ],
+  "commit_pulls": [
+    {
+      "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "pr_numbers": [
+        11
+      ]
+    }
+  ],
+  "workflow_jobs": {
+    "cccccccccccccccccccccccccccccccccccccccc": {
+      ".github/workflows/ci.yml": {
+        "build-test": "build-test",
+        "frontend-test": "frontend-test",
+        "security-scan": "security-scan",
+        "functional-fast": "functional-fast"
+      },
+      ".github/workflows/publication-readiness.yml": {
+        "publication-readiness": "publication-readiness"
+      },
+      ".github/workflows/performance-api.yml": {
+        "gate": "performance-fast"
+      }
+    }
+  }
+}

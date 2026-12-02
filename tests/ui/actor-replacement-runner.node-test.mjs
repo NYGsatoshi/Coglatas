@@ -44,6 +44,15 @@ await test('closed PR producer requires exact head, tree, both build stamps and 
     const input = admission(); mutate(input); assert.throws(() => validateAdmission(input));
   }
 });
+await test('merge group binds the queue ref, candidate and artifact to the same head', () => {
+  const ref = 'refs/heads/gh-readonly-queue/main/pr-12-example';
+  const group = { ...admission(), event: 'merge_group', ref, groupRef: ref, head: source, artifactHead: source };
+  assert.doesNotThrow(() => validateAdmission(group));
+  for (const changes of [{ ref: 'refs/heads/main' }, { groupRef: undefined }, { head }, { artifactHead: head },
+    { imageName: `coglatas-main-runtime:${source}` }]) {
+    assert.throws(() => validateAdmission({ ...group, ...changes }));
+  }
+});
 await test('Main producer is a distinct exact-source push selection', () => {
   const input = { ...admission(), event: 'push', ref: 'refs/heads/main', head: source,
     imageName: `coglatas-main-runtime:${source}` };

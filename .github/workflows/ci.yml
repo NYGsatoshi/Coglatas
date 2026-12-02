@@ -3,9 +3,11 @@ name: PR CI
 
 on:
   pull_request: # Required checks: intentionally unfiltered.
+  merge_group:
+    types: [checks_requested]
 
 concurrency:
-  group: pr-ci-${{ github.event.pull_request.number }}
+  group: pr-ci-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -158,8 +160,8 @@ jobs:
         id: route
         shell: bash
         env:
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.event_name == 'push' && github.event.before || '') }}
-          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: bash scripts/ci/route-main-ci-changes.sh
 
   dotnet-build:
@@ -202,7 +204,7 @@ jobs:
           ROUTE_BACKEND: ${{ needs.changes.outputs.backend }}
           ROUTE_AVMIG_CONTRACT: ${{ needs.changes.outputs.avmig_contract }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" != "pull_request" || "$ROUTE_BACKEND" == "true" || "$ROUTE_AVMIG_CONTRACT" == "true" ]]; then
+          if [[ "$ROUTE_BACKEND" == "true" || "$ROUTE_AVMIG_CONTRACT" == "true" ]]; then
             echo "built=true" >> "$GITHUB_OUTPUT"
           else
             echo "built=false" >> "$GITHUB_OUTPUT"
@@ -271,7 +273,7 @@ jobs:
         run: bash scripts/ci/generate-security-openapi-from-prebuilt.sh
 
       - name: Package PR security OpenAPI build output
-        if: github.event_name == 'pull_request' && needs.changes.outputs.avmig_contract == 'true'
+        if: needs.changes.outputs.avmig_contract == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -284,7 +286,7 @@ jobs:
           du -h "$RUNNER_TEMP/security-openapi-build.tar"
 
       - name: Publish PR security OpenAPI build artifact
-        if: github.event_name == 'pull_request' && needs.changes.outputs.avmig_contract == 'true'
+        if: needs.changes.outputs.avmig_contract == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: security-openapi-build
@@ -320,7 +322,7 @@ jobs:
           path: ${{ runner.temp }}/functional-inputs
       - name: Assemble Test runtime without rebuilding either application
         env:
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: bash scripts/ci/package-pr-functional-runtime.sh "$RUNNER_TEMP/functional-inputs" "$RUNNER_TEMP/pr-functional-runtime"
       - name: Upload same-run Functional runtime
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -388,7 +390,8 @@ jobs:
       - name: Require the fixed real-browser actor journey
         env:
           ACTOR_ARTIFACT_ROOT: ${{ runner.temp }}/actor-inputs
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: node tests/ui/run-real-backend-actor-replacement.mjs
       - name: Publish only the finite actor receipt
         if: always()
@@ -413,11 +416,11 @@ jobs:
           ROUTING_REASON: ${{ needs.changes.outputs.functional_reason }}
           RUNTIME_RESULT: ${{ needs.functional-runtime.result }}
           FUNCTIONAL_RESULT: ${{ needs.functional-run.result }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: |
           set -euo pipefail
           test "$ROUTE_RESULT" = success
-          echo "PR head: $PR_HEAD_SHA; tested merge revision: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "Candidate head: $PR_HEAD_SHA; tested merge revision: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           echo "Functional routing: $ROUTING_REASON" >> "$GITHUB_STEP_SUMMARY"
           case "$REQUIRED" in
             true)
@@ -454,7 +457,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:18.7@sha256:e754b839f447639b7004895f4d8a4bfcb4e9dbe3a1bc035f27f646562a16fd61 # PostgreSQL 18.7
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 # PostgreSQL 18.7
         env:
           POSTGRES_DB: coglatas_ci
           POSTGRES_USER: coglatas_ci
@@ -491,7 +494,18 @@ jobs:
         env:
           BASH_ENV: /dev/null
           PRODUCER_RESULT: ${{ needs.dotnet-build.result }}
-        run: test "$PRODUCER_RESULT" = success
+          ROUTE_BACKEND: ${{ needs.dotnet-build.outputs.backend }}
+          ROUTE_BACKEND_EF: ${{ needs.dotnet-build.outputs.backend_ef }}
+          ROUTE_BACKEND_TESTS: ${{ needs.dotnet-build.outputs.backend_tests }}
+        run: |
+          set -euo pipefail
+          test "$PRODUCER_RESULT" = success
+          for route_key in ROUTE_BACKEND ROUTE_BACKEND_EF ROUTE_BACKEND_TESTS; do
+            case "${!route_key}" in
+              true|false) ;;
+              *) echo "::error::Missing or invalid boolean route output: $route_key"; exit 1 ;;
+            esac
+          done
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -500,24 +514,24 @@ jobs:
           persist-credentials: false
 
       - name: Skip backend checks for unrelated PR
-        if: github.event_name == 'pull_request' && needs.dotnet-build.outputs.backend != 'true'
+        if: needs.dotnet-build.outputs.backend == 'false'
         run: echo "No backend-relevant changes detected; build-test passes without running the backend suite."
 
       - name: Set up .NET SDK
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.backend == 'true'
+        if: needs.dotnet-build.outputs.backend == 'true'
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
         with:
           global-json-file: global.json
 
       - name: Download shared .NET build artifact
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.backend == 'true'
+        if: needs.dotnet-build.outputs.backend == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dotnet-release-build
           path: ${{ runner.temp }}/dotnet-build-artifact
 
       - name: Restore shared .NET build outputs
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.backend == 'true'
+        if: needs.dotnet-build.outputs.backend == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -542,13 +556,13 @@ jobs:
           fi
 
       - name: Restore NuGet packages for consumer tools
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.backend == 'true'
+        if: needs.dotnet-build.outputs.backend == 'true'
         run: dotnet restore Coglatas.slnx --locked-mode --disable-parallel --verbosity minimal
 
       - name: Restore .NET tools
         # Database-backed backend tests need EF tooling even when the PR has no
         # EF-specific changes; main/manual also require ReportGenerator for coverage.
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.backend_ef == 'true' || needs.dotnet-build.outputs.backend_tests == 'true'
+        if: needs.dotnet-build.outputs.backend_ef == 'true' || needs.dotnet-build.outputs.backend_tests == 'true'
         run: dotnet tool restore
 
       - name: Test PostgreSQL diagnostic privacy controls
@@ -562,15 +576,15 @@ jobs:
       - name: Apply PostgreSQL migrations
         # The test service starts as an empty database. Do not run PostgreSQL
         # integration tests against an unmigrated database on application-only PRs.
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.backend_ef == 'true' || needs.dotnet-build.outputs.backend_tests == 'true'
+        if: needs.dotnet-build.outputs.backend_ef == 'true' || needs.dotnet-build.outputs.backend_tests == 'true'
         run: dotnet ef database update --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release --no-build
 
       - name: Reject pending EF Core model changes
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.backend_ef == 'true'
+        if: needs.dotnet-build.outputs.backend_ef == 'true'
         run: dotnet ef migrations has-pending-model-changes --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release --no-build
 
       - name: Test
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.backend_tests == 'true'
+        if: needs.dotnet-build.outputs.backend_tests == 'true'
         shell: bash
         env:
           BACKEND_TEST_SCOPE: ${{ needs.dotnet-build.outputs.backend_test_scope }}
@@ -585,13 +599,6 @@ jobs:
             -m:1
             --verbosity normal
           )
-
-          # Coverage is evidence collected from the authoritative full main/manual
-          # regression. PRs keep correctness coverage through the same tests without
-          # paying per-test coverage instrumentation cost.
-          if [[ "$GITHUB_EVENT_NAME" != "pull_request" ]]; then
-            common_args+=(--collect "XPlat Code Coverage")
-          fi
 
           rm -rf artifacts/test-results
           mkdir -p artifacts/test-results/backend artifacts/test-results/architecture
@@ -618,7 +625,7 @@ jobs:
           fi
 
       - name: Verify backend TRX evidence
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.backend_tests == 'true'
+        if: needs.dotnet-build.outputs.backend_tests == 'true'
         shell: bash
         env:
           BACKEND_TEST_SCOPE: ${{ needs.dotnet-build.outputs.backend_test_scope }}
@@ -637,13 +644,13 @@ jobs:
           fi
 
       - name: Capture sanitized SEC-ARCH observed execution
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.backend_tests == 'true'
+        if: needs.dotnet-build.outputs.backend_tests == 'true'
         env:
           SEC_ARCH_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: python3 -B scripts/ci/sec_arch_evidence.py --candidate-sha "$GITHUB_SHA" --trx artifacts/test-results/backend/backend-tests.trx --output artifacts/sec-arch/execution.json
 
       - name: Upload sanitized SEC-ARCH observed execution
-        if: always() && (github.event_name != 'pull_request' || needs.dotnet-build.outputs.backend_tests == 'true')
+        if: always() && needs.dotnet-build.outputs.backend_tests == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: sec-arch-observed-execution
@@ -680,28 +687,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-      - name: Generate .NET coverage report
-        if: github.event_name != 'pull_request'
-        shell: bash
-        run: |
-          set -euo pipefail
-          dotnet reportgenerator \
-            "-reports:artifacts/test-results/**/coverage.cobertura.xml" \
-            "-targetdir:artifacts/coverage" \
-            "-reporttypes:Html;Cobertura;MarkdownSummaryGithub"
-          cat artifacts/coverage/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload .NET coverage report
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: dotnet-coverage-report
-          path: artifacts/coverage
-          if-no-files-found: error
-          retention-days: 7
-
       - name: Upload backend results on failure
-        if: failure() && (github.event_name != 'pull_request' || needs.dotnet-build.outputs.backend_tests == 'true')
+        if: failure() && needs.dotnet-build.outputs.backend_tests == 'true'
         continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
@@ -735,7 +722,7 @@ jobs:
   resharper-pr:
     name: ReSharper PR fast lane
     needs: dotnet-build
-    if: ${{ github.event_name == 'pull_request' && needs.dotnet-build.outputs.built == 'true' }}
+    if: ${{ needs.dotnet-build.outputs.built == 'true' }}
     uses: ./.github/workflows/resharper_pr.yml
 
   frontend-build:
@@ -840,7 +827,24 @@ jobs:
         env:
           BASH_ENV: /dev/null
           PRODUCER_RESULT: ${{ needs.frontend-build.result }}
-        run: test "$PRODUCER_RESULT" = success
+          ROUTE_FRONTEND: ${{ needs.frontend-build.outputs.frontend }}
+          ROUTE_FRONTEND_BUILD: ${{ needs.frontend-build.outputs.frontend_build }}
+          ROUTE_FRONTEND_UNIT: ${{ needs.frontend-build.outputs.frontend_unit }}
+          ROUTE_FRONTEND_ARCHITECTURE: ${{ needs.frontend-build.outputs.frontend_architecture }}
+          ROUTE_FRONTEND_LICENSE_GUARD: ${{ needs.frontend-build.outputs.frontend_license_guard }}
+          ROUTE_FRONTEND_STORYBOOK: ${{ needs.frontend-build.outputs.frontend_storybook }}
+          ROUTE_FRONTEND_PLAYWRIGHT: ${{ needs.frontend-build.outputs.frontend_playwright }}
+        run: |
+          set -euo pipefail
+          test "$PRODUCER_RESULT" = success
+          for route_key in ROUTE_FRONTEND ROUTE_FRONTEND_BUILD ROUTE_FRONTEND_UNIT \
+            ROUTE_FRONTEND_ARCHITECTURE ROUTE_FRONTEND_LICENSE_GUARD \
+            ROUTE_FRONTEND_STORYBOOK ROUTE_FRONTEND_PLAYWRIGHT; do
+            case "${!route_key}" in
+              true|false) ;;
+              *) echo "::error::Missing or invalid boolean route output: $route_key"; exit 1 ;;
+            esac
+          done
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -880,7 +884,7 @@ jobs:
           fi
 
       - name: Skip frontend checks for unrelated changes
-        if: needs.frontend-build.outputs.frontend != 'true'
+        if: needs.frontend-build.outputs.frontend == 'false'
         run: echo "No frontend-relevant changes detected; frontend-test passes without running the frontend suite."
 
       - name: Set up Node.js
@@ -968,8 +972,17 @@ jobs:
           COGLATAS_SOURCE_DISCOVERY_TRIAL: "1"
         run: node scripts/ci/qualify-playwright-full-source-list.mjs
 
+      - name: Test frontend execution evidence contracts
+        if: needs.frontend-build.outputs.frontend == 'true'
+        shell: bash
+        run: |
+          python3 -B scripts/ci/test-frontend-lane-evidence.py
+          python3 -B scripts/ci/test-frontend-execution-workflow.py
+          python3 -B scripts/ci/test-mvp-a-required-a11y-tests.py
+          node --test tests/ui/frontend-execution-evidence.node-test.mjs tests/ui/frontend-execution-reporter.node-test.mjs tests/ui/frontend-execution-collection.node-test.mjs
+
       - name: Run frontend checks in parallel
-        id: frontend-lanes
+        id: frontend-checks
         if: needs.frontend-build.outputs.frontend == 'true'
         shell: bash
         env:
@@ -982,12 +995,34 @@ jobs:
           COGLATAS_PLAYWRIGHT_REUSE_HOST_BUILD: "true"
           # Purely observational, opt-in phase timing; unchanged browser suite.
           COGLATAS_PENPOT_PHASE_PROFILE: ${{ github.event_name == 'pull_request' && github.base_ref == 'SecurityTestImplimation' && contains(github.event.pull_request.labels.*.name, 'ci-penpot-phase-profile') && '1' || '0' }}
+          COGLATAS_FRONTEND_EXECUTION_EVIDENCE: "1"
         run: bash scripts/ci/run-frontend-parallel.sh
 
       - name: Finalize owned frontend resources after the test process exits
-        if: always() && needs.frontend-build.outputs.frontend_playwright == 'true' && steps.frontend-lanes.outcome != '' && steps.frontend-lanes.outcome != 'skipped'
+        if: always() && needs.frontend-build.outputs.frontend_playwright == 'true' && steps.frontend-checks.outcome != '' && steps.frontend-checks.outcome != 'skipped'
         timeout-minutes: 2
         run: bash scripts/ci/cleanup-pr-ci-resources.sh frontend-test
+
+      - name: Validate frontend execution observations
+        id: collect-frontend-execution
+        if: always() && needs.frontend-build.outputs.frontend == 'true' && steps.frontend-checks.outcome != 'skipped'
+        env:
+          FRONTEND_BUILD: "false"
+          FRONTEND_UNIT: ${{ needs.frontend-build.outputs.frontend_unit }}
+          FRONTEND_ARCHITECTURE: ${{ needs.frontend-build.outputs.frontend_architecture }}
+          FRONTEND_LICENSE_GUARD: ${{ needs.frontend-build.outputs.frontend_license_guard }}
+          FRONTEND_STORYBOOK: "false"
+          FRONTEND_PLAYWRIGHT: ${{ needs.frontend-build.outputs.frontend_playwright }}
+        run: node scripts/ci/collect-frontend-execution.mjs
+
+      - name: Upload validated frontend execution observations
+        if: always() && steps.collect-frontend-execution.outcome == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: frontend-execution-observations
+          path: artifacts/frontend-execution-validated/*.json
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload browser artifacts on failure
         if: failure() && needs.frontend-build.outputs.frontend_playwright == 'true'
@@ -1066,7 +1101,22 @@ jobs:
         env:
           BASH_ENV: /dev/null
           PRODUCER_RESULT: ${{ needs.dotnet-build.result }}
-        run: test "$PRODUCER_RESULT" = success
+          ROUTE_SECURITY: ${{ needs.dotnet-build.outputs.security }}
+          ROUTE_SECURITY_DOTNET: ${{ needs.dotnet-build.outputs.security_dotnet }}
+          ROUTE_SECURITY_COMPOSE: ${{ needs.dotnet-build.outputs.security_compose }}
+          ROUTE_SECURITY_IMAGE: ${{ needs.dotnet-build.outputs.security_image }}
+          ROUTE_AVMIG_CONTRACT: ${{ needs.dotnet-build.outputs.avmig_contract }}
+          ROUTE_AVMIG_SELFTESTS: ${{ needs.dotnet-build.outputs.avmig_selftests }}
+        run: |
+          set -euo pipefail
+          test "$PRODUCER_RESULT" = success
+          for route_key in ROUTE_SECURITY ROUTE_SECURITY_DOTNET ROUTE_SECURITY_COMPOSE \
+            ROUTE_SECURITY_IMAGE ROUTE_AVMIG_CONTRACT ROUTE_AVMIG_SELFTESTS; do
+            case "${!route_key}" in
+              true|false) ;;
+              *) echo "::error::Missing or invalid boolean route output: $route_key"; exit 1 ;;
+            esac
+          done
 
       - name: Checkout complete history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1075,14 +1125,14 @@ jobs:
           persist-credentials: false
 
       - name: Download redistributed .NET build for security contract
-        if: github.event_name == 'pull_request' && needs.dotnet-build.outputs.avmig_contract == 'true'
+        if: needs.dotnet-build.outputs.avmig_contract == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dotnet-release-build
           path: ${{ runner.temp }}/security-dotnet-build
 
       - name: Restore redistributed .NET build for security contract
-        if: github.event_name == 'pull_request' && needs.dotnet-build.outputs.avmig_contract == 'true'
+        if: needs.dotnet-build.outputs.avmig_contract == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -1097,14 +1147,14 @@ jobs:
           fi
 
       - name: Download redistributed security OpenAPI build
-        if: github.event_name == 'pull_request' && needs.dotnet-build.outputs.avmig_contract == 'true'
+        if: needs.dotnet-build.outputs.avmig_contract == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: security-openapi-build
           path: ${{ runner.temp }}/security-openapi-build
 
       - name: Restore redistributed security OpenAPI build
-        if: github.event_name == 'pull_request' && needs.dotnet-build.outputs.avmig_contract == 'true'
+        if: needs.dotnet-build.outputs.avmig_contract == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -1119,7 +1169,7 @@ jobs:
           fi
           test -f artifacts/openapi/coglatas-openapi.json
       - name: Create masked SEC-03 synthetic credential
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.security == 'true'
+        if: needs.dotnet-build.outputs.security == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -1132,17 +1182,17 @@ jobs:
           printf 'COGLATAS_SECURITY_CI_PASSWORD=%s\n' "$password" >> "$GITHUB_ENV"
 
       - name: Set up .NET SDK
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.security_dotnet == 'true' || needs.dotnet-build.outputs.avmig_contract == 'true'
+        if: needs.dotnet-build.outputs.security_dotnet == 'true' || needs.dotnet-build.outputs.avmig_contract == 'true'
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
         with:
           global-json-file: global.json
 
       - name: Restore
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.security_dotnet == 'true' || needs.dotnet-build.outputs.avmig_contract == 'true'
+        if: needs.dotnet-build.outputs.security_dotnet == 'true' || needs.dotnet-build.outputs.avmig_contract == 'true'
         run: dotnet restore Coglatas.slnx --locked-mode --disable-parallel --verbosity normal
 
       - name: Reject vulnerable NuGet packages
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.security_dotnet == 'true'
+        if: needs.dotnet-build.outputs.security_dotnet == 'true'
         shell: bash
         run: |
           set +e
@@ -1156,20 +1206,20 @@ jobs:
           exit "$status"
 
       - name: Generate and verify SEC-01 / AV-MIG contract
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.avmig_contract == 'true'
+        if: needs.dotnet-build.outputs.avmig_contract == 'true'
         shell: bash
         env:
-          # PRs verify the generated contract once; main/manual repeat generation.
-          COGLATAS_SECURITY_OPENAPI_DETERMINISM_RUNS: ${{ github.event_name == 'pull_request' && '1' || '2' }}
-          COGLATAS_SECURITY_REUSE_PREBUILT_OPENAPI: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+          # Pre-merge runs consume the contract from the same candidate build.
+          COGLATAS_SECURITY_OPENAPI_DETERMINISM_RUNS: '1'
+          COGLATAS_SECURITY_REUSE_PREBUILT_OPENAPI: '1'
           COGLATAS_SECURITY_AVMIG_REUSE_REFERENCES: ${{ github.event_name == 'pull_request' && '1' || '0' }}
           # Verifier mutation suites run on PR only when verifier/policy/toolchain
           # or their concrete Program/AppHub mutation targets changed.
-          COGLATAS_SECURITY_AVMIG_SELFTESTS: ${{ github.event_name != 'pull_request' && '1' || (needs.dotnet-build.outputs.avmig_selftests == 'true' && '1' || '0') }}
+          COGLATAS_SECURITY_AVMIG_SELFTESTS: ${{ needs.dotnet-build.outputs.avmig_selftests == 'true' && '1' || '0' }}
         run: bash scripts/ci/generate-security-openapi-contract.sh
 
       - name: Upload OpenAPI 3.1 contract
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.avmig_contract == 'true'
+        if: needs.dotnet-build.outputs.avmig_contract == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: openapi-3.1-contract
@@ -1178,7 +1228,7 @@ jobs:
           retention-days: 7
 
       - name: Validate Compose files
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.security_compose == 'true'
+        if: needs.dotnet-build.outputs.security_compose == 'true'
         shell: bash
         env:
           # Compose resolves environment-backed build secrets during config validation.
@@ -1200,7 +1250,7 @@ jobs:
           bash scripts/ci/verify-onprem-proxy-topology.sh
 
       - name: Validate SEC-02 security Compose invariants
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.security_compose == 'true'
+        if: needs.dotnet-build.outputs.security_compose == 'true'
         shell: bash
         env:
           SYNCFUSION_LICENSE: compose-config-validation-placeholder
@@ -1214,43 +1264,47 @@ jobs:
             python3 scripts/ci/verify-security-compose.py
 
       - name: Test SEC-03 scanner harness contract
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.security_compose == 'true'
+        if: needs.dotnet-build.outputs.security_compose == 'true'
         shell: bash
         env:
           SYNCFUSION_LICENSE: compose-config-validation-placeholder
         run: bash scripts/security/test-scanner-harness.sh
 
-      - name: Test SEC-04 Schemathesis contract
+      - name: Test security runtime state contract
         if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.security_compose == 'true'
+        shell: bash
+        run: bash scripts/security/test-runtime-state.sh
+
+      - name: Test SEC-04 Schemathesis contract
+        if: needs.dotnet-build.outputs.security_compose == 'true'
         shell: bash
         env:
           SYNCFUSION_LICENSE: compose-config-validation-placeholder
         run: bash scripts/security/test-schemathesis-contract.sh
 
       - name: Test SEC-06 ZAP contract
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.security_compose == 'true'
+        if: needs.dotnet-build.outputs.security_compose == 'true'
         shell: bash
         env:
           SYNCFUSION_LICENSE: compose-config-validation-placeholder
         run: bash scripts/security/test-zap-contract.sh
 
       - name: Test AUD-02 lifecycle contract
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.security_compose == 'true'
+        if: needs.dotnet-build.outputs.security_compose == 'true'
         shell: bash
         env:
           SYNCFUSION_LICENSE: compose-config-validation-placeholder
         run: bash scripts/security/test-aud02-lifecycle.sh
 
       - name: Report security validation mode
-        if: github.event_name == 'pull_request'
         env:
           SECURITY_RUNTIME_REQUIRED: ${{ needs.dotnet-build.outputs.security_compose }}
         run: |
-          echo "Security runtime required for this PR: $SECURITY_RUNTIME_REQUIRED (security runtime/API/harness inputs run Core, Schemathesis and ZAP before merge)."
+          echo "Security runtime required for this candidate: $SECURITY_RUNTIME_REQUIRED (security runtime/API/harness inputs run Core, Schemathesis and ZAP before merge)."
           echo "Dependency scans when manifests change, Compose/SEC harness contracts, one-pass SEC-01/AV-MIG when routed, verifier self-tests when verifier inputs change, Trivy, and Gitleaks remain enforced."
 
       - name: Build reusable security runtime image
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.security_compose == 'true'
+        if: needs.dotnet-build.outputs.security_compose == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -1276,10 +1330,11 @@ jobs:
 
       - name: Run isolated security runtime lanes in parallel
         id: security-runtime-lanes
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.security_compose == 'true'
+        if: needs.dotnet-build.outputs.security_compose == 'true'
         shell: bash
         env:
           SYNCFUSION_LICENSE: compose-config-validation-placeholder
+          COGLATAS_SECURITY_SCHEMATHESIS_LANE: pr
         run: bash scripts/ci/run-security-runtime-parallel.sh
 
       - name: Finalize owned security resources after the scanner processes exit
@@ -1290,7 +1345,7 @@ jobs:
         run: bash scripts/ci/cleanup-pr-ci-resources.sh security-scan
 
       - name: Scan repository filesystem with Trivy
-        if: github.event_name != 'pull_request' || needs.dotnet-build.outputs.security_image == 'true'
+        if: needs.dotnet-build.outputs.security_image == 'true'
         shell: bash
         run: |
           set +e
@@ -1309,6 +1364,7 @@ jobs:
       - name: Scan PR diff or current ref history with Gitleaks
         shell: bash
         env:
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -1323,6 +1379,9 @@ jobs:
               exit 1
             }
             scan_log_opts="${merge_base}..${PR_HEAD_SHA}"
+          elif [[ "$GITHUB_EVENT_NAME" == "merge_group" ]]; then
+            git merge-base --is-ancestor "$MERGE_GROUP_BASE_SHA" "$GITHUB_SHA"
+            scan_log_opts="${MERGE_GROUP_BASE_SHA}..${GITHUB_SHA}"
           fi
           set +e
           docker run --rm \
@@ -1338,7 +1397,7 @@ jobs:
           exit "$status"
 
       - name: Upload SEC-06 sanitized ZAP evidence
-        if: always() && (github.event_name != 'pull_request' || needs.dotnet-build.outputs.security_compose == 'true')
+        if: always() && needs.dotnet-build.outputs.security_compose == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: sec06-zap-evidence

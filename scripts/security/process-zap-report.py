@@ -491,6 +491,8 @@ def write_evidence(
         "lowAlerts": risk_counts.get("Low", 0),
         "informationalAlerts": risk_counts.get("Informational", 0),
     }
+    if ".." in str(args.metadata):
+        fail("Invalid file path")
     args.metadata.write_text(
         json.dumps(metadata, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",

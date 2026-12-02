@@ -16,7 +16,7 @@ const imageId = /^sha256:[a-f0-9]{64}$/;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const refusalCodes = new Set(['PLATFORM_UNSUPPORTED', 'PREBUILT_RUNTIME_REQUIRED', 'SCENARIO_BYTES_MISMATCH',
   'ARTIFACT_ROOT_UNSAFE', 'SOURCE_METADATA_UNAVAILABLE', 'PRODUCER_STAMP_MISMATCH',
-  'PRODUCER_HEAD_TREE_MISMATCH', 'RUN_IDENTITY_INVALID', 'PR_PRODUCER_IDENTITY_INVALID',
+  'PRODUCER_HEAD_TREE_MISMATCH', 'RUN_IDENTITY_INVALID', 'PR_PRODUCER_IDENTITY_INVALID', 'MERGE_GROUP_PRODUCER_IDENTITY_INVALID',
   'PUSH_PRODUCER_IDENTITY_INVALID', 'IMAGE_IDENTITY_INVALID', 'TRACKED_SOURCE_DIRTY',
   'CONTROL_SETUP_INCOMPLETE', 'HARNESS_INCOMPLETE', 'COMPLETION_RECEIPT_REJECTED', 'UNCLASSIFIED_FAILURE']);
 class AdmissionRefusal extends Error {
@@ -51,10 +51,16 @@ export function validateAdmission(input) {
     assert.match(input.runId, /^[1-9][0-9]*$/);
     assert.match(input.attempt, /^[1-9][0-9]*$/);
   });
-  if (input.event === 'pull_request') {
-    admissionCheck('PR_PRODUCER_IDENTITY_INVALID', () => {
+  if (input.event === 'pull_request' || input.event === 'merge_group') {
+    admissionCheck(input.event === 'pull_request' ? 'PR_PRODUCER_IDENTITY_INVALID' : 'MERGE_GROUP_PRODUCER_IDENTITY_INVALID', () => {
       assert.equal(input.artifactHead, input.head);
-      assert.deepEqual(input.parents?.slice(1), [input.head]);
+      if (input.event === 'pull_request') {
+        assert.deepEqual(input.parents?.slice(1), [input.head]);
+      } else {
+        assert.equal(input.head, input.source);
+        assert.ok(input.groupRef?.startsWith('refs/heads/gh-readonly-queue/'));
+        assert.equal(input.ref, input.groupRef);
+      }
       assert.equal(input.imageName, `coglatas-pr-functional:${input.source}`);
     });
   } else {
@@ -163,17 +169,19 @@ async function run() {
     assert.ok(root.startsWith(resolve(process.env.RUNNER_TEMP) + '/'));
     refusalCode = 'SOURCE_METADATA_UNAVAILABLE';
     const source = process.env.GITHUB_SHA;
-    const head = process.env.GITHUB_EVENT_NAME === 'pull_request' ? process.env.PR_HEAD_SHA : source;
+    const preMerge = ['pull_request', 'merge_group'].includes(process.env.GITHUB_EVENT_NAME);
+    const head = preMerge ? process.env.PR_HEAD_SHA : source;
     assert.match(source, sha);
     assert.match(head, sha);
     const admission = {
       event: process.env.GITHUB_EVENT_NAME, ref: process.env.GITHUB_REF, source, head,
+      groupRef: process.env.MERGE_GROUP_HEAD_REF,
       checkout: command('/usr/bin/git', ['rev-parse', 'HEAD']),
       sourceTree: command('/usr/bin/git', ['rev-parse', `${source}^{tree}`]),
       headTree: command('/usr/bin/git', ['rev-parse', `${head}^{tree}`]),
       parents: command('/usr/bin/git', ['show', '-s', '--format=%P', 'HEAD']).split(' '),
       artifactSource: stamp(join(root, 'source-sha')),
-      artifactHead: process.env.GITHUB_EVENT_NAME === 'pull_request' ? stamp(join(root, 'pr-head-sha')) : undefined,
+      artifactHead: preMerge ? stamp(join(root, 'pr-head-sha')) : undefined,
       dotnetSource: stamp('artifacts/ci/dotnet-build-sha'),
       frontendSource: command('/usr/bin/tar', ['-xOf', join(root, 'frontend-build-artifacts.tar'), 'artifacts/ci/frontend-build-sha']),
       imageName: boundedFile(join(root, 'runtime-image-name'), 256).trim(),

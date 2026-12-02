@@ -1,7 +1,9 @@
 using System.Text.Json;
+using Coglatas.Web.Controllers;
 using Coglatas.Web.Middleware;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Coglatas.Tests.Auth;
@@ -69,6 +71,138 @@ public sealed class GlobalExceptionHandlingMiddlewareTests
         Assert.Equal("InvalidRequest", root.GetProperty("code").GetString());
         Assert.Equal("The request body is invalid.", root.GetProperty("message").GetString());
         Assert.Equal("multipart-trace", root.GetProperty("traceId").GetString());
+    }
+
+    [Theory]
+    [InlineData(StatusCodes.Status400BadRequest, "InvalidRequest", "The request body is invalid.")]
+    [InlineData(StatusCodes.Status415UnsupportedMediaType, "UnsupportedMediaType", "The request Content-Type is not supported.")]
+    [Trait("Feature", "AQ")]
+    public async Task ProtectedAqTransportRejectionsUseTheirDocumentedBodies(
+        int status, string code, string message)
+    {
+        var middleware = new GlobalExceptionHandlingMiddleware(
+            _ => throw new BadHttpRequestException("Synthetic transport detail.", status),
+            NullLogger<GlobalExceptionHandlingMiddleware>.Instance);
+        var context = new DefaultHttpContext
+        {
+            TraceIdentifier = "aq-transport-trace",
+            Response = { Body = new MemoryStream() },
+            Request =
+            {
+                Method = HttpMethods.Post,
+                Path = "/api/v1/core/events/00000000-0000-0000-0000-000000000001/presentations/import-preview"
+            }
+        };
+        context.SetEndpoint(new Endpoint(
+            _ => Task.CompletedTask,
+            new EndpointMetadataCollection(typeof(AqRosterImportController).GetCustomAttributes(inherit: true)),
+            "AQ roster import"));
+
+        await middleware.InvokeAsync(context);
+
+        context.Response.Body.Position = 0;
+        using var payload = await JsonDocument.ParseAsync(context.Response.Body);
+        var root = payload.RootElement;
+        Assert.Equal(status, context.Response.StatusCode);
+        Assert.Contains("application/json", context.Response.ContentType);
+        Assert.DoesNotContain("Synthetic transport detail.", root.GetRawText(), StringComparison.Ordinal);
+        if (status == StatusCodes.Status400BadRequest)
+        {
+            Assert.Equal("aq-transport-trace", root.GetProperty("requestId").GetString());
+            Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("traceId").GetString()));
+            Assert.Equal(status, root.GetProperty("status").GetInt32());
+            var error = root.GetProperty("error");
+            Assert.Equal(code, error.GetProperty("code").GetString());
+            Assert.Equal(message, error.GetProperty("message").GetString());
+            Assert.Equal(JsonValueKind.Null, error.GetProperty("target").ValueKind);
+            Assert.Empty(error.GetProperty("details").EnumerateArray());
+            Assert.False(error.GetProperty("redactionApplied").GetBoolean());
+        }
+        else
+        {
+            Assert.Equal(code, root.GetProperty("code").GetString());
+            Assert.Equal(message, root.GetProperty("message").GetString());
+            Assert.Equal("aq-transport-trace", root.GetProperty("traceId").GetString());
+            Assert.False(root.TryGetProperty("error", out _));
+        }
+    }
+
+    [Theory]
+    [InlineData("io", true)]
+    [InlineData("argument", true)]
+    [InlineData("format", true)]
+    [InlineData("invalid-operation", true)]
+    [InlineData("null-reference", true)]
+    [InlineData("unsupported", true)]
+    [InlineData("cancellation", true)]
+    [InlineData("other", true)]
+    [InlineData("other", false)]
+    [Trait("Feature", "AQ")]
+    public async Task SurveyUnexpectedFailuresLogOnlyFixedCategoryAndKeepRedacted500(
+        string category, bool protectedRoute)
+    {
+        const string privateDetail = "synthetic-private-detail";
+        Exception error = category switch
+        {
+            "io" => new IOException(privateDetail),
+            "argument" => new ArgumentException(privateDetail),
+            "format" => new FormatException(privateDetail),
+            "invalid-operation" => new InvalidOperationException(privateDetail),
+            "null-reference" => new NullReferenceException(privateDetail),
+            "unsupported" => new NotSupportedException(privateDetail),
+            "cancellation" => new OperationCanceledException(privateDetail),
+            "other" => new Exception(privateDetail),
+            _ => throw new ArgumentOutOfRangeException(nameof(category))
+        };
+        var logger = new SurveyFailureLogger();
+        var middleware = new GlobalExceptionHandlingMiddleware(_ => throw error, logger);
+        var context = new DefaultHttpContext
+        {
+            TraceIdentifier = "synthetic-aq-trace",
+            Response = { Body = new MemoryStream() },
+            Request =
+            {
+                Method = HttpMethods.Post,
+                Path = protectedRoute
+                    ? "/api/v1/core/events/00000000-0000-0000-0000-000000000001/presentations/import-preview"
+                    : "/api/v1/public/surveys/synthetic-private-entry/submissions"
+            }
+        };
+        if (protectedRoute)
+        {
+            context.SetEndpoint(new Endpoint(
+                _ => Task.CompletedTask,
+                new EndpointMetadataCollection(typeof(AqRosterImportController).GetCustomAttributes(inherit: true)),
+                "AQ roster import"));
+        }
+
+        await middleware.InvokeAsync(context);
+
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Null(entry.Error);
+        Assert.Equal($"Unhandled survey failure. Category: {category}. TraceId: synthetic-aq-trace", entry.Message);
+        context.Response.Body.Position = 0;
+        using var payload = await JsonDocument.ParseAsync(context.Response.Body);
+        var root = payload.RootElement;
+        Assert.Equal(StatusCodes.Status500InternalServerError, context.Response.StatusCode);
+        Assert.Equal(500, root.GetProperty("status").GetInt32());
+        Assert.Equal("synthetic-aq-trace", root.GetProperty("requestId").GetString());
+        Assert.Equal("UnexpectedServerError", root.GetProperty("error").GetProperty("code").GetString());
+        Assert.Equal("An unexpected server error occurred.", root.GetProperty("error").GetProperty("message").GetString());
+        Assert.DoesNotContain(privateDetail, root.GetRawText(), StringComparison.Ordinal);
+        Assert.DoesNotContain("synthetic-private-entry", root.GetRawText(), StringComparison.Ordinal);
+        Assert.DoesNotContain("FailureCategory", root.GetRawText(), StringComparison.Ordinal);
+    }
+
+    private sealed class SurveyFailureLogger : ILogger<GlobalExceptionHandlingMiddleware>
+    {
+        public List<(LogLevel Level, string Message, Exception? Error)> Entries { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, formatter(state, exception), exception));
     }
 
     [Fact]
