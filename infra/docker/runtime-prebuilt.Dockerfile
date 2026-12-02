@@ -1,5 +1,6 @@
 FROM mcr.microsoft.com/dotnet/aspnet:11.0.0@sha256:bc0d6653979efba491ab3d6f589d691f96c309c3c3ef81325efa6978e7b7f242 AS runtime
 WORKDIR /app
+ARG PR_FUNCTIONAL_APT_FALLBACK=0
 
 # The pinned .NET 11 runtime uses Ubuntu 26.04 (resolute), whose libapt ABI is 7.0.
 # Keep a fail-closed APT security floor; do not silently skip the library upgrade.
@@ -9,15 +10,37 @@ RUN set -eu; \
     . /etc/os-release; \
     test "$ID" = ubuntu; \
     test "$VERSION_CODENAME" = resolute; \
-    apt-get -o Acquire::Retries=0 update \
-    && apt-get -o Acquire::Retries=0 install -y --no-install-recommends --only-upgrade \
+    # The signed Ubuntu suites must be fully reachable before dependency resolution.
+    test -f /etc/apt/sources.list.d/ubuntu.sources; \
+    sed -i \
+      -e "s|http://archive.ubuntu.com/ubuntu/|https://archive.ubuntu.com/ubuntu/|g" \
+      -e "s|http://security.ubuntu.com/ubuntu/|https://security.ubuntu.com/ubuntu/|g" \
+      /etc/apt/sources.list.d/ubuntu.sources; \
+    grep -Fq "https://archive.ubuntu.com/ubuntu/" /etc/apt/sources.list.d/ubuntu.sources; \
+    grep -Fq "https://security.ubuntu.com/ubuntu/" /etc/apt/sources.list.d/ubuntu.sources; \
+    if [ "$PR_FUNCTIONAL_APT_FALLBACK" = 1 ]; then \
+      sources=/etc/apt/sources.list.d/ubuntu.sources; \
+      cp "$sources" /tmp/ubuntu-canonical.sources; \
+      for host in archive security; do \
+        list="/etc/apt/ubuntu-${host}.mirrors"; \
+        printf 'https://mirrors.mit.edu/ubuntu/\tpriority:1 type:deb\nhttps://%s.ubuntu.com/ubuntu/\tpriority:2\nhttps://mirrors.mit.edu/ubuntu/\tpriority:3\n' "$host" > "$list"; \
+        sed -i "s|https://${host}\\.ubuntu\\.com/ubuntu/|mirror+file:${list}|g" "$sources"; \
+      done; \
+      printf 'Acquire::https::Timeout "15";\n' > /etc/apt/apt.conf.d/99pr-functional-timeout; \
+    fi; \
+    apt-get -o Acquire::Retries=3 --error-on=any update \
+    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends --only-upgrade \
         apt libapt-pkg7.0 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' apt)" ge 3.2.1ubuntu0.1 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libapt-pkg7.0)" ge 3.2.1ubuntu0.1 \
-    && apt-get install -y --no-install-recommends \
+    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
         curl \
         openssl \
         libssl3t64 \
+    && if [ "$PR_FUNCTIONAL_APT_FALLBACK" = 1 ]; then \
+         mv /tmp/ubuntu-canonical.sources /etc/apt/sources.list.d/ubuntu.sources \
+         && rm -f /etc/apt/ubuntu-archive.mirrors /etc/apt/ubuntu-security.mirrors /etc/apt/apt.conf.d/99pr-functional-timeout; \
+       fi \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /usr/bin/pebble \
     && test ! -e /usr/bin/pebble \

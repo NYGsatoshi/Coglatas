@@ -145,6 +145,41 @@ class RuntimeCompatibilityTests(unittest.TestCase):
                     for line in stage[:copies[0]]))
                 self.assertFalse(any('chown -R' in line for line in stage))
 
+
+    def test_both_runtime_recipes_fail_closed_on_partial_ubuntu_package_indexes(self):
+        # APT may otherwise return success after a transient pocket fetch failure,
+        # leaving curl's transitive dependencies absent from the incomplete index.
+        for relative_path in ('Dockerfile', 'infra/docker/runtime-prebuilt.Dockerfile'):
+            with self.subTest(recipe=relative_path):
+                recipe = (ROOT / relative_path).read_text(encoding='utf-8')
+                runtime = recipe.split(' AS runtime', 1)[1].split('COPY ', 1)[0]
+                self.assertIn('test -f /etc/apt/sources.list.d/ubuntu.sources', runtime)
+                self.assertIn('http://archive.ubuntu.com/ubuntu/|https://archive.ubuntu.com/ubuntu/', runtime)
+                self.assertIn('http://security.ubuntu.com/ubuntu/|https://security.ubuntu.com/ubuntu/', runtime)
+                self.assertIn('grep -Fq "https://archive.ubuntu.com/ubuntu/"', runtime)
+                self.assertIn('grep -Fq "https://security.ubuntu.com/ubuntu/"', runtime)
+                self.assertIn('apt-get -o Acquire::Retries=3 --error-on=any update', runtime)
+                self.assertIn('apt-get -o Acquire::Retries=3 install -y --no-install-recommends --only-upgrade', runtime)
+                self.assertIn('apt libapt-pkg7.0', runtime)
+                self.assertIn('dpkg --compare-versions', runtime)
+                self.assertIn('apt-get -o Acquire::Retries=3 install -y --no-install-recommends', runtime)
+                self.assertNotIn('Acquire::Retries=0', runtime)
+                self.assertNotIn('allow-unauthenticated', runtime)
+                self.assertNotIn('allow-insecure-repositories', runtime)
+
+    def test_pr_runtime_mirror_fallback_is_scoped_and_preserves_source_policy(self):
+        packaging = (ROOT / 'scripts/ci/package-pr-functional-runtime.sh').read_text()
+        self.assertIn('--build-arg PR_FUNCTIONAL_APT_FALLBACK=1', packaging)
+        for path in ('Dockerfile', 'infra/docker/runtime-prebuilt.Dockerfile'):
+            with self.subTest(recipe=path):
+                runtime = (ROOT / path).read_text().split(' AS runtime', 1)[1].split('COPY ', 1)[0]
+                self.assertIn('ARG PR_FUNCTIONAL_APT_FALLBACK=0', runtime)
+                self.assertIn('if [ "$PR_FUNCTIONAL_APT_FALLBACK" = 1 ]', runtime)
+                self.assertIn('for host in archive security', runtime)
+                self.assertIn(r'https://mirrors.mit.edu/ubuntu/\tpriority:1 type:deb\nhttps://%s.ubuntu.com/ubuntu/\tpriority:2\nhttps://mirrors.mit.edu/ubuntu/\tpriority:3', runtime)
+                self.assertIn('mirror+file:${list}', runtime)
+                self.assertIn('mv /tmp/ubuntu-canonical.sources /etc/apt/sources.list.d/ubuntu.sources', runtime)
+
     def test_baseline_preparation_remains_main_only_while_duration_assurance_is_suspended(self):
         capture = (ROOT / '.github/workflows/performance-db-baseline-capture.yml').read_text()
         gate = (ROOT / '.github/workflows/performance-db.yml').read_text()

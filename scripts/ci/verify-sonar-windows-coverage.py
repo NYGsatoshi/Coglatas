@@ -11,6 +11,8 @@ import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 
+from ci_safe_xml import parse_xml_bytes
+
 ROOT = Path(__file__).resolve().parents[2]
 ASSEMBLIES = {
     "Coglatas.Domain": "src/Coglatas.Domain",
@@ -46,7 +48,7 @@ def owned_bytes(root: Path, relative: str) -> bytes:
 def parse_xml(raw: bytes) -> ET.Element:
     if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
         raise ValueError("XML declarations are forbidden")
-    return ET.fromstring(raw)
+    return parse_xml_bytes(raw)
 
 
 def native_report(folder: Path) -> tuple[str, list[str]]:
@@ -253,11 +255,11 @@ def qualify(root: Path, folder: Path, executable: Path, sha: str, run: str,
     project = source("tests/Coglatas.Tests/Coglatas.Tests.csproj")
     if b"<TargetFramework>net11.0</TargetFramework>" not in project:
         raise ValueError("Unexpected native test target framework")
-    if b'Include="coverlet.collector" Version="10.1.0"' not in project:
+    if b'Include="coverlet.collector" Version="10.1.1"' not in project:
         raise ValueError("Unexpected native collector version")
     receipt = {"schemaVersion": 1, "sourceSha": sha, "treeSha": tree,
                "runId": run, "attempt": attempt, "platform": "Windows",
-               "collectorVersion": "10.1.0", "filter": "Portability=CrossPlatform",
+               "collectorVersion": "10.1.1", "filter": "Portability=CrossPlatform",
                "producerCheckoutRoot": producer_root,
                "collectorReport": report, "identicalVSTestCopies": copies,
                "reportSha256": digest(raw), "trxSha256": digest(trx),

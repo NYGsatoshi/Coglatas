@@ -14,8 +14,6 @@ const SDK_IMAGE = 'mcr.microsoft.com/dotnet/sdk:11.0.100@sha256:65f3c7c6a25a239a
 const BASE = 'infra/compose/test/real-backend-smoke.yml';
 const OVERLAY = 'infra/compose/test/acceptance/logical-recovery-source.yml';
 const TARGET = 'infra/compose/test/logical-recovery-target.yml';
-const REPOSITORY = 'NYGsatoshi/Coglatas';
-const WORKFLOW_PREFIX = REPOSITORY + '/.github/workflows/licensed-real-backend-acceptance.yml@refs/heads/';
 const MAX_BYTES = 128 * 1024 * 1024;
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const reject = code => { const error = new Error('Synthetic logical recovery failed.'); error.code = code; throw error; };
@@ -32,13 +30,14 @@ export function disableSourceSeed(env) {
 }
 
 export function hostedContract(env, platform = process.platform, args = process.argv.slice(2)) {
+  const workflowPrefix = env.GITHUB_REPOSITORY + '/.github/workflows/licensed-real-backend-acceptance.yml@refs/heads/';
   require(platform === 'linux' && args.length === 0 && env.GITHUB_ACTIONS === 'true' &&
-    env.GITHUB_REPOSITORY === REPOSITORY && env.GITHUB_REPOSITORY_ID === '1261244608' &&
-    env.GITHUB_ACTOR === REPOSITORY.split('/')[0] && env.GITHUB_EVENT_NAME === 'workflow_dispatch' &&
+    env.GITHUB_REPOSITORY && env.GITHUB_REPOSITORY_ID === '1261244608' &&
+    env.GITHUB_ACTOR_ID === '285141121' && env.GITHUB_EVENT_NAME === 'workflow_dispatch' &&
     env.COGLATAS_LOGICAL_RECOVERY_SELECTED === '1' && env.GITHUB_RUN_ATTEMPT === '1' &&
     /^[1-9][0-9]{0,19}$/.test(env.GITHUB_RUN_ID ?? '') && /^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? '') &&
-    (env.GITHUB_WORKFLOW_REF ?? '').startsWith(WORKFLOW_PREFIX) &&
-    /^[A-Za-z0-9_./-]+$/.test((env.GITHUB_WORKFLOW_REF ?? '').slice(WORKFLOW_PREFIX.length)), 'HOST_CONTRACT');
+    (env.GITHUB_WORKFLOW_REF ?? '').startsWith(workflowPrefix) &&
+    /^[A-Za-z0-9_./-]+$/.test((env.GITHUB_WORKFLOW_REF ?? '').slice(workflowPrefix.length)), 'HOST_CONTRACT');
   require((!env.DOCKER_HOST || env.DOCKER_HOST === 'unix://' + SOCKET) &&
     (!env.DOCKER_CONTEXT || env.DOCKER_CONTEXT === 'default') && !env.DOCKER_TLS_VERIFY && !env.DOCKER_CERT_PATH, 'LOCAL_DOCKER');
   return { runId: env.GITHUB_RUN_ID, attempt: 1, sourceSha: env.GITHUB_SHA };
@@ -235,7 +234,7 @@ DO $capture$ DECLARE item record; value_count bigint; value_digest text; BEGIN
 SELECT coalesce(json_agg(json_build_array(schema_name,table_name,row_count,data_digest) ORDER BY schema_name COLLATE "C",table_name COLLATE "C"),'[]') FROM recovery_rows;
 COMMIT;`;
 
-const CATALOG_SQL = String.raw`
+export const CATALOG_SQL = String.raw`
 SELECT json_build_object(
  'relations',(SELECT coalesce(json_agg(json_build_array(n.nspname,c.relname,c.relkind,c.relrowsecurity,c.relforcerowsecurity,c.relreplident,c.reloptions,c.relacl::text,pg_get_userbyid(c.relowner)) ORDER BY n.nspname COLLATE "C",c.relname COLLATE "C"),'[]')
  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname !~ '^pg_' AND n.nspname<>'information_schema'),

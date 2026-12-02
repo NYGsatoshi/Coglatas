@@ -14,7 +14,8 @@ import urllib.request
 
 import sec_arch_reconcile as binding
 
-REPOSITORY = "NYGsatoshi/Coglatas"
+REPOSITORY = "Coglatate/Coglatas"
+REPOSITORY_ID = 1261244608
 WORKFLOW = ".github/workflows/main-build-artifacts.yml"
 REQUIRED_JOBS = ("Main .NET producer", "Main Test / Frontend / Security / Main Test",
                  "Main Test / Frontend / Security / Main Security")
@@ -81,7 +82,8 @@ def check_run(run: dict, candidate: str, run_id: int, attempt: int, now: datetim
                     run.get("event") == "push" and run.get("path") == WORKFLOW and
                     run.get("status") == "completed" and run.get("conclusion") == "success" and
                     repository.get("full_name") == REPOSITORY and head.get("full_name") == REPOSITORY and
-                    type(repository.get("id")) is int and repository["id"] > 0 and head.get("id") == repository["id"] and
+                    type(repository.get("id")) is int and repository["id"] == REPOSITORY_ID and
+                    type(head.get("id")) is int and head["id"] == REPOSITORY_ID and
                     type(run.get("workflow_id")) is int and run["workflow_id"] > 0,
                     "Live Main run candidate, workflow, attempt, origin or outcome differs.")
     binding.require(instant(run["created_at"]) <= instant(run["updated_at"]) <= now,

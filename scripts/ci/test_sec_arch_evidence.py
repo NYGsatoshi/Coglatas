@@ -418,7 +418,8 @@ class CaptureInvocationProcessTests(unittest.TestCase):
         source = Path(__file__).resolve().parent
         scripts = root / "scripts/ci"
         scripts.mkdir(parents=True)
-        for name in ("sec_arch_evidence.py", "sec_arch_assembly_binding.py", "sec_arch_http_theory_cases.py"):
+        for name in ("ci_safe_xml.py", "sec_arch_evidence.py", "sec_arch_assembly_binding.py",
+                     "sec_arch_http_theory_cases.py"):
             shutil.copyfile(source / name, scripts / name)
         (root / ".gitignore").write_text("artifacts/\n**/bin/\n", encoding="utf-8")
         for arguments in (("init",), ("config", "user.email", "capture@example.invalid"),
@@ -583,7 +584,7 @@ class ExecutionEvidenceTests(unittest.TestCase):
         result = observe(fixture())
         self.assertEqual("PASS", result["outcome"])
         self.assertEqual(sum(evidence.EXPECTED.values()), result["observedCaseCount"])
-        self.assertEqual(353, result["observedCaseCount"])
+        self.assertEqual(354, result["observedCaseCount"])
         self.assertEqual([], result["missingMethods"])
         for row in result["cases"]:
             expected = {"method", "caseDigest", "outcome"} | ({"verifierCaseId"} if row["method"] in evidence.THEORY_CASES else set())
@@ -613,14 +614,17 @@ class ExecutionEvidenceTests(unittest.TestCase):
                 if outcome == "missing":
                     self.assertIn(method, result["missingMethods"])
 
-    def test_unregistered_readonly_reconnect_reproduces_closed_catalogue_rejection(self):
-        method = evidence.PREFIX + "SecurityArchitectureSignalRReadOnlyReconnectTests.ReadOnlyReconnectRetainsReadsButDeniesThreadWriteUntilCurrentRoleRestoration"
+    def test_unregistered_native_probe_reproduces_closed_catalogue_rejection(self):
         root = fixture()
-        self.assertEqual(1, evidence.EXPECTED[method])
-        original_catalogue = {name: count for name, count in evidence.EXPECTED.items() if name != method}
-        with patch.object(evidence, "EXPECTED", original_catalogue):
-            with self.assertRaisesRegex(ValueError, "Unclassified or duplicate SEC-ARCH test case"):
-                observe(root)
+        for identity in ("SecurityArchitectureSignalRReadOnlyReconnectTests.ReadOnlyReconnectRetainsReadsButDeniesThreadWriteUntilCurrentRoleRestoration",
+                         "SecurityArchitectureRlsSurveyFixtureTests.SeedBuildsSeparateValidSurveyAndOrdinaryFormGraphs"):
+            with self.subTest(identity=identity):
+                method = evidence.PREFIX + identity
+                self.assertEqual(1, evidence.EXPECTED[method])
+                original_catalogue = {name: count for name, count in evidence.EXPECTED.items() if name != method}
+                with patch.object(evidence, "EXPECTED", original_catalogue):
+                    with self.assertRaisesRegex(ValueError, "Unclassified or duplicate SEC-ARCH test case"):
+                        observe(root)
 
     def test_readonly_reconnect_mapping_preserves_missing_skipped_failed_and_error_outcomes(self):
         method = evidence.PREFIX + "SecurityArchitectureSignalRReadOnlyReconnectTests.ReadOnlyReconnectRetainsReadsButDeniesThreadWriteUntilCurrentRoleRestoration"
@@ -642,7 +646,7 @@ class ExecutionEvidenceTests(unittest.TestCase):
                 recalculate(root)
                 result = observe(root)
                 self.assertEqual(expected, result["outcome"])
-                self.assertEqual(353, result["requiredCaseCount"])
+                self.assertEqual(354, result["requiredCaseCount"])
                 if outcome == "missing":
                     self.assertIn(method, result["missingMethods"])
                 else:
