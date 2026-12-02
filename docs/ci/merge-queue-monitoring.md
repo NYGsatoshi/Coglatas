@@ -1,0 +1,98 @@
+# Merge queue monitoring and decision runbook
+
+Status: draft implementation for [MQ-09](https://github.com/Coglatate/Coglatas/issues/2454), not final operational qualification. Parent: [#2445](https://github.com/Coglatate/Coglatas/issues/2445). This procedure depends on the MQ-02 collector in [#2499](https://github.com/Coglatate/Coglatas/pull/2499). See [collector contract](merge-queue-metrics.md) for schema, attribution, and exit codes.
+
+## Ownership and inputs
+
+A CI maintainer owns read-only collection and evidence reconciliation. A separately authorized repository administrator owns any reviewed ruleset change or rollback; do not grant that authority to this collector or to merge-group jobs. Use Python 3.10+, Ruby's standard YAML/JSON libraries for live collection, and the existing environment credential mechanism. Supply read access to Actions, Checks, Contents, PRs/timelines, and effective branch rules. Never store tokens or raw logs in reports.
+
+Pin the collector source before comparing windows. The initial collector commit is `bc8a51b1ba3c06facd184f77ae3e3280d0f6a495`. Record both captured collector and replay analysis revisions, exact UTC intervals, scan starts, capture times, effective ruleset observation time, adopted changes and known runner capacity. Use a detached checkout or separate worktree, not a direct change to Main.
+
+## Reproduce the two historical windows
+
+The following bounded intervals reproduce the observation scopes from MQ-02 and the post-#2496 MQ-03 checkpoint. These are **historical, unmatched observations**, not a baseline/candidate trial for the unmerged MQ-03–MQ-06 changes. Live recapture can differ due to retention, newly visible timelines or policy changes; use the original sanitized captures for byte-identical replay.
+
+```sh
+git worktree add --detach /tmp/coglatas-mq-collector bc8a51b1ba3c06facd184f77ae3e3280d0f6a495
+cd /tmp/coglatas-mq-collector
+mkdir -p /tmp/mq-monitor/baseline /tmp/mq-monitor/post-2496
+python3 -B scripts/ci/collect-merge-queue-metrics.py \
+  --repository Coglatate/Coglatas --branch main \
+  --from 2026-12-01T04:00:00Z --to 2026-12-01T05:00:00Z \
+  --scan-from 2026-12-01T04:00:00Z \
+  --snapshot-out /tmp/mq-monitor/baseline/capture.json \
+  --json-out /tmp/mq-monitor/baseline/report.json \
+  --markdown-out /tmp/mq-monitor/baseline/report.md
+python3 -B scripts/ci/collect-merge-queue-metrics.py \
+  --repository Coglatate/Coglatas --branch main \
+  --from 2026-12-01T05:46:37Z --to 2026-12-01T06:46:37Z \
+  --scan-from 2026-12-01T05:46:37Z \
+  --snapshot-out /tmp/mq-monitor/post-2496/capture.json \
+  --json-out /tmp/mq-monitor/post-2496/report.json \
+  --markdown-out /tmp/mq-monitor/post-2496/report.md
+```
+
+Run each command independently and retain its exit code: 0 means no detected completeness errors in the requested scope, 2 means incomplete/conflicting evidence, and 1 means invalid or fatal processing. Do not discard an exit-2 report or silently count it as complete. For future comparisons use an earlier, justified scan start to cover boundary-crossing runs/episodes, preferably the same observation duration and matching route/runner/cache conditions. Use ended windows only.
+
+Original inputs: [MQ-02 baseline](../verification/merge-queue-baseline/README.md) and [post-#2496 package](https://github.com/Coglatate/Coglatas/blob/4b754a13063b141a0915a451a0aa84b15643d1ff/docs/verification/merge-queue-post-2496/README.md). Replay their retained capture files using the pinned collector:
+
+```sh
+python3 -B scripts/ci/collect-merge-queue-metrics.py \
+  --replay /absolute/path/to/original-capture.json \
+  --json-out /tmp/mq-monitor/replay.json \
+  --markdown-out /tmp/mq-monitor/replay.md
+```
+
+Compare with the original report using `cmp` for each output; do not overwrite retained originals. Archive sanitized captures, reports, output digests, source pin and run/check links in a reviewed verification directory or link them in #2445. Review immediately after an adopted change's first attributable landing, and again once a comparable backlogged cohort exists. Review immediately on a correctness incident.
+
+## Reporting checklist
+
+For each window retain:
+
+- Observation completeness, earliest/latest timestamps, scan boundary, group/landing counts, unattributed episodes and exclusions, route mix, runner classes, cache conditions and available backlog evidence.
+- Queue wait and time-to-land p50/p95, time-to-first-green p50/p95, candidate rebuilds, same-SHA retries, cancellations, timeout removals, and missing/stale or wrong-producer check evidence.
+- Execution minutes by PR, merge-group, and Main push, plus total per attributable landing; include clipped boundaries and incomplete work. These are execution minutes, not billed minutes.
+- Backlogged throughput only if backlog is independently observed. Show zero denominators as unavailable. Keep unmatched cohorts separate; the current collector does not capture route outputs, queue depth or cache hit/miss logs.
+- Exact check provenance: all six registered contexts, successful applicable checks, app 15368, workflow/job and candidate SHA. A report's first-green observation does not override a subsequent failed result.
+
+The baseline reported seven candidates (six green, one failed), three attributable landings, p50/p95 first green 402/1,968 s. The post-#2496 hour observed one candidate and one attributable landing, first green 1,561 s and 628.85 summed execution minutes across phases; an additional boundary landing is unattributed. Different sample sizes, route and conditions prohibit a causal speedup claim. Targets of ten minutes, 30% cost reduction and 2–3x backlogged throughput are evaluation targets only.
+
+## Experiment ledger
+
+Record actual matched observations and keep/revert decisions here or in a linked reviewed evidence package. Current states are provisional.
+
+| Work package | Hypothesis / candidate | Evidence still required | Rollback reference |
+| --- | --- | --- | --- |
+| MQ-03 #2448 | #2496, #2500: isolate distinct candidate SHAs without losing PR supersession | Hosted overlapping candidate comparison, cancellation accounting | Focused revert of the affected concurrency change; preserve required gates |
+| MQ-04 #2449 | #2501: conservative whole-group routing and fail-closed gates | Native group and matched route comparison | Restore safe routing or full applicable validation |
+| MQ-05 #2450 | #2503: measure frontend test identities and timing before changing execution layout | Matched critical-path and failure-propagation evidence | Revert only observation or selected optimization; preserve suite |
+| MQ-06 #2451 | #2504: verify same-run Security build reuse | Matched cold/warm, failure injection, independent review and native group; #2506 is separate dependency remediation | Restore independent Security build path using reviewed candidate revert |
+| MQ-07 #2452 | One justified policy field trial or measured no-change | Effective rules, authorization, prior settings, before/after and reversal | Same-ID administrator procedure from MQ-07; no trial yet |
+| MQ-08 #2453 | Remove only proven landed-Main duplicate work | Source-bound consumer mapping and matched phase comparison | Restore original Main producer/validation path |
+
+Do not mark a row adopted merely because PR checks pass. Record immutable source, baseline/candidate capture IDs, scope, coverage controls, matched sample sizes, actual outcomes, tradeoffs, decision owner, and rollback evidence. Unmatched or absent data leaves the live comparison open.
+
+## Operational response and replay exercises
+
+- Confirmed wrong candidate/producer acceptance, omitted applicable validation, or erroneous cancellation of a live candidate: stop further enrollment of affected changes using the authorized maintainer process, retain the original evidence, identify affected SHAs/runs and use the reviewed rollback path. Do not bypass a check or reuse old success. Verify a fresh exact candidate.
+- Missing or conflicting check evidence is an investigation blocker, not automatic proof of a product correctness incident. Reconcile independent event, job, check and timeline records before classification.
+- Latency or cost regression: compare matched populations against the declared criterion and revert if unacceptable. Record both favorable and unfavorable evidence.
+- Sparse/empty or incomplete collection: retain observations and explicit unknowns, do not promote unmeasured results.
+
+Run the existing offline tests and replay healthy and empty fixtures:
+
+```sh
+python3 -B scripts/ci/test-merge-queue-metrics.py
+python3 -B scripts/ci/collect-merge-queue-metrics.py \
+  --replay scripts/ci/fixtures/merge-queue/landed.json \
+  --json-out /tmp/mq-monitor/healthy.json --markdown-out /tmp/mq-monitor/healthy.md
+python3 -B scripts/ci/collect-merge-queue-metrics.py \
+  --replay scripts/ci/fixtures/merge-queue/empty.json \
+  --json-out /tmp/mq-monitor/empty.json --markdown-out /tmp/mq-monitor/empty.md
+```
+
+Healthy should show one attributable landing and six successful registered checks; empty should show no observations and undefined ratios as unavailable. For an incident exercise use a **synthetic copy** of the landed capture with one registered check and its matching job marked failed while the timeline still claims a landing. Reconcile the contradictory evidence: the result must not be treated as a qualified green candidate. Never alter the retained fixture or live evidence. The automated incident classification/replay and its observed outputs remain open in this draft; do not mark MQ-09 complete until all three exercises have been executed and reviewed.
+
+## Final landing and closeout
+
+After adopted changes are integrated, capture one actual reviewed PR from enqueue to landed Main. Link PR, candidate SHA/ref, group run and attempt, six registered check-run URLs, applicable receipt evidence, final landed SHA and Main runs. If candidate and landed SHA differ, preserve both and verify the join rather than assuming tree equivalence transfers checks. Confirm effective rules and review policy. Publish the final matched comparison, keep/revert decisions and known residual gaps in #2445. Leave MQ-09 and the parent open until the actual landing and required decision evidence exist.
