@@ -1,7 +1,7 @@
 /** Offline reference observation comparison; never a required-check verdict. */
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { identityKey, readEvidenceJson, validateObservation } from '../../tests/ui/frontend-execution-evidence.mjs';
+import { compareCodeUnits, identityKey, readEvidenceJson, validateObservation } from '../../tests/ui/frontend-execution-evidence.mjs';
 
 const METADATA = ['sourceSha', 'frontendBuildSha', 'runId', 'runAttempt', 'jobKey'];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -69,9 +69,9 @@ export function compareObservations(reference, candidate, expected) {
   const after = new Map(right.discovery.tests.map((row) => [identityKey(row), row]));
   const beforeExec = new Map(left.execution.tests.map((row) => [identityKey(row), row]));
   const afterExec = new Map(right.execution.tests.map((row) => [identityKey(row), row]));
-  const removed = [...before.keys()].filter((id) => !after.has(id)).sort();
-  const added = [...after.keys()].filter((id) => !before.has(id)).sort();
-  const common = [...before.keys()].filter((id) => after.has(id)).sort();
+  const removed = [...before.keys()].filter((id) => !after.has(id)).sort(compareCodeUnits);
+  const added = [...after.keys()].filter((id) => !before.has(id)).sort(compareCodeUnits);
+  const common = [...before.keys()].filter((id) => after.has(id)).sort(compareCodeUnits);
   const declarationDrift = common.filter((id) => {
     const a = before.get(id), b = after.get(id);
     return a.declaredExpectedStatus !== b.declaredExpectedStatus

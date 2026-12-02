@@ -346,3 +346,27 @@ void test('reference comparator CLI retains differences and rejects invalid file
     assert.equal(result.stdout, '');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+void test('reference comparison publishes deterministic identity drift in code-unit order', () => {
+  const { reference, candidate, expected } = referencePair();
+  const identityRows = (hashes) => hashes.map((hash) => ({
+    ...identity('chromium-desktop'), testIdSha256: hash.repeat(64),
+    declaredExpectedStatus: 'passed', declaredSkipReasonSha256s: [],
+  }));
+  const replaceDesktop = (value, hashes) => {
+    const declarations = identityRows(hashes);
+    value.discovery.tests = [...declarations, value.discovery.tests[1]];
+    value.discovery.rosterSha256 = sha256(JSON.stringify(value.discovery.tests));
+    value.execution.tests = [...declarations.map(({ testIdSha256, projectName, repeatEachIndex }) => ({
+      testIdSha256, projectName, repeatEachIndex, outcome: 'expected', finalExpectedStatus: 'passed',
+      attempts: [attempt()],
+    })), value.execution.tests[1]];
+  };
+  replaceDesktop(reference, ['1', 'a', 'b']);
+  replaceDesktop(candidate, ['2', '3', 'b']);
+  const result = compareObservations(reference, candidate, expected);
+  const key = (hash) => 'chromium-desktop:0:' + hash.repeat(64);
+  assert.equal(result.status, 'execution_drift');
+  assert.deepEqual(result.removed, [key('1'), key('a')]);
+  assert.deepEqual(result.added, [key('2'), key('3')]);
+});
