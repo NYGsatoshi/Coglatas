@@ -805,8 +805,8 @@ repo="$tmp_root/control-path"
 init_repo "$repo" Projects
 printf 'base\n' > "$repo/README.md"
 base="$(commit_all "$repo" base)"
-printf 'ambiguous\n' > "$repo/"
-new\npath'
+control_name="$(printf 'new\npath')"
+printf 'ambiguous\n' > "$repo/$control_name"
 head="$(commit_all "$repo" control-character)"
 output="$(route_repo "$repo" "$base" "$head")"
 assert_eq unknown-diff-run-all "$(value_of "$output" functional_reason)" "ambiguous path runs all"
