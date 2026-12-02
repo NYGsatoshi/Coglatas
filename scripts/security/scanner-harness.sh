@@ -214,13 +214,21 @@ import sys
 categories = ("io", "argument", "format", "invalid-operation", "null-reference",
               "unsupported", "cancellation", "other")
 counts = dict.fromkeys(categories, 0)
+phases = ("before-action", "form-validation", "csv-read", "preview-service", "response", "unknown")
+phase_counts = dict.fromkeys(phases, 0)
+phase_pattern = re.compile(r"^\s*Unhandled roster preview failure\. Phase: ([a-z-]+)\.\s*$")
 pattern = re.compile(r"^\s*Unhandled survey failure\. Category: ([a-z-]+)\. TraceId: [A-Za-z0-9:.-]{1,128}\s*$")
 for line in sys.stdin:
     match = pattern.fullmatch(line)
     if match is not None and match.group(1) in counts:
         counts[match.group(1)] += 1
+    phase_match = phase_pattern.fullmatch(line)
+    if phase_match is not None and phase_match.group(1) in phase_counts:
+        phase_counts[phase_match.group(1)] += 1
 for category in categories:
     print(f"AQ_FAILURE_CATEGORY {category}={counts[category]}")
+for phase in phases:
+    print(f"AQ_ROSTER_PREVIEW_FAILURE_PHASE {phase}={phase_counts[phase]}")
 '
 }
 
