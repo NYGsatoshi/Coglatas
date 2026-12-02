@@ -12,6 +12,7 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 from merge_queue_metrics import analyze, render_markdown
+from merge_queue_monitoring import assess
 
 
 FIXTURES = Path(__file__).with_name("fixtures") / "merge-queue"
@@ -738,6 +739,90 @@ class CliReplayTests(unittest.TestCase):
             result, json_path, _ = self.replay(directory, source, "conflict")
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertFalse(json.loads(json_path.read_text())["coverage"]["complete"])
+
+
+
+class MonitoringReplayTests(unittest.TestCase):
+    def test_healthy_and_empty_replay(self):
+        healthy = assess(fixture())
+        self.assertEqual(healthy["status"], "observed_green_before_landing")
+        self.assertEqual(len(healthy["landings"][0]["checks"]), 6)
+        self.assertEqual(assess(fixture("empty"))["status"], "no_landing_observed")
+
+    def test_failed_required_check_and_landing_remain_visible(self):
+        snapshot = fixture()
+        snapshot["runs"][0]["conclusion"] = "failure"
+        snapshot["jobs"][2]["conclusion"] = "failure"
+        snapshot["check_runs"][2]["conclusion"] = "failure"
+        original = copy.deepcopy(snapshot)
+        result = assess(snapshot)
+        self.assertEqual(result["status"], "observed_non_green_landing")
+        self.assertEqual(result["landings"][0]["landed_sha"], GROUP_SHA)
+        self.assertEqual(result, assess(snapshot))
+        self.assertEqual(snapshot, original)
+
+    def test_failure_before_landing_cannot_reuse_first_green(self):
+        snapshot = fixture()
+        add_rerun(snapshot, conclusion="failure", start="04:01:11", end="04:01:19")
+        self.assertEqual(find_group(analyze(snapshot))["first_green_at"], "2026-12-01T04:01:10Z")
+        self.assertEqual(assess(snapshot)["status"], "observed_non_green_landing")
+
+    def test_failure_after_landing_does_not_rewrite_past_evidence(self):
+        snapshot = fixture()
+        add_rerun(snapshot, conclusion="failure")
+        self.assertEqual(find_group(analyze(snapshot))["status"], "failed")
+        self.assertEqual(assess(snapshot)["status"], "observed_green_before_landing")
+
+    def test_missing_or_wrong_producer_remains_an_investigation(self):
+        for mismatch in ("missing", "app", "sha"):
+            with self.subTest(mismatch=mismatch):
+                snapshot = fixture()
+                if mismatch == "missing":
+                    snapshot["check_runs"].pop(0)
+                elif mismatch == "app":
+                    snapshot["check_runs"][0]["app"]["id"] = 1
+                else:
+                    snapshot["check_runs"][0]["head_sha"] = "f" * 40
+                self.assertEqual(assess(snapshot)["status"], "investigation_required")
+
+    def test_equal_timestamps_do_not_prove_ordering(self):
+        snapshot = fixture()
+        snapshot["jobs"][-1]["completed_at"] = snapshot["pull_requests"][0]["merged_at"]
+        snapshot["check_runs"][-1]["completed_at"] = snapshot["pull_requests"][0]["merged_at"]
+        self.assertEqual(assess(snapshot)["status"], "investigation_required")
+
+    def test_different_landed_sha_remains_unattributed(self):
+        snapshot = fixture()
+        snapshot["pull_requests"][0]["merge_commit_sha"] = "d" * 40
+        snapshot["timeline"][2]["commit_id"] = "d" * 40
+        self.assertEqual(assess(snapshot)["status"], "investigation_required")
+
+    def test_incomplete_empty_capture_is_not_healthy(self):
+        snapshot = fixture("empty")
+        snapshot["coverage"].update(complete=False, errors=[{"endpoint": "actions/runs", "status": 403}])
+        self.assertEqual(assess(snapshot)["status"], "investigation_required")
+
+    def test_cli_reports_distinct_incident_and_empty_exit_codes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "incident.json"
+            snapshot = fixture()
+            snapshot["runs"][0]["conclusion"] = "failure"
+            snapshot["jobs"][2]["conclusion"] = "failure"
+            snapshot["check_runs"][2]["conclusion"] = "failure"
+            source.write_text(json.dumps(snapshot), encoding="utf-8")
+            entrypoint = Path(__file__).with_name("merge_queue_monitoring.py")
+            for path, code, state in (
+                (FIXTURES / "landed.json", 0, "observed_green_before_landing"),
+                (FIXTURES / "empty.json", 0, "no_landing_observed"),
+                (source, 3, "observed_non_green_landing"),
+            ):
+                with self.subTest(state=state):
+                    result = subprocess.run(
+                        [sys.executable, "-B", str(entrypoint), "--capture", str(path)],
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertEqual(json.loads(result.stdout)["status"], state)
 
 
 if __name__ == "__main__":

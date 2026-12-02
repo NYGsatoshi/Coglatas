@@ -91,7 +91,23 @@ python3 -B scripts/ci/collect-merge-queue-metrics.py \
   --json-out /tmp/mq-monitor/empty.json --markdown-out /tmp/mq-monitor/empty.md
 ```
 
-Healthy should show one attributable landing and six successful registered checks; empty should show no observations and undefined ratios as unavailable. For an incident exercise use a **synthetic copy** of the landed capture with one registered check and its matching job marked failed while the timeline still claims a landing. Reconcile the contradictory evidence: the result must not be treated as a qualified green candidate. Never alter the retained fixture or live evidence. The automated incident classification/replay and its observed outputs remain open in this draft; do not mark MQ-09 complete until all three exercises have been executed and reviewed.
+Healthy should show one attributable landing and six successful registered checks; empty should show no observations and undefined ratios as unavailable. The added landing diagnostic evaluates the exact candidate using the collector's provenance evaluator with a cutoff **strictly before** the observed landing timestamp. This separates a failure before landing from a later rerun, and does not treat equal timestamps as proof of ordering. The original collector's attribution and cost metrics remain unchanged.
+
+```sh
+python3 -B scripts/ci/merge_queue_monitoring.py \
+  --capture scripts/ci/fixtures/merge-queue/landed.json
+python3 -B scripts/ci/merge_queue_monitoring.py \
+  --capture scripts/ci/fixtures/merge-queue/empty.json
+```
+
+| Diagnostic status | Meaning | Exit |
+| --- | --- | --- |
+| observed_green_before_landing | Six registered checks observed successful before each attributed landing | 0 |
+| no_landing_observed | No landing observed in the requested complete collection scope | 0 |
+| investigation_required | Missing/ambiguous evidence, incomplete collection or unattributed landing | 2 |
+| observed_non_green_landing | At least one attributed landing with failed or cancelled registered check evidence before landing | 3 |
+
+Exit 1 denotes invalid input or fatal processing. Exit 0 does **not** authorize merging or establish full policy compliance. Verify actual event history, policy, required checks and evidence independently; do not infer a confirmed live correctness incident solely from a capture. Preserve the diagnostic output and exit status. The automated tests create a synthetic copy with a failed required job/check while the timeline still claims a landing, plus pre/post-landing retry, wrong/missing provenance, equal timestamps, different squash SHA and incomplete empty controls. Never alter retained live evidence. Hosted execution and independent review of these tests remain required before MQ-09 closure.
 
 ## Final landing and closeout
 
