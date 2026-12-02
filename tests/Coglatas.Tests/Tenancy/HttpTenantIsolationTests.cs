@@ -6,9 +6,11 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Coglatas.Application;
+using Coglatas.Application.Announcements;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
+using Coglatas.Application.Files;
 using Coglatas.Application.Notifications;
 using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Entities;
@@ -1494,6 +1496,32 @@ public sealed class HttpTenantIsolationTests
     }
 
     [Fact]
+    public async Task AttachmentDetailRedactsConfidentialMetadataForAnAuthorizedReader()
+    {
+        await using var app = await HttpTenantIsolationTestApp.CreateAsync();
+        var data = app.Data;
+        var attachment = await app.GetAttachmentForFileAsync(data.TenantA, data.FileA.Id);
+        Assert.NotEqual(data.CrossTenantUser.Id, attachment.UploadedByUserId);
+
+        using var response = await app.SendAsync(data.CrossTenantUser, data.TenantA.Slug, $"/api/attachments/{attachment.Id:D}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var detail = await response.Content.ReadFromJsonAsync<AttachmentResponse>();
+        Assert.NotNull(detail);
+        Assert.Equal(attachment.Id, detail.Id);
+        Assert.Equal(data.FileA.Id, detail.FileObjectId);
+        Assert.Equal(attachment.OwnerId, detail.OwnerId);
+        Assert.Equal(data.FileA.SizeBytes, detail.FileSize);
+        Assert.Equal("[redacted:file]", detail.OriginalFileName);
+        Assert.Null(detail.UploadedByUserId);
+
+        using var denied = await app.SendAsync(data.CrossTenantUser, data.TenantB.Slug, $"/api/attachments/{attachment.Id:D}");
+        Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
+        using var error = JsonDocument.Parse(await denied.Content.ReadAsStringAsync());
+        Assert.Equal("Attachment not found.", error.RootElement.GetProperty("error").GetString());
+    }
+
+    [Fact]
     public async Task FileDownloadResponsesUsePrivateCacheHeaders()
     {
         await using var app = await HttpTenantIsolationTestApp.CreateAsync();
@@ -2122,7 +2150,13 @@ public sealed class HttpTenantIsolationTests
         var data = app.Data;
         var path = $"/api/me/workspaces/{data.WorkspaceA.Id:D}/task-notification-preferences";
 
-        foreach (var invalid in new[] { "00:01", "23:59", "24:00" })
+        foreach (var invalid in new[]
+                 {
+                     "", "0:00", "000:00", "00-00",
+                     "a0:00", "0a:00", "00:a0", "00:0a",
+                     "24:00", "99:00", "00:46", "00:59",
+                     "00:01", "23:59"
+                 })
         {
             using var content = JsonContent($$"""{"deadlineDigestLocalTime":"{{invalid}}","expectedVersion":1}""");
             using var response = await app.SendAsync(data.TenantAMember, data.TenantA.Slug, path, HttpMethod.Patch, content);
@@ -4673,6 +4707,17 @@ public sealed class HttpTenantIsolationTests
         using var detail = JsonDocument.Parse(detailJson);
         var root = detail.RootElement;
         AssertDetailAggregateShape(root, data);
+        using (var fileResponse = await app.SendAsync(data.TenantAOwner, data.TenantA.Slug, $"/api/tasks/{data.TaskA.Id:D}/files"))
+        {
+            Assert.Equal(HttpStatusCode.OK, fileResponse.StatusCode);
+            using var filePage = JsonDocument.Parse(await fileResponse.Content.ReadAsStringAsync());
+            var embeddedFiles = root.GetProperty("files");
+            var file = Assert.Single(embeddedFiles.GetProperty("items").EnumerateArray());
+            Assert.Equal(data.FileA.Id, file.GetProperty("fileObjectId").GetGuid());
+            Assert.Equal("[redacted:file]", file.GetProperty("fileName").GetString());
+            Assert.True(JsonElement.DeepEquals(filePage.RootElement, embeddedFiles));
+        }
+
         var taskVersion = root.GetProperty("task").GetProperty("version").GetInt64();
         Assert.True(taskVersion > 0);
         controls.Observe(detailResponse, route, "AUTHORIZED_SAME_SCOPE", HttpStatusCode.OK,
@@ -5082,7 +5127,8 @@ public sealed class HttpTenantIsolationTests
     [Trait("Scope", "TaskV1PR07B")]
     public async Task RevokedMemberIsExcludedFromMentionCandidatesAndDirectMentions()
     {
-        await using var app = await HttpTenantIsolationTestApp.CreateAsync();
+        using var logs = new CapturingRequestLoggerProvider();
+        await using var app = await HttpTenantIsolationTestApp.CreateAsync(loggerProvider: logs);
         var data = app.Data;
         Guid commentId;
         long commentVersion;
@@ -5116,15 +5162,48 @@ public sealed class HttpTenantIsolationTests
         using (var create = JsonContent($$"""{"bodyPlainText":"{{mentionBody}}","isImportant":false}"""))
         using (var response = await app.SendAsync(data.TenantAOwner, data.TenantA.Slug, $"/api/tasks/{data.TaskA.Id:D}/comments", HttpMethod.Post, create))
         {
+            // Publish only a finite failure class; never render exception text or request data.
+            Assert.Empty(MentionFailureClasses(logs));
             await AssertTaskErrorAsync(response, HttpStatusCode.BadRequest, "TASK_MENTION_NOT_ELIGIBLE");
         }
 
         using (var update = JsonContent($$"""{"bodyPlainText":"please review {{mentionBody}}","isImportant":false,"expectedVersion":{{commentVersion}}}"""))
         using (var response = await app.SendAsync(data.TenantAOwner, data.TenantA.Slug, $"/api/task-comments/{commentId:D}", HttpMethod.Patch, update))
         {
+            // Publish only a finite failure class; never render exception text or request data.
+            Assert.Empty(MentionFailureClasses(logs));
             await AssertTaskErrorAsync(response, HttpStatusCode.BadRequest, "TASK_MENTION_NOT_ELIGIBLE");
         }
     }
+
+    [Theory]
+    [InlineData("regex", "REGEX_TIMEOUT")]
+    [InlineData("other", "OTHER_LOGGED_EXCEPTION")]
+    [InlineData("wrapped", "OTHER_LOGGED_EXCEPTION")]
+    public void MentionFailureDiagnosticsRenderOnlyFiniteExceptionClasses(string kind, string expected)
+    {
+        using var logs = new CapturingRequestLoggerProvider();
+        Exception exception = kind switch
+        {
+            "regex" => new System.Text.RegularExpressions.RegexMatchTimeoutException("private diagnostic sample"),
+            "wrapped" => new InvalidOperationException("private diagnostic sample",
+                new System.Text.RegularExpressions.RegexMatchTimeoutException("private nested sample")),
+            _ => new InvalidOperationException("private diagnostic sample")
+        };
+        logs.CreateLogger(nameof(MentionFailureDiagnosticsRenderOnlyFiniteExceptionClasses))
+            .LogError(exception, "private formatted sample");
+
+        var failure = Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => Assert.Empty(MentionFailureClasses(logs)));
+        Assert.Contains(expected, failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("private diagnostic sample", failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("private nested sample", failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("private formatted sample", failure.Message, StringComparison.Ordinal);
+    }
+
+    // Keep only finite labels in assertion output; cumulative logs do not attribute a failing request.
+    private static IEnumerable<string> MentionFailureClasses(CapturingRequestLoggerProvider logs) =>
+        logs.Entries.Where(row => row.Exception is not null).Select(row =>
+            row.Exception is System.Text.RegularExpressions.RegexMatchTimeoutException ? "REGEX_TIMEOUT" : "OTHER_LOGGED_EXCEPTION");
 
     private static async Task AssertPrivateMessagingErrorAsync(HttpResponseMessage response, string expected)
     {
@@ -6011,6 +6090,14 @@ public sealed class HttpTenantIsolationTests
             return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { messages, notifications, outbox })));
         }
 
+        public async Task<Attachment> GetAttachmentForFileAsync(Tenant tenant, Guid fileObjectId)
+        {
+            await using var scope = App.Services.CreateAsyncScope();
+            scope.ServiceProvider.GetRequiredService<CurrentTenantService>().SetTenant(tenant.Id, tenant.Slug);
+            var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            return await dbContext.Attachments.AsNoTracking().SingleAsync(row => row.FileObjectId == fileObjectId);
+        }
+
         public async Task<string> GetFileMutationDigestAsync(Guid tenantId, string tenantSlug)
         {
             await using var scope = App.Services.CreateAsyncScope();
@@ -6393,8 +6480,8 @@ public sealed class HttpTenantIsolationTests
                 .Select(row => new { row.Id, row.Action }).Take(101).ToArrayAsync();
             var outbox = await db.OutboxEvents.IgnoreQueryFilters().AsNoTracking().OrderBy(row => row.Id)
                 .Select(row => new { row.Id, row.PayloadJson, row.Status, row.AttemptCount }).Take(101).ToArrayAsync();
-            Assert.All(new[] { channels.Length, members.Length, channelMembers.Length, posts.Length,
-                threads.Length, audits.Length, outbox.Length }, count => Assert.InRange(count, 0, 100));
+            Assert.All([channels.Length, members.Length, channelMembers.Length, posts.Length,
+                threads.Length, audits.Length, outbox.Length], count => Assert.InRange(count, 0, 100));
             return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
                 new { channels, members, channelMembers, posts, threads, audits, outbox })));
         }
@@ -6469,15 +6556,16 @@ public sealed class HttpTenantIsolationTests
             services.AddScoped<IEventRepository, EventRepository>();
             services.AddScoped<IFormRepository, FormRepository>();
             services.AddScoped<IFileRepository, FileRepository>();
-            services.AddScoped<Coglatas.Application.Files.IFileAccessGrantRepository, FileAccessGrantRepository>();
+            services.AddScoped<IFileAccessGrantRepository, FileAccessGrantRepository>();
             services.AddScoped<IFileDownloadGrantRepository, FileDownloadGrantRepository>();
-            services.AddScoped<Coglatas.Application.Files.IFileSelectionSnapshotService, FileSelectionSnapshotService>();
+            services.AddScoped<IFileSelectionSnapshotService, FileSelectionSnapshotService>();
             services.AddScoped<IStudentRecordExportGrantRepository, StudentRecordExportGrantRepository>();
             services.AddScoped<ITenantPlanRepository, TenantPlanRepository>();
             services.AddScoped<IArtifactRepository, ArtifactRepository>();
             services.AddScoped<IPlanningRepository, PlanningRepository>();
             services.AddScoped<IUiShellRepository, UiShellRepository>();
             services.AddScoped<IAnnouncementRepository, AnnouncementRepository>();
+            services.AddScoped<IAnnouncementDistributionStore, AnnouncementDistributionStore>();
             services.AddScoped<Coglatas.Application.Realtime.IOutboxEventRepository, OutboxEventRepository>();
             services.AddScoped<Coglatas.Application.Realtime.ITransactionalOutbox, Coglatas.Application.Realtime.TransactionalOutbox>();
             services.AddScoped<IUnitOfWork, EfUnitOfWork>();

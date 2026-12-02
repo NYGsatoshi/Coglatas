@@ -26,13 +26,7 @@ public sealed class EventAuthorizationService(
     {
         if (activityEvent.Status == EventStatus.Draft)
         {
-            return activityEvent.CreatedByUserId == userId ||
-                await _scopeAuthorization.CanManageScopeAsync(
-                    userId,
-                    activityEvent.WorkspaceId,
-                    activityEvent.GroupId,
-                    activityEvent.ProjectId,
-                    cancellationToken);
+            return await CanManageEvent(userId, activityEvent, cancellationToken);
         }
 
         return await _scopeAuthorization.CanViewScopeAsync(
@@ -45,7 +39,7 @@ public sealed class EventAuthorizationService(
 
     public async Task<bool> CanManageEvent(Guid userId, ActivityEvent activityEvent, CancellationToken cancellationToken = default)
     {
-        return activityEvent.CreatedByUserId == userId ||
+        return (activityEvent.CreatedByUserId == userId && await CanAccessScope(userId, activityEvent, cancellationToken)) ||
             await _scopeAuthorization.CanManageScopeAsync(
                 userId,
                 activityEvent.WorkspaceId,

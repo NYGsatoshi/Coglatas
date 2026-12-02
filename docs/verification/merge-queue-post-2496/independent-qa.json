@@ -1,0 +1,131 @@
+{
+  "artifact_hashes": {
+    "capture.json": {
+      "bytes": 720632,
+      "sha256": "e4fe305e0aac223e72b5d906b3d5a972200bd8e769ada87fcfcb6f43fdc213fa"
+    },
+    "report.json": {
+      "bytes": 32332,
+      "sha256": "6717b4eeb8818749559f1863a54b900bd9e6758f734a413f30d50594a6541084"
+    },
+    "report.md": {
+      "bytes": 7079,
+      "sha256": "1a41743ab2b4cfd0b01e1474a94a39c5dc35f0d5df41cdd524bf3ae13597d033"
+    }
+  },
+  "boundary_jobs": 4,
+  "cancelled_minutes_by_phase": {
+    "push": 23.066667
+  },
+  "cancelled_runs": [
+    {
+      "event": "push",
+      "head_sha": "661fdd8d47291ccbd3913d77fc36b0fd0f0be0ff",
+      "jobs": 3,
+      "minutes": 29.516667,
+      "run_id": 46585437661,
+      "workflow": ".github/workflows/sonarcloud-ci.yml"
+    }
+  ],
+  "captured_jobs": 248,
+  "collection_request_counts": {
+    "attempt_job_pages": 70,
+    "check_run_pages": 2,
+    "commit_pull_association_pages": 2,
+    "effective_branch_rule_pages": 1,
+    "pull_request_listing": 1,
+    "pull_request_timelines": 5,
+    "total": 85,
+    "workflow_run_listing": 1,
+    "workflow_source_files": 3
+  },
+  "counted_jobs": 217,
+  "independent_arithmetic": "passed",
+  "outside_window_jobs": 4,
+  "packaging_verification": {
+    "capture_format": "JSON, with one record per line in nonempty top-level arrays",
+    "capture_json_value_equal_to_source": true,
+    "collector_commit": "bc8a51b1ba3c06facd184f77ae3e3280d0f6a495",
+    "collector_source_hash": "sha256:68b2a7e4c6253a42d45922a97d98dbacd958ba7e11ea018fe78774c6c67ebc31",
+    "json_report_byte_identical_to_source_and_both_replays": true,
+    "markdown_report_byte_identical_to_source_and_both_replays": true,
+    "offline_replay_exit_codes": [
+      0,
+      0
+    ],
+    "verification_scope": "Packaging and offline replay; independent runner arithmetic and check proof retained from the corrected source QA artifact"
+  },
+  "phases": [
+    {
+      "event": "merge_group",
+      "jobs": 22,
+      "minutes": 44.45
+    },
+    {
+      "event": "pull_request",
+      "jobs": 72,
+      "minutes": 88.7
+    },
+    {
+      "event": "push",
+      "jobs": 123,
+      "minutes": 495.7
+    }
+  ],
+  "policy_observed_at": "2026-12-01T07:56:29.286060Z",
+  "policy_timestamp_source": "connector-cache/index.json: public GitHub REST rule response observation time",
+  "required_check_proof": [
+    {
+      "available_at": "2026-12-01T05:54:23Z",
+      "context": "build-test",
+      "job_id": 142432859129,
+      "run_id": 46585859720
+    },
+    {
+      "available_at": "2026-12-01T06:16:08Z",
+      "context": "frontend-test",
+      "job_id": 142432309239,
+      "run_id": 46585859720
+    },
+    {
+      "available_at": "2026-12-01T05:53:47Z",
+      "context": "security-scan",
+      "job_id": 142432859080,
+      "run_id": 46585859720
+    },
+    {
+      "available_at": "2026-12-01T05:50:33Z",
+      "context": "publication-readiness",
+      "job_id": 142431475137,
+      "run_id": 46585859963
+    },
+    {
+      "available_at": "2026-12-01T05:57:16Z",
+      "context": "functional-fast",
+      "job_id": 142434318617,
+      "run_id": 46585859720
+    },
+    {
+      "available_at": "2026-12-01T05:50:34Z",
+      "context": "performance-fast",
+      "job_id": 142431587889,
+      "run_id": 46585859691
+    }
+  ],
+  "skipped_jobs": 27,
+  "source_artifact_hashes": {
+    "capture.json": {
+      "bytes": 1033314,
+      "sha256": "7ab5b267a766932dc3c7a39c17564208e5d3b588b14603f47ccf7bb7dd0d2108"
+    },
+    "report.json": {
+      "bytes": 32332,
+      "sha256": "6717b4eeb8818749559f1863a54b900bd9e6758f734a413f30d50594a6541084"
+    },
+    "report.md": {
+      "bytes": 7079,
+      "sha256": "1a41743ab2b4cfd0b01e1474a94a39c5dc35f0d5df41cdd524bf3ae13597d033"
+    }
+  },
+  "total_minutes": 628.85
+}
