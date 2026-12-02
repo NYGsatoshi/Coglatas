@@ -289,9 +289,10 @@ describe('AqManagement workspace navigation', () => {
     fixture.detectChanges();
     expect(root.querySelector('[role="status"]')).not.toBeNull();
     expect(root.textContent).not.toContain('SVG');
-    active.next({ items: [generated('pdf')] });
+    active.next({ items: [{ ...generated('pdf'), actorRef: 'operator-ref' }] });
     fixture.detectChanges();
     expect(root.textContent).toContain('PDF');
+    expect(root.textContent).toContain('operator-ref');
     expect(button('最初のページ')).toBeUndefined();
   });
 

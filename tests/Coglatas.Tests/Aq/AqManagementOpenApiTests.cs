@@ -115,8 +115,11 @@ public sealed class AqManagementOpenApiTests
         foreach (var path in new[] { "/api/v1/core/events/{eventId}/program-code/qr-history", "/api/v1/core/survey-campaigns/{campaignId}/qr-history" })
         {
             var history = paths.GetProperty(path).GetProperty("get").GetProperty("responses");
-            Assert.True(EnvelopeData(root, history, "200").TryGetProperty("items", out _));
-            Assert.True(EnvelopeData(root, history, "200").TryGetProperty("nextCursor", out _));
+            var historyData = EnvelopeData(root, history, "200");
+            var historyRow = Resolve(root, historyData.GetProperty("items").GetProperty("items")).GetProperty("properties");
+            Assert.True(historyRow.TryGetProperty("actorRef", out _));
+            Assert.True(historyRow.TryGetProperty("codeGenerationRefs", out _));
+            Assert.True(historyData.TryGetProperty("nextCursor", out _));
         }
         var programShare = paths.GetProperty("/api/v1/core/events/{eventId}/program-code/qr-share")
             .GetProperty("get").GetProperty("responses");
