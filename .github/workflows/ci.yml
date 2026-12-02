@@ -842,7 +842,17 @@ jobs:
         if: needs.frontend-build.outputs.frontend == 'true'
         run: bash scripts/ci/npm-ci-retry.sh frontend
 
+      - name: Test frontend execution evidence contracts
+        if: needs.frontend-build.outputs.frontend == 'true'
+        shell: bash
+        run: |
+          python3 -B scripts/ci/test-frontend-lane-evidence.py
+          python3 -B scripts/ci/test-frontend-execution-workflow.py
+          python3 -B scripts/ci/test-mvp-a-required-a11y-tests.py
+          node --test tests/ui/frontend-execution-evidence.node-test.mjs tests/ui/frontend-execution-reporter.node-test.mjs tests/ui/frontend-execution-collection.node-test.mjs
+
       - name: Run frontend checks in parallel
+        id: frontend-checks
         if: needs.frontend-build.outputs.frontend == 'true'
         shell: bash
         env:
@@ -853,7 +863,29 @@ jobs:
           FRONTEND_STORYBOOK: "false"
           FRONTEND_PLAYWRIGHT: ${{ needs.frontend-build.outputs.frontend_playwright }}
           COGLATAS_PLAYWRIGHT_REUSE_HOST_BUILD: "true"
+          COGLATAS_FRONTEND_EXECUTION_EVIDENCE: "1"
         run: bash scripts/ci/run-frontend-parallel.sh
+
+      - name: Validate frontend execution observations
+        id: collect-frontend-execution
+        if: always() && needs.frontend-build.outputs.frontend == 'true' && steps.frontend-checks.outcome != 'skipped'
+        env:
+          FRONTEND_BUILD: "false"
+          FRONTEND_UNIT: ${{ needs.frontend-build.outputs.frontend_unit }}
+          FRONTEND_ARCHITECTURE: ${{ needs.frontend-build.outputs.frontend_architecture }}
+          FRONTEND_LICENSE_GUARD: ${{ needs.frontend-build.outputs.frontend_license_guard }}
+          FRONTEND_STORYBOOK: "false"
+          FRONTEND_PLAYWRIGHT: ${{ needs.frontend-build.outputs.frontend_playwright }}
+        run: node scripts/ci/collect-frontend-execution.mjs
+
+      - name: Upload validated frontend execution observations
+        if: always() && steps.collect-frontend-execution.outcome == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: frontend-execution-observations
+          path: artifacts/frontend-execution-validated/*.json
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload browser artifacts on failure
         if: failure() && needs.frontend-build.outputs.frontend_playwright == 'true'
