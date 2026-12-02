@@ -152,7 +152,7 @@ public sealed class SecurityEvaluationPersistencePostgreSqlTests
                 await PostgreSqlMigrationTestDatabase.MigrateAsync(database, PreviousMigration);
                 Assert.Equal(73L, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database,
                     "SELECT count(*) FROM \"__EFMigrationsHistory\""));
-                var seed = await SeedAsync(database);
+                var seed = await SeedAsync(database, preSessionGeneration: true);
                 await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
                 await using (var fixture = new Fixture(database, seed))
                 {
@@ -536,7 +536,7 @@ public sealed class SecurityEvaluationPersistencePostgreSqlTests
             await scenario(fixture);
         });
 
-    private static async Task<Seed> SeedAsync(string database)
+    private static async Task<Seed> SeedAsync(string database, bool preSessionGeneration = false)
     {
         await using var context = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         var tenant = new Tenant { Name = "Security", Slug = "security" };
@@ -544,7 +544,10 @@ public sealed class SecurityEvaluationPersistencePostgreSqlTests
         var user = new User { Email = "owner@example.test", NormalizedEmail = "OWNER@EXAMPLE.TEST", DisplayName = "Owner", PasswordHash = "test-hash" };
         var reader = new User { Email = "reader@example.test", NormalizedEmail = "READER@EXAMPLE.TEST", DisplayName = "Reader", PasswordHash = "test-hash" };
         context.Tenants.AddRange(tenant, foreign);
-        context.Users.AddRange(user, reader);
+        if (preSessionGeneration)
+            await PostgreSqlMigrationTestDatabase.InsertPreSessionGenerationUsersAsync(context, user, reader);
+        else
+            context.Users.AddRange(user, reader);
         await context.SaveChangesAsync();
         var workspace = new Workspace { TenantId = tenant.Id, Name = "Security", Slug = "security", CreatedByUserId = user.Id };
         var foreignWorkspace = new Workspace { TenantId = foreign.Id, Name = "Foreign", Slug = "foreign", CreatedByUserId = user.Id };

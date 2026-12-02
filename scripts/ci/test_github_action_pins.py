@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from github_action_pins import validate_repository
+from github_action_pins import main, validate_repository
 
 
 PIN = "a" * 40
@@ -62,6 +64,24 @@ class GithubActionPinsTests(unittest.TestCase):
     def errors(self) -> list[str]:
         errors, _ = validate_repository(self.root, self.policy)
         return errors
+
+    def test_inventory_supports_runner_temp_outside_checkout(self) -> None:
+        with tempfile.TemporaryDirectory() as runner_temp:
+            output = Path(runner_temp) / "artifacts" / "inventory.json"
+            with patch.dict(os.environ, {"RUNNER_TEMP": runner_temp}), \
+                 patch("github_action_pins.validate_repository", return_value=([], [])):
+                self.assertEqual(main(["--root", str(self.root), "--inventory-out", str(output)]), 0)
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["uses"], [])
+
+    def test_inventory_rejects_unrelated_output_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as unrelated:
+            output = Path(unrelated) / "inventory.json"
+            with patch.dict(os.environ, {"RUNNER_TEMP": ""}), \
+                 patch("github_action_pins.validate_repository", return_value=([], [])), \
+                 self.assertRaises(SystemExit) as error:
+                main(["--root", str(self.root), "--inventory-out", str(output)])
+            self.assertEqual(error.exception.code, 2)
+            self.assertFalse(output.exists())
 
     def test_reviewed_full_sha_passes_required_workflow(self) -> None:
         self.write_workflow(

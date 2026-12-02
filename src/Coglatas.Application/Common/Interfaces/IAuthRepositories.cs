@@ -73,7 +73,11 @@ public interface IUnitOfWork
         CancellationToken cancellationToken = default) =>
         operation(cancellationToken);
 
-    /// <summary>Locks and refreshes the account inside a session issuance or role change transaction.</summary>
+    /// <summary>Checks the observed account under lock before refreshing it for session issuance.</summary>
+    Task<bool> LockCurrentAccountForSessionIssuanceAsync(User user, CancellationToken cancellationToken = default) =>
+        LockAndReloadAccountAsync(user, cancellationToken);
+
+    /// <summary>Locks and refreshes the account inside a role change transaction.</summary>
     Task<bool> LockAndReloadAccountAsync(User user, CancellationToken cancellationToken = default) =>
         Task.FromResult(true);
 

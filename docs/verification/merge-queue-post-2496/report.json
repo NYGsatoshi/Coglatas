@@ -1,0 +1,965 @@
+{
+  "analysis_revision": "sha256:68b2a7e4c6253a42d45922a97d98dbacd958ba7e11ea018fe78774c6c67ebc31",
+  "bottlenecks": {
+    "cache_state": "unavailable; cache hit/miss logs were not collected",
+    "latest_required_checks": [
+      {
+        "context": "frontend-test",
+        "head_sha": "a786a4225c7308733f0e2495f886d9d641260e63",
+        "seconds": 1561.0,
+        "status": "green"
+      }
+    ],
+    "observed_group_jobs": [
+      {
+        "name": ".NET build producer",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "API performance routing",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "CI preflight + route",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "Frontend build producer",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "LegacyNameGuard",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "PR Fast Functional domains / Functional authz-negative",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "PR Fast Functional domains / Functional collaboration",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "PR Fast Functional domains / Functional core",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "PR Fast Functional domains / Functional files",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "PR Fast Functional domains / functional-fast",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "PR Fast Functional domains / validate-selection",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "PR Functional runtime from shared artifacts",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "PR same-document actor replacement",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "ReSharper PR fast lane / ReSharper InspectCode / PR",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "build-test",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "frontend-test",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "functional-fast",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "osv-new-vulnerabilities",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "performance-fast",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "publication-readiness",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "security-scan",
+        "started_completed_jobs": 1
+      },
+      {
+        "name": "specification-contract",
+        "started_completed_jobs": 1
+      }
+    ],
+    "prerequisite_chains": [
+      {
+        "context": "frontend-test",
+        "delay_basis": "job start after all observed successful direct prerequisites; includes orchestration and scheduler delay",
+        "errors": [],
+        "gate_job": "frontend-test",
+        "head_sha": "a786a4225c7308733f0e2495f886d9d641260e63",
+        "nodes": [
+          {
+            "after_needs_completion_seconds": null,
+            "completed_at": "2026-12-01T05:50:47Z",
+            "conclusion": "success",
+            "job": "changes",
+            "job_id": 142431474195,
+            "name": "CI preflight + route",
+            "needs": [],
+            "observation": "observed",
+            "run_attempt": 1,
+            "run_id": 46585859720,
+            "started_at": "2026-12-01T05:50:10Z",
+            "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142431474195"
+          },
+          {
+            "after_needs_completion_seconds": 3.0,
+            "completed_at": "2026-12-01T05:52:10Z",
+            "conclusion": "success",
+            "job": "frontend-build",
+            "job_id": 142431746642,
+            "name": "Frontend build producer",
+            "needs": [
+              "changes"
+            ],
+            "observation": "observed",
+            "run_attempt": 1,
+            "run_id": 46585859720,
+            "started_at": "2026-12-01T05:50:50Z",
+            "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142431746642"
+          },
+          {
+            "after_needs_completion_seconds": 3.0,
+            "completed_at": "2026-12-01T06:16:08Z",
+            "conclusion": "success",
+            "job": "frontend-test",
+            "job_id": 142432309239,
+            "name": "frontend-test",
+            "needs": [
+              "frontend-build"
+            ],
+            "observation": "observed",
+            "run_attempt": 1,
+            "run_id": 46585859720,
+            "started_at": "2026-12-01T05:52:13Z",
+            "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142432309239"
+          }
+        ],
+        "workflow": ".github/workflows/ci.yml"
+      }
+    ],
+    "route_mix": "unavailable; observed job execution is listed without inferring route outputs",
+    "run_to_job_start": [
+      {
+        "job_id": 142442849827,
+        "name": "build-test",
+        "run_id": 46585438062,
+        "seconds": 1857.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585438062/job/142442849827"
+      },
+      {
+        "job_id": 142442849849,
+        "name": "frontend-test",
+        "run_id": 46585438062,
+        "seconds": 1857.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585438062/job/142442849849"
+      },
+      {
+        "job_id": 142442849850,
+        "name": "specification-contract",
+        "run_id": 46585438062,
+        "seconds": 1857.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585438062/job/142442849850"
+      },
+      {
+        "job_id": 142442849875,
+        "name": "security-scan",
+        "run_id": 46585438062,
+        "seconds": 1857.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585438062/job/142442849875"
+      },
+      {
+        "job_id": 142433398778,
+        "name": "PostgreSQL structural performance from main artifacts / PostgreSQL query regression gate",
+        "run_id": 46585438062,
+        "seconds": 495.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585438062/job/142433398778"
+      },
+      {
+        "job_id": 142448882642,
+        "name": "functional-fast",
+        "run_id": 46590053546,
+        "seconds": 485.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46590053546/job/142448882642"
+      },
+      {
+        "job_id": 142448729824,
+        "name": "PR Fast Functional domains / functional-fast",
+        "run_id": 46590053546,
+        "seconds": 464.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46590053546/job/142448729824"
+      },
+      {
+        "job_id": 142445540244,
+        "name": "functional-full",
+        "run_id": 46589144281,
+        "seconds": 452.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46589144281/job/142445540244"
+      },
+      {
+        "job_id": 142445468332,
+        "name": "functional-fast",
+        "run_id": 46589144281,
+        "seconds": 443.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46589144281/job/142445468332"
+      },
+      {
+        "job_id": 142445415711,
+        "name": "Main Full Functional domains / functional-full",
+        "run_id": 46589144281,
+        "seconds": 436.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46589144281/job/142445415711"
+      },
+      {
+        "job_id": 142432991729,
+        "name": "functional-fast",
+        "run_id": 46585438062,
+        "seconds": 434.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585438062/job/142432991729"
+      },
+      {
+        "job_id": 142445362860,
+        "name": "SonarQube Cloud / .NET and multi-language analysis",
+        "run_id": 46589144044,
+        "seconds": 429.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46589144044/job/142445362860"
+      },
+      {
+        "job_id": 142445359479,
+        "name": "Main Fast Functional domains / functional-fast",
+        "run_id": 46589144281,
+        "seconds": 428.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46589144281/job/142445359479"
+      },
+      {
+        "job_id": 142434318617,
+        "name": "functional-fast",
+        "run_id": 46585859720,
+        "seconds": 425.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142434318617"
+      },
+      {
+        "job_id": 142432912053,
+        "name": "functional-full",
+        "run_id": 46585438062,
+        "seconds": 422.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585438062/job/142432912053"
+      },
+      {
+        "job_id": 142432913468,
+        "name": "Main Fast Functional domains / functional-fast",
+        "run_id": 46585438062,
+        "seconds": 422.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585438062/job/142432913468"
+      },
+      {
+        "job_id": 142432864576,
+        "name": "SonarQube Cloud / .NET and multi-language analysis",
+        "run_id": 46585437661,
+        "seconds": 415.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585437661/job/142432864576"
+      },
+      {
+        "job_id": 142432846240,
+        "name": "Main Full Functional domains / functional-full",
+        "run_id": 46585438062,
+        "seconds": 412.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585438062/job/142432846240"
+      },
+      {
+        "job_id": 142434192738,
+        "name": "PR Fast Functional domains / functional-fast",
+        "run_id": 46585859720,
+        "seconds": 406.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142434192738"
+      },
+      {
+        "job_id": 142443081250,
+        "name": "functional-fast",
+        "run_id": 46588542661,
+        "seconds": 395.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46588542661/job/142443081250"
+      }
+    ],
+    "slowest_steps": [
+      {
+        "job": "Qodana Community from main artifacts / Qodana Community / .NET",
+        "job_id": 142431878347,
+        "name": "Run strict Qodana inspection inventory",
+        "number": 12,
+        "run_id": 46585438062,
+        "seconds": 1614.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585438062/job/142431878347"
+      },
+      {
+        "job": "Main Test / Frontend / Security / Main Frontend",
+        "job_id": 142431878170,
+        "name": "Run full frontend validation without rebuilding",
+        "number": 9,
+        "run_id": 46585438062,
+        "seconds": 1407.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585438062/job/142431878170"
+      },
+      {
+        "job": "frontend-test",
+        "job_id": 142432309239,
+        "name": "Run frontend checks in parallel",
+        "number": 13,
+        "run_id": 46585859720,
+        "seconds": 1388.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142432309239"
+      },
+      {
+        "job": "Main Test / Frontend / Security / Main Security",
+        "job_id": 142431878301,
+        "name": "Run isolated security runtime lanes in parallel",
+        "number": 13,
+        "run_id": 46585438062,
+        "seconds": 1325.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585438062/job/142431878301"
+      },
+      {
+        "job": "Main Test / Frontend / Security / Main Security",
+        "job_id": 142444285149,
+        "name": "Run isolated security runtime lanes in parallel",
+        "number": 13,
+        "run_id": 46589144281,
+        "seconds": 1323.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46589144281/job/142444285149"
+      },
+      {
+        "job": "frontend-test",
+        "job_id": 142446213369,
+        "name": "Run frontend checks in parallel",
+        "number": 13,
+        "run_id": 46590053546,
+        "seconds": 1230.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46590053546/job/142446213369"
+      },
+      {
+        "job": "Main Test / Frontend / Security / Main Test",
+        "job_id": 142444285112,
+        "name": "Run full backend tests with coverage",
+        "number": 13,
+        "run_id": 46589144281,
+        "seconds": 1172.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46589144281/job/142444285112"
+      },
+      {
+        "job": "Main Test / Frontend / Security / Main Test",
+        "job_id": 142431878213,
+        "name": "Run full backend tests with coverage",
+        "number": 13,
+        "run_id": 46585438062,
+        "seconds": 1130.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585438062/job/142431878213"
+      },
+      {
+        "job": "Main Test / Frontend / Security / Main Frontend",
+        "job_id": 142444285213,
+        "name": "Run full frontend validation without rebuilding",
+        "number": 9,
+        "run_id": 46589144281,
+        "seconds": 1122.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46589144281/job/142444285213"
+      },
+      {
+        "job": "Qodana Community from main artifacts / Qodana Community / .NET",
+        "job_id": 142444285227,
+        "name": "Run strict Qodana inspection inventory",
+        "number": 12,
+        "run_id": 46589144281,
+        "seconds": 990.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46589144281/job/142444285227"
+      },
+      {
+        "job": "Qodana Cloud from main artifacts",
+        "job_id": 142444287191,
+        "name": "Run full Qodana analysis and publish to Cloud",
+        "number": 9,
+        "run_id": 46589144281,
+        "seconds": 960.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46589144281/job/142444287191"
+      },
+      {
+        "job": "Qodana Cloud from main artifacts",
+        "job_id": 142431880084,
+        "name": "Run full Qodana analysis and publish to Cloud",
+        "number": 9,
+        "run_id": 46585438062,
+        "seconds": 940.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585438062/job/142431880084"
+      },
+      {
+        "job": "SonarQube Cloud / .NET and multi-language analysis",
+        "job_id": 142432864576,
+        "name": "Measure existing CI regression controls without analysis credentials",
+        "number": 12,
+        "run_id": 46585437661,
+        "seconds": 530.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585437661/job/142432864576"
+      },
+      {
+        "job": "OS portability (macos-latest)",
+        "job_id": 142442346427,
+        "name": "Run active Angular unit tests",
+        "number": 14,
+        "run_id": 46589144115,
+        "seconds": 484.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46589144115/job/142442346427"
+      },
+      {
+        "job": "OS portability (macos-latest)",
+        "job_id": 142430065365,
+        "name": "Run active Angular unit tests",
+        "number": 14,
+        "run_id": 46585437680,
+        "seconds": 436.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585437680/job/142430065365"
+      },
+      {
+        "job": "OS portability (windows-latest)",
+        "job_id": 142442346600,
+        "name": "Run active Angular unit tests",
+        "number": 14,
+        "run_id": 46589144115,
+        "seconds": 433.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46589144115/job/142442346600"
+      },
+      {
+        "job": "SonarQube Cloud / .NET and multi-language analysis",
+        "job_id": 142432864576,
+        "name": "Generate frontend coverage before scanner credentials",
+        "number": 31,
+        "run_id": 46585437661,
+        "seconds": 406.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585437661/job/142432864576"
+      },
+      {
+        "job": "OS portability (ubuntu-latest)",
+        "job_id": 142442346098,
+        "name": "Run active Angular unit tests",
+        "number": 14,
+        "run_id": 46589144115,
+        "seconds": 377.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46589144115/job/142442346098"
+      },
+      {
+        "job": "SonarQube Cloud / .NET and multi-language analysis",
+        "job_id": 142445362860,
+        "name": "Measure existing CI regression controls without analysis credentials",
+        "number": 12,
+        "run_id": 46589144044,
+        "seconds": 348.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46589144044/job/142445362860"
+      },
+      {
+        "job": "Analyze (csharp)",
+        "job_id": 142445397913,
+        "name": "Perform CodeQL Analysis",
+        "number": 6,
+        "run_id": 46590053220,
+        "seconds": 345.0,
+        "url": "https://github.com/Coglatate/Coglatas/actions/runs/46590053220/job/142445397913"
+      }
+    ],
+    "start_delay_basis": "run start to job start includes dependency and scheduler delay"
+  },
+  "branch": "main",
+  "collected_at": "2026-12-01T08:08:46.507853Z",
+  "collector_revision": "sha256:68b2a7e4c6253a42d45922a97d98dbacd958ba7e11ea018fe78774c6c67ebc31",
+  "coverage": {
+    "api_complete": true,
+    "boundary_note": "Capture covers runs originally created in [scan_from, window.to). Earlier-created runs and their later reruns may be absent. Job execution is clipped to the reporting window. Sampled rules describe collection time.",
+    "complete": true,
+    "data_errors": [],
+    "errors": [],
+    "excluded_runs_by_event": {
+      "dynamic": 4,
+      "push": 7,
+      "workflow_run": 3
+    },
+    "metric_scope": "captured run-creation cohort; earlier-created runs/reruns may be outside collection",
+    "sample_status": "provisional",
+    "scan_from": "2026-12-01T05:46:37Z",
+    "source_observed_from": "2026-12-01T07:56:29.286060Z",
+    "source_observed_to": "2026-12-01T08:03:41.055Z",
+    "transport": "Authenticated GitHub connector metric GETs and public GitHub REST branch-rule GET, normalized by Collector",
+    "transport_notes": [
+      "Repository contents requests return source text through the GitHub connector; exact text at each requested SHA/path was wrapped in a base64 Contents envelope only for the Collector parser.",
+      "Effective branch rules were retrieved through the public GitHub REST endpoint. Its first page contains five rules with per_page=100, completing that collection; the cache retains its distinct transport and observation time."
+    ],
+    "warnings": []
+  },
+  "episodes": [
+    {
+      "ambiguous": false,
+      "association_status": "timeline-and-exact-landed-commit",
+      "enqueue_at": "2026-12-01T05:49:48Z",
+      "episode": 1,
+      "event_ids": [
+        37789303722,
+        37791214544,
+        37791214085
+      ],
+      "group_requests": [
+        {
+          "head_sha": "a786a4225c7308733f0e2495f886d9d641260e63",
+          "requested_at": "2026-12-01T05:50:07Z",
+          "run_id": 46585859613,
+          "workflow": ".github/workflows/legacy-name-guard.yml"
+        },
+        {
+          "head_sha": "a786a4225c7308733f0e2495f886d9d641260e63",
+          "requested_at": "2026-12-01T05:50:07Z",
+          "run_id": 46585859646,
+          "workflow": ".github/workflows/osv-scanner.yml"
+        },
+        {
+          "head_sha": "a786a4225c7308733f0e2495f886d9d641260e63",
+          "requested_at": "2026-12-01T05:50:07Z",
+          "run_id": 46585859691,
+          "workflow": ".github/workflows/performance-api.yml"
+        },
+        {
+          "head_sha": "a786a4225c7308733f0e2495f886d9d641260e63",
+          "requested_at": "2026-12-01T05:50:07Z",
+          "run_id": 46585859720,
+          "workflow": ".github/workflows/ci.yml"
+        },
+        {
+          "head_sha": "a786a4225c7308733f0e2495f886d9d641260e63",
+          "requested_at": "2026-12-01T05:50:07Z",
+          "run_id": 46585859963,
+          "workflow": ".github/workflows/publication-readiness.yml"
+        }
+      ],
+      "group_shas": [
+        "a786a4225c7308733f0e2495f886d9d641260e63"
+      ],
+      "in_window": true,
+      "landed_at": "2026-12-01T06:16:16Z",
+      "landed_sha": "a786a4225c7308733f0e2495f886d9d641260e63",
+      "pr_head_sha": "079177837348c1a0b95bad006cde374c8090e400",
+      "pr_head_source": "PR API snapshot",
+      "pr_number": 2336,
+      "queue_wait_seconds": 19.0,
+      "removal_actor": "github-merge-queue[bot]",
+      "removed_at": "2026-12-01T06:16:16Z",
+      "status": "landed",
+      "time_to_land_seconds": 1588.0
+    },
+    {
+      "ambiguous": false,
+      "association_status": "unknown",
+      "enqueue_at": "2026-12-01T05:22:05Z",
+      "episode": 1,
+      "event_ids": [
+        37787444459,
+        37789078467,
+        37789078142
+      ],
+      "group_requests": [],
+      "group_shas": [],
+      "in_window": true,
+      "landed_at": "2026-12-01T05:46:37Z",
+      "landed_sha": "661fdd8d47291ccbd3913d77fc36b0fd0f0be0ff",
+      "pr_head_sha": "a265cbe0b107560f1dd52f631bb2b1355c8b88e9",
+      "pr_head_source": "PR API snapshot",
+      "pr_number": 2496,
+      "queue_wait_seconds": null,
+      "removal_actor": "github-merge-queue[bot]",
+      "removed_at": "2026-12-01T05:46:37Z",
+      "status": "merged_unattributed",
+      "time_to_land_seconds": null
+    }
+  ],
+  "groups": [
+    {
+      "checks": [
+        {
+          "check_id": 142432859129,
+          "completed_at": "2026-12-01T05:54:23Z",
+          "conclusion": "success",
+          "context": "build-test",
+          "errors": [],
+          "evidence_available_at": "2026-12-01T05:54:23Z",
+          "job": "build-test",
+          "job_completed_at": "2026-12-01T05:54:23Z",
+          "job_id": 142432859129,
+          "prerequisites": [
+            "dotnet-build"
+          ],
+          "run_attempt": 1,
+          "run_id": 46585859720,
+          "status": "green",
+          "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142432859129",
+          "workflow": ".github/workflows/ci.yml"
+        },
+        {
+          "check_id": 142432309239,
+          "completed_at": "2026-12-01T06:16:08Z",
+          "conclusion": "success",
+          "context": "frontend-test",
+          "errors": [],
+          "evidence_available_at": "2026-12-01T06:16:08Z",
+          "job": "frontend-test",
+          "job_completed_at": "2026-12-01T06:16:08Z",
+          "job_id": 142432309239,
+          "prerequisites": [
+            "frontend-build"
+          ],
+          "run_attempt": 1,
+          "run_id": 46585859720,
+          "status": "green",
+          "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142432309239",
+          "workflow": ".github/workflows/ci.yml"
+        },
+        {
+          "check_id": 142432859080,
+          "completed_at": "2026-12-01T05:53:47Z",
+          "conclusion": "success",
+          "context": "security-scan",
+          "errors": [],
+          "evidence_available_at": "2026-12-01T05:53:47Z",
+          "job": "security-scan",
+          "job_completed_at": "2026-12-01T05:53:47Z",
+          "job_id": 142432859080,
+          "prerequisites": [
+            "dotnet-build"
+          ],
+          "run_attempt": 1,
+          "run_id": 46585859720,
+          "status": "green",
+          "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142432859080",
+          "workflow": ".github/workflows/ci.yml"
+        },
+        {
+          "check_id": 142431475137,
+          "completed_at": "2026-12-01T05:50:33Z",
+          "conclusion": "success",
+          "context": "publication-readiness",
+          "errors": [],
+          "evidence_available_at": "2026-12-01T05:50:33Z",
+          "job": "publication-readiness",
+          "job_completed_at": "2026-12-01T05:50:33Z",
+          "job_id": 142431475137,
+          "prerequisites": [],
+          "run_attempt": 1,
+          "run_id": 46585859963,
+          "status": "green",
+          "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859963/job/142431475137",
+          "workflow": ".github/workflows/publication-readiness.yml"
+        },
+        {
+          "check_id": 142434318617,
+          "completed_at": "2026-12-01T05:57:16Z",
+          "conclusion": "success",
+          "context": "functional-fast",
+          "errors": [],
+          "evidence_available_at": "2026-12-01T05:57:16Z",
+          "job": "functional-fast",
+          "job_completed_at": "2026-12-01T05:57:16Z",
+          "job_id": 142434318617,
+          "prerequisites": [
+            "changes",
+            "functional-runtime",
+            "functional-run"
+          ],
+          "run_attempt": 1,
+          "run_id": 46585859720,
+          "status": "green",
+          "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859720/job/142434318617",
+          "workflow": ".github/workflows/ci.yml"
+        },
+        {
+          "check_id": 142431587889,
+          "completed_at": "2026-12-01T05:50:34Z",
+          "conclusion": "success",
+          "context": "performance-fast",
+          "errors": [],
+          "evidence_available_at": "2026-12-01T05:50:34Z",
+          "job": "gate",
+          "job_completed_at": "2026-12-01T05:50:34Z",
+          "job_id": 142431587889,
+          "prerequisites": [
+            "route",
+            "benchmark"
+          ],
+          "run_attempt": 1,
+          "run_id": 46585859691,
+          "status": "green",
+          "url": "https://github.com/Coglatate/Coglatas/actions/runs/46585859691/job/142431587889",
+          "workflow": ".github/workflows/performance-api.yml"
+        }
+      ],
+      "first_green_at": "2026-12-01T06:16:08Z",
+      "first_green_check_ids": [
+        142432859129,
+        142432309239,
+        142432859080,
+        142431475137,
+        142434318617,
+        142431587889
+      ],
+      "first_green_checks": [
+        {
+          "check_id": 142432859129,
+          "context": "build-test",
+          "job": "build-test",
+          "job_id": 142432859129,
+          "run_attempt": 1,
+          "run_id": 46585859720,
+          "workflow": ".github/workflows/ci.yml"
+        },
+        {
+          "check_id": 142432309239,
+          "context": "frontend-test",
+          "job": "frontend-test",
+          "job_id": 142432309239,
+          "run_attempt": 1,
+          "run_id": 46585859720,
+          "workflow": ".github/workflows/ci.yml"
+        },
+        {
+          "check_id": 142432859080,
+          "context": "security-scan",
+          "job": "security-scan",
+          "job_id": 142432859080,
+          "run_attempt": 1,
+          "run_id": 46585859720,
+          "workflow": ".github/workflows/ci.yml"
+        },
+        {
+          "check_id": 142431475137,
+          "context": "publication-readiness",
+          "job": "publication-readiness",
+          "job_id": 142431475137,
+          "run_attempt": 1,
+          "run_id": 46585859963,
+          "workflow": ".github/workflows/publication-readiness.yml"
+        },
+        {
+          "check_id": 142434318617,
+          "context": "functional-fast",
+          "job": "functional-fast",
+          "job_id": 142434318617,
+          "run_attempt": 1,
+          "run_id": 46585859720,
+          "workflow": ".github/workflows/ci.yml"
+        },
+        {
+          "check_id": 142431587889,
+          "context": "performance-fast",
+          "job": "gate",
+          "job_id": 142431587889,
+          "run_attempt": 1,
+          "run_id": 46585859691,
+          "workflow": ".github/workflows/performance-api.yml"
+        }
+      ],
+      "first_requested_at": "2026-12-01T05:50:07Z",
+      "green_at": "2026-12-01T06:16:08Z",
+      "head_sha": "a786a4225c7308733f0e2495f886d9d641260e63",
+      "in_window": true,
+      "latest_required_context": "frontend-test",
+      "qualification_basis": "effective jobs as of window end; failed-job reruns retain unaffected jobs",
+      "request_instances": [
+        {
+          "requested_at": "2026-12-01T05:50:07Z",
+          "run_id": 46585859613,
+          "workflow": ".github/workflows/legacy-name-guard.yml"
+        },
+        {
+          "requested_at": "2026-12-01T05:50:07Z",
+          "run_id": 46585859646,
+          "workflow": ".github/workflows/osv-scanner.yml"
+        },
+        {
+          "requested_at": "2026-12-01T05:50:07Z",
+          "run_id": 46585859691,
+          "workflow": ".github/workflows/performance-api.yml"
+        },
+        {
+          "requested_at": "2026-12-01T05:50:07Z",
+          "run_id": 46585859720,
+          "workflow": ".github/workflows/ci.yml"
+        },
+        {
+          "requested_at": "2026-12-01T05:50:07Z",
+          "run_id": 46585859963,
+          "workflow": ".github/workflows/publication-readiness.yml"
+        }
+      ],
+      "request_time_source": "first-workflow-creation-proxy",
+      "retry_attempts": 0,
+      "run_ids": [
+        46585859613,
+        46585859646,
+        46585859691,
+        46585859720,
+        46585859963
+      ],
+      "status": "green",
+      "time_to_green_seconds": 1561.0
+    }
+  ],
+  "metrics": {
+    "backlogged_hours": null,
+    "backlogged_throughput_per_hour": null,
+    "ever_green_groups": 1,
+    "green_groups": 1,
+    "group_count": 1,
+    "group_statuses": {
+      "green": 1
+    },
+    "groups_before_window": 0,
+    "landed_prs": 1,
+    "new_candidate_shas": 1,
+    "observed_hours": 1.0,
+    "open_episodes": 0,
+    "queue_wait_seconds": {
+      "count": 1,
+      "excluded": 1,
+      "method": "nearest-rank",
+      "p50": 19.0,
+      "p95": 19.0
+    },
+    "reenqueue_episodes": 0,
+    "removed_episodes": 0,
+    "retry_attempts": 0,
+    "runner_minutes_per_landed_pr": 628.85,
+    "throughput_per_hour": 1.0,
+    "time_to_green_seconds": {
+      "count": 1,
+      "excluded": 0,
+      "method": "nearest-rank",
+      "p50": 1561.0,
+      "p95": 1561.0
+    },
+    "time_to_land_seconds": {
+      "count": 1,
+      "excluded": 1,
+      "method": "nearest-rank",
+      "p50": 1588.0,
+      "p95": 1588.0
+    },
+    "unattributed_merges": 1,
+    "unjoined_groups": 0,
+    "unknown_group_associations": 1
+  },
+  "queue_policy": {
+    "observed_at": "2026-12-01T07:56:29.286060Z",
+    "rules": [
+      {
+        "parameters": {
+          "check_response_timeout_minutes": 180,
+          "grouping_strategy": "ALLGREEN",
+          "max_entries_to_build": 6,
+          "max_entries_to_merge": 3,
+          "merge_method": "SQUASH",
+          "min_entries_to_merge": 1,
+          "min_entries_to_merge_wait_minutes": 1
+        },
+        "ruleset_id": 28357269,
+        "type": "merge_queue"
+      }
+    ]
+  },
+  "repository": "Coglatate/Coglatas",
+  "runner_usage": {
+    "accounting": "unique started job IDs with completed intervals, clipped to [from,to); execution minutes",
+    "boundary_jobs": 4,
+    "by_event": [
+      {
+        "event": "merge_group",
+        "jobs": 22,
+        "minutes": 44.45
+      },
+      {
+        "event": "pull_request",
+        "jobs": 72,
+        "minutes": 88.7
+      },
+      {
+        "event": "push",
+        "jobs": 123,
+        "minutes": 495.7
+      }
+    ],
+    "by_runner": [
+      {
+        "event": "merge_group",
+        "jobs": 22,
+        "minutes": 44.45,
+        "runner_class": "ubuntu-24.04"
+      },
+      {
+        "event": "pull_request",
+        "jobs": 72,
+        "minutes": 88.7,
+        "runner_class": "ubuntu-24.04"
+      },
+      {
+        "event": "push",
+        "jobs": 2,
+        "minutes": 26.066667,
+        "runner_class": "macos-latest"
+      },
+      {
+        "event": "push",
+        "jobs": 115,
+        "minutes": 414.0,
+        "runner_class": "ubuntu-24.04"
+      },
+      {
+        "event": "push",
+        "jobs": 2,
+        "minutes": 19.333333,
+        "runner_class": "ubuntu-latest"
+      },
+      {
+        "event": "push",
+        "jobs": 4,
+        "minutes": 36.3,
+        "runner_class": "windows-latest"
+      }
+    ],
+    "cancelled_minutes": 23.066667,
+    "counted_jobs": 217,
+    "excluded_jobs": 0,
+    "incomplete_jobs": 0,
+    "incomplete_lower_bound_minutes": 0.0,
+    "missing_start_jobs": 0,
+    "rerun_minutes": 0.0,
+    "skipped_jobs": 27,
+    "total_minutes": 628.85,
+    "unknown_base_minutes": 0.0
+  },
+  "schema_version": 1,
+  "warnings": [],
+  "window": {
+    "from": "2026-12-01T05:46:37Z",
+    "to": "2026-12-01T06:46:37Z"
+  }
+}
