@@ -54,7 +54,11 @@ public sealed record AqPublicForm(
     string Notice,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReceptionReason = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RequiresConfirmation = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DescriptionMarkdown = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DescriptionMarkdown = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqPublicTheme? Theme = null);
+
+public sealed record AqPublicTheme(string Background, string Text, string ActionBackground,
+    string ActionText, string Font, string Radius, string Spacing);
 
 public sealed record AqPublicReceipt(string RequestId);
 

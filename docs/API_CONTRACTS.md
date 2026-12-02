@@ -1408,9 +1408,11 @@ After authorizing access to the attachment, `GET /api/attachments/{attachmentId}
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-## Public AQ survey descriptions
+## Public AQ survey appearance
 
 The AQ target creation route `POST /api/v1/core/survey-campaigns/{id}/targets` accepts optional `publicDescriptionMarkdown` for the new target publication. The guest form shows the pinned value as `descriptionMarkdown` when present and renders it with the bounded safe Markdown subset. The protected form catalogue description is a separate field. Target question publication and common-version replacement retain the pinned description. The existing 4,000-character and 8,192-byte serialized snapshot limits apply.
+
+The same target creation route accepts optional `publicThemePreset` with `standard`, `school`, `event`, or `business`. The server validates and pins the resolved palette, font, radius, and spacing. The guest response includes the pinned values in optional `theme` and retains them on supported republication. An omitted preset keeps the existing appearance.
 
 ## CSRF And Browser Calls
 
