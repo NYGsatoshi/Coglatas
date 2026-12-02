@@ -5,20 +5,21 @@ import { map } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { AqApi, Page, aqSegment, surveyFormCreateBody } from './aq-api';
+import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
 
 interface SurveySummary { id: string; title: string }
 
 const copy = {
   en: { back: 'Presentation event management', heading: 'Workspace survey forms', title: 'Survey title',
     create: 'Create survey draft', loading: 'Loading…', error: 'The survey drafts could not be loaded or changed.',
-    empty: 'No survey forms in this workspace.', more: 'Load more', retry: 'Reload', created: 'Survey draft created.' },
+    edit: 'Edit draft', empty: 'No survey forms in this workspace.', more: 'Load more', retry: 'Reload', created: 'Survey draft created.' },
   ja: { back: '発表イベントの運営', heading: 'ワークスペースのアンケート', title: 'アンケート名',
     create: '下書きを作成', loading: '読み込み中…', error: 'アンケートを読み込めないか、変更できませんでした。',
-    empty: 'このワークスペースにはアンケートがありません。', more: 'さらに表示', retry: '再読み込み', created: '下書きを作成しました。' },
+    edit: '下書きを編集', empty: 'このワークスペースにはアンケートがありません。', more: 'さらに表示', retry: '再読み込み', created: '下書きを作成しました。' },
 } as const;
 
 @Component({
-  imports: [RouterLink],
+  imports: [RouterLink, AqWorkspaceDraftEditor],
   styleUrl: './aq-page.css',
   template: `
     <section class="aq-page" [attr.lang]="i18n.localeTag()">
@@ -30,7 +31,10 @@ const copy = {
         <button type="button" [disabled]="busy()" (click)="load()">{{ labels().retry }}</button>
       }
       @if (created()) { <p role="status">{{ labels().created }}</p> }
-      @if (page(); as available) {
+      @if (editing(); as form) {
+        <app-aq-workspace-draft-editor [formId]="form.id" [title]="form.title"
+          (closed)="closeEditor()" />
+      } @else if (page(); as available) {
         <form (submit)="create($event)">
           <label>{{ labels().title }}
             <input type="text" required maxlength="200" [value]="title()" (input)="title.set($any($event.target).value)">
@@ -39,7 +43,11 @@ const copy = {
         </form>
         <ul class="aq-list">
           @for (form of available.items; track form.id) {
-            <li>{{ form.title }}</li>
+            <li class="aq-actions">
+              <span>{{ form.title }}</span>
+              <button type="button" [disabled]="busy()" [attr.aria-label]="labels().edit + ' · ' + form.title"
+                (click)="editing.set(form)">{{ labels().edit }}</button>
+            </li>
           } @empty { <li>{{ labels().empty }}</li> }
         </ul>
         @if (available.nextCursor) {
@@ -64,6 +72,7 @@ export class AqWorkspaceSurveys {
   private revision = 0;
   protected readonly page = signal<Page<SurveySummary> | null>(null);
   protected readonly title = signal('');
+  protected readonly editing = signal<SurveySummary | null>(null);
   protected readonly busy = signal(false);
   protected readonly failed = signal(false);
   protected readonly created = signal(false);
@@ -73,12 +82,18 @@ export class AqWorkspaceSurveys {
       const scope = this.scope();
       this.revision++;
       this.page.set(null);
+      this.editing.set(null);
       this.title.set('');
       this.failed.set(false);
       this.created.set(false);
       this.busy.set(false);
       if (scope) untracked(() => this.load());
     });
+  }
+
+  protected closeEditor(): void {
+    this.editing.set(null);
+    this.load();
   }
 
   protected load(cursor?: string): void {

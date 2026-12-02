@@ -26,7 +26,7 @@ import { AqQrShare } from './aq-qr-share';
 import { AqReceptionCountdown } from './aq-reception-countdown';
 import { AqTargetReportCount } from './aq-target-report-count';
 import { formatReceptionTime, receptionInstant } from './aq-reception-time';
-import { AqQuestionSettingChange, AqQuestionSettings, validQuestionSettings } from './aq-question-settings';
+import { AqQuestionSettingChange, AqQuestionSettings, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
 
 type PresentationFeedback = 'presentationCreated' | 'presentationSaved' | 'presentationDuplicated'
   | 'presentationReloaded' | 'presentationInvalid' | 'presentationFailed';
@@ -1164,13 +1164,7 @@ export class AqManagement {
 
   protected setQuestionSetting(fieldKey: string, change: AqQuestionSettingChange): void {
     if (this.busy()) return;
-    this.updateQuestions(fields => fields.map(field => {
-      if (field.fieldKey !== fieldKey) return field;
-      if (change.key === 'required') return { ...field, required: change.value };
-
-      const constraints = { ...field.constraints, [change.key]: change.value };
-      return { ...field, constraints: Object.values(constraints).some(value => value !== undefined) ? constraints : undefined };
-    }));
+    this.updateQuestions(fields => fields.map(field => field.fieldKey === fieldKey ? applyQuestionSetting(field, change) : field));
   }
 
   protected translateField(key: string, locale: AppLocale, label: string): void {

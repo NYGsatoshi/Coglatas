@@ -19,7 +19,7 @@ namespace Coglatas.Tests.Aq;
 public sealed class AqOperatorHostedPostgreSqlTests
 {
     [PostgreSqlFact]
-    public Task WorkspaceAuthoringCreatesAndListsSurveyDraftsWithoutAnEvent() =>
+    public Task WorkspaceAuthoringEditsRevisionCheckedSurveyDraftsWithoutAnEvent() =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
             {
@@ -33,16 +33,19 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 var membership = await db.WorkspaceMembers.SingleAsync(row =>
                     row.WorkspaceId == host.Workspace.Id && row.UserId == host.Actor.Id);
                 membership.Role = WorkspaceRole.Admin;
-                db.Set<CapabilityGrant>().Add(new CapabilityGrant
+                foreach (var capability in new[] { "survey.questions.edit", "survey.manage" })
                 {
-                    TenantId = host.Tenant.Id,
-                    SubjectUserId = host.Actor.Id,
-                    GrantedByUserId = host.Actor.Id,
-                    CapabilityKey = "survey.questions.edit",
-                    ScopeType = CapabilityScopeType.Workspace,
-                    ScopeId = host.Workspace.Id,
-                    GrantedAt = DateTimeOffset.UtcNow.AddMinutes(-1)
-                });
+                    db.Set<CapabilityGrant>().Add(new CapabilityGrant
+                    {
+                        TenantId = host.Tenant.Id,
+                        SubjectUserId = host.Actor.Id,
+                        GrantedByUserId = host.Actor.Id,
+                        CapabilityKey = capability,
+                        ScopeType = CapabilityScopeType.Workspace,
+                        ScopeId = host.Workspace.Id,
+                        GrantedAt = DateTimeOffset.UtcNow.AddMinutes(-1)
+                    });
+                }
                 await db.SaveChangesAsync();
 
                 var draft = await WriteAsync(host.Client, HttpMethod.Post, "/api/v1/core/forms",
@@ -52,6 +55,35 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 var listed = Assert.Single(reopened.GetProperty("items").EnumerateArray());
                 Assert.Equal(draft.GetProperty("id").GetGuid(), listed.GetProperty("id").GetGuid());
                 Assert.Equal("Workspace draft", listed.GetProperty("title").GetString());
+
+                var formRoute = $"/api/v1/core/forms/{draft.GetProperty("id").GetGuid():D}";
+                var questionsRoute = formRoute + "/question-draft";
+                var publication = await WriteAsync(host.Client, HttpMethod.Post, formRoute + "/versions",
+                    new AqPublishQuestionVersionRequest(draft.GetProperty("versionNo").GetInt64(),
+                        "publish", [new("question", "Original question", "text", false, null, null)], null, null),
+                    HttpStatusCode.Created);
+                var versionId = publication.GetProperty("id").GetGuid();
+                var restored = await WriteAsync(host.Client, HttpMethod.Put, questionsRoute,
+                    new AqReplaceQuestionDraftRequest(0, null, RestoreFromVersionId: versionId));
+                var revision = restored.GetProperty("revision").GetInt64();
+                var editedQuestion = new AqFormField("question", "Edited question", "text", true, null,
+                    new SurveyFieldConstraints(MinLength: 5));
+                var edited = await WriteAsync(host.Client, HttpMethod.Put, questionsRoute,
+                    new AqReplaceQuestionDraftRequest(revision, [editedQuestion]));
+                Assert.True(edited.GetProperty("revision").GetInt64() > revision);
+                using (var stale = await SendAsync(host.Client, HttpMethod.Put, questionsRoute,
+                    new AqReplaceQuestionDraftRequest(revision, [editedQuestion])))
+                    Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+
+                var saved = await GetAsync(host.Client, questionsRoute);
+                var savedField = Assert.Single(saved.GetProperty("questions").EnumerateArray()).GetProperty("field");
+                Assert.Equal("Edited question", savedField.GetProperty("label").GetString());
+                Assert.Equal(5, savedField.GetProperty("constraints").GetProperty("minLength").GetInt32());
+                var preserved = await GetAsync(host.Client, formRoute + $"/versions/{versionId:D}");
+                var preservedField = Assert.Single(preserved.GetProperty("fields").EnumerateArray());
+                Assert.Equal("Original question", preservedField.GetProperty("label").GetString());
+                Assert.False(preservedField.GetProperty("required").GetBoolean());
+
                 Assert.False(await db.ActivityEvents.AnyAsync());
                 using var outside = await host.Client.GetAsync($"/api/v1/core/workspaces/{Guid.NewGuid():D}/survey-forms");
                 Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
