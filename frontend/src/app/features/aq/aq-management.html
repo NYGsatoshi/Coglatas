@@ -670,6 +670,21 @@
             <button type="button" [disabled]="busy() || versions.loading()"
               (click)="loadMore(versions, versionsPath(formId()))">{{ copy.moreVersions }}</button>
           }
+          @if (targetPresentation() && commonVersion()) {
+            <label [attr.lang]="i18n.localeTag()">{{ targetDescriptionCopy.label }}
+              <textarea data-testid="aq-target-public-description" [attr.aria-describedby]="targetDescriptionError() ? 'aq-target-description-hint aq-target-description-error' : 'aq-target-description-hint'"
+                [attr.aria-invalid]="targetDescriptionError()" rows="3"
+                [maxLength]="targetDescriptionLimit" [disabled]="busy()" [value]="targetDescription()"
+                (input)="targetDescription.set($any($event.target).value)"></textarea>
+            </label>
+            <p id="aq-target-description-hint" [attr.lang]="i18n.localeTag()">{{ targetDescriptionCopy.hint }}</p>
+            @if (targetDescriptionError()) {
+              <p id="aq-target-description-error" role="alert" [attr.lang]="i18n.localeTag()">{{ targetDescriptionCopy.invalid }}</p>
+            }
+            @if (targetDescription().trim()) {
+              <app-aq-description [source]="targetDescription()" [interactiveLinks]="false" />
+            }
+          }
           <button type="button" [disabled]="busy() || !targetPresentation() || !commonVersion()" (click)="createTarget()">発表に割り当てる</button>
         </div>
         <label>発表

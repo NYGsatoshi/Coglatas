@@ -183,6 +183,7 @@ public sealed class FeedbackCsvService(
         {
             FeedbackExportFormat.Json => "SurveyFeedbackJsonDeliveryAuthorized",
             FeedbackExportFormat.Xlsx => "SurveyFeedbackXlsxDeliveryAuthorized",
+            FeedbackExportFormat.Pdf => "SurveyFeedbackPdfDeliveryAuthorized",
             _ => "SurveyFeedbackCsvDeliveryAuthorized"
         };
         await AuditAsync(export.Actor, export.Scope, action, grant.Id, cancellationToken);

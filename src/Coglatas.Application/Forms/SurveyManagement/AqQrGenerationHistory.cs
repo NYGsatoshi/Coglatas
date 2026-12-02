@@ -6,7 +6,9 @@ using Coglatas.Domain.Entities;
 namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed record AqQrGenerationHistoryItem(DateTimeOffset GeneratedAtUtc,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Format, string Outcome);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Format, string Outcome,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] Guid? ActorRef,
+    IReadOnlyList<Guid> CodeGenerationRefs);
 
 public sealed partial class AqSurveyManagementService
 {
@@ -41,24 +43,42 @@ public sealed partial class AqSurveyManagementService
             row => row.TenantId == scope.Project.TenantId && row.WorkspaceId == scope.Project.WorkspaceId &&
                 row.ProjectId == scope.Project.Id && row.GroupId == scope.Project.GroupId &&
                 row.Action == QrGenerationAction && row.EntityType == entityType && row.EntityId == entityId,
-            entityId, cursor, pageSize, row => new(row.CreatedAt, ReadArtifactFormat(row.MetadataJson), "generated"), token);
+            entityId, cursor, pageSize, ReadQrGeneration, token);
 
-    private static string? ReadArtifactFormat(string? metadata)
+    private static AqQrGenerationHistoryItem ReadQrGeneration(AuditLog row)
+    {
+        var (format, references) = ReadQrGenerationMetadata(row.MetadataJson);
+        return new(row.CreatedAt, format, "generated", row.ActorUserId, references);
+    }
+
+    private static (string? Format, IReadOnlyList<Guid> References) ReadQrGenerationMetadata(string? metadata)
     {
         if (metadata is null)
-            return null;
+            return (null, []);
 
         try
         {
             using var parsed = JsonDocument.Parse(metadata);
-            if (parsed.RootElement.ValueKind == JsonValueKind.Object && parsed.RootElement.TryGetProperty("format", out var value) &&
-                value.ValueKind == JsonValueKind.String && value.GetString() is "preview" or "png" or "svg" or "pdf")
-                return value.GetString();
+            var root = parsed.RootElement;
+            if (root.ValueKind == JsonValueKind.Object)
+            {
+                var format = root.TryGetProperty("format", out var value) && value.ValueKind == JsonValueKind.String
+                    && value.GetString() is "preview" or "png" or "svg" or "pdf" ? value.GetString() : null;
+                var references = new List<Guid>();
+                if (root.TryGetProperty("codeGenerationRefs", out var values) && values.ValueKind == JsonValueKind.Array
+                    && values.GetArrayLength() <= AssignmentLimit)
+                {
+                    foreach (var reference in values.EnumerateArray())
+                        if (reference.ValueKind == JsonValueKind.String && reference.TryGetGuid(out var id) && id != Guid.Empty)
+                            references.Add(id);
+                }
+                return (format, references);
+            }
         }
         catch (JsonException)
         {
             // A malformed historical entry can still report its generation time.
         }
-        return null;
+        return (null, []);
     }
 }
