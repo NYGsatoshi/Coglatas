@@ -610,9 +610,11 @@ public sealed class AqOperatorHostedPostgreSqlTests
             {
                 using var metadata = JsonDocument.Parse(row.MetadataJson!);
                 var payload = metadata.RootElement;
-                Assert.Equal(["format", "outcome"], payload.EnumerateObject().Select(property => property.Name).Order());
+                Assert.Equal(["codeGenerationRefs", "format", "outcome"],
+                    payload.EnumerateObject().Select(property => property.Name).Order());
                 Assert.Equal("generated", payload.GetProperty("outcome").GetString());
-                return (row.EntityType, row.EntityId, Format: payload.GetProperty("format").GetString());
+                var references = payload.GetProperty("codeGenerationRefs").EnumerateArray().Select(value => value.GetGuid()).ToArray();
+                return (row.EntityType, row.EntityId, Format: payload.GetProperty("format").GetString(), References: references);
             }).ToArray();
             Assert.Equal(["pdf", "pdf", "png", "preview", "svg"], history
                 .Where(row => row.EntityType == nameof(ActivityEvent) && row.EntityId == activity.Id)
@@ -620,20 +622,37 @@ public sealed class AqOperatorHostedPostgreSqlTests
             Assert.Equal(["pdf", "png", "png", "preview", "preview", "preview", "preview", "svg", "svg"], history
                 .Where(row => row.EntityType == nameof(SurveyTarget) && row.EntityId == targetId)
                 .Select(row => row.Format).Order());
-            Assert.Equal((nameof(SurveyCampaign), (Guid?)campaignId, "pdf"), Assert.Single(history,
-                row => row.EntityType == nameof(SurveyCampaign)));
+            var batchGeneration = Assert.Single(history, row => row.EntityType == nameof(SurveyCampaign));
+            Assert.Equal((campaignId, "pdf"), (batchGeneration.EntityId!.Value, batchGeneration.Format));
+            var recordedTargetCodes = history.Where(row => row.EntityType == nameof(SurveyTarget) && row.EntityId == targetId)
+                .Select(row => Assert.Single(row.References)).Distinct().Order();
+            var expectedTargetCodes = await db.Set<SurveyPublicCode>().Where(row => row.SurveyTargetId == targetId)
+                .Select(row => row.Id).ToArrayAsync();
+            Assert.Equal(expectedTargetCodes.Order(), recordedTargetCodes);
+            Assert.Contains(Assert.Single(batchGeneration.References), expectedTargetCodes);
             Assert.Equal(15, history.Length);
 
             var historyRoute = campaignRoute + "/qr-history";
             var targetHistory = await GetAsync(host.Client, historyRoute + $"?targetId={targetId:D}&pageSize=2");
             Assert.Equal(2, targetHistory.GetProperty("items").GetArrayLength());
+            Assert.DoesNotContain(code, targetHistory.GetRawText(), StringComparison.Ordinal);
+            Assert.DoesNotContain(newCode!, targetHistory.GetRawText(), StringComparison.Ordinal);
+            Assert.All(targetHistory.GetProperty("items").EnumerateArray(), item =>
+            {
+                Assert.Equal(host.Actor.Id, item.GetProperty("actorRef").GetGuid());
+                Assert.Contains(Assert.Single(item.GetProperty("codeGenerationRefs").EnumerateArray()).GetGuid(), expectedTargetCodes);
+            });
             var historyCursor = Uri.EscapeDataString(targetHistory.GetProperty("nextCursor").GetString()!);
             using (var wrongCursor = await host.Client.GetAsync(historyRoute + "?cursor=" + historyCursor))
                 Assert.Equal(HttpStatusCode.BadRequest, wrongCursor.StatusCode);
             using (var unknownTarget = await host.Client.GetAsync(historyRoute + $"?targetId={Guid.NewGuid():D}"))
                 Assert.Equal(HttpStatusCode.NotFound, unknownTarget.StatusCode);
             var batch = await GetAsync(host.Client, historyRoute);
-            Assert.Equal("pdf", Assert.Single(batch.GetProperty("items").EnumerateArray()).GetProperty("format").GetString());
+            var batchItem = Assert.Single(batch.GetProperty("items").EnumerateArray());
+            Assert.Equal("pdf", batchItem.GetProperty("format").GetString());
+            Assert.Equal(host.Actor.Id, batchItem.GetProperty("actorRef").GetGuid());
+            Assert.Equal(Assert.Single(batchGeneration.References),
+                Assert.Single(batchItem.GetProperty("codeGenerationRefs").EnumerateArray()).GetGuid());
             await AssertProgramHistoryIsolationAsync(database, host, guest, project, activity.Id, eventRoute + "/program-code/qr-history");
         });
 
@@ -905,9 +924,15 @@ public sealed class AqOperatorHostedPostgreSqlTests
             Assert.DoesNotContain(syntheticPrivateValue, page.GetRawText(), StringComparison.Ordinal);
             foreach (var row in page.GetProperty("items").EnumerateArray())
             {
-                Assert.Equal(["format", "generatedAtUtc", "outcome"], row.EnumerateObject().Select(field => field.Name).Order());
+                Assert.Equal(["actorRef", "codeGenerationRefs", "format", "generatedAtUtc", "outcome"],
+                    row.EnumerateObject().Select(field => field.Name).Order());
                 Assert.Equal("generated", row.GetProperty("outcome").GetString());
                 formats.Add(row.GetProperty("format").GetString());
+                if (row.GetProperty("format").ValueKind == JsonValueKind.Null)
+                {
+                    Assert.Equal(JsonValueKind.Null, row.GetProperty("actorRef").ValueKind);
+                    Assert.Empty(row.GetProperty("codeGenerationRefs").EnumerateArray());
+                }
             }
             cursor = page.TryGetProperty("nextCursor", out var next) ? next.GetString() : null;
         }
