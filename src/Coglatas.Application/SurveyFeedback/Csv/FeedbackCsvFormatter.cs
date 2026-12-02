@@ -64,6 +64,7 @@ public static class FeedbackCsvFormatter
         {
             FeedbackExportFormat.Json => (IFeedbackExportAttachment)new FeedbackJsonAttachment(alternate!, request.Mode!, columns),
             FeedbackExportFormat.Xlsx => new FeedbackXlsxAttachment(alternate!, columns),
+            FeedbackExportFormat.Pdf => new FeedbackPdfAttachment(alternate!, request.Mode!, columns),
             FeedbackExportFormat.Csv => null,
             _ => throw new ArgumentOutOfRangeException(nameof(format))
         };

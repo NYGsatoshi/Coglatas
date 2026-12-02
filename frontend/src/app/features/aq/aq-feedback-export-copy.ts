@@ -5,6 +5,7 @@ const ja = {
   saveCsv: 'CSVを確認・保存',
   saveJson: 'JSONを確認・保存',
   saveXlsx: 'XLSXを確認・保存',
+  savePdf: 'PDFを確認・保存',
   actionFailed: '操作を完了できませんでした。',
   status: {
     requested: '出力を要求しました。',
@@ -23,6 +24,7 @@ const en: typeof ja = {
   saveCsv: 'Check and save CSV',
   saveJson: 'Check and save JSON',
   saveXlsx: 'Check and save XLSX',
+  savePdf: 'Check and save PDF',
   actionFailed: 'Could not complete the action.',
   status: {
     requested: 'Export requested.',

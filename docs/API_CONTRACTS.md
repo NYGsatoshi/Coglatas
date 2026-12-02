@@ -1426,7 +1426,7 @@ For API changes, update or add tests according to risk:
 
 ## Presentation feedback export attachments
 
-The protected download route `GET /api/v1/core/presentation-feedback-exports/{id}/download-grants/{grantId}/content` accepts the optional query parameter `format`. Omit it or use `csv` for the UTF-8 CSV attachment. Use `json` for `presentation-feedback.json` or `xlsx` for `presentation-feedback.xlsx`. All representations use the same export request, selected columns, snapshot fingerprint, requester-bound grant, expiry and current-access checks.
+The protected download route `GET /api/v1/core/presentation-feedback-exports/{id}/download-grants/{grantId}/content` accepts the optional query parameter `format`. Omit it or use `csv` for the UTF-8 CSV attachment. Use `json` for `presentation-feedback.json`, `xlsx` for `presentation-feedback.xlsx`, or `pdf` for `presentation-feedback.pdf`. The PDF lists the selected columns and authorized values in a paginated A4 attachment with UTC timestamps. All representations use the same export request, selected columns, snapshot fingerprint, requester-bound grant, expiry and current-access checks.
 
 Aggregate question and choice labels come from the visible answers’ pinned definitions. When compatible publications used different labels, the export joins the distinct labels with ` / ` in the same order as the protected results screen. Detail rows retain each answer’s original question label. The snapshot digest covers the selected output, so changing its rendered labels invalidates an earlier grant for those bytes.
 
