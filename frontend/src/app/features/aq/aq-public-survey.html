@@ -13,6 +13,9 @@
     <button type="button" (click)="load()">{{ copy.retryLoad }}</button>
   }
   @if (survey(); as form) {
+    @if (form.descriptionMarkdown; as description) {
+      <app-aq-description [source]="description" />
+    }
     <p class="aq-notice">{{ displayNotice(form.notice) }}</p>
     @switch (state()) {
       @case ('accepted') { <p #outcome tabindex="-1" role="status">{{ copy.accepted }}</p> }

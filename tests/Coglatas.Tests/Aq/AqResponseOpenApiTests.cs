@@ -48,6 +48,7 @@ public sealed class AqResponseOpenApiTests
             "title", "startAt", "endAt", "venue", "presenterDisplayNames");
         AssertOptionalFields(schemas, "AqPublicField", "fieldKey", "options", "constraints");
         AssertOptionalFields(schemas, "AqEventSettings", "startAt", "invitationPolicy");
+        AssertOptionalFields(schemas, "AqPublicForm", "title", "descriptionMarkdown");
         AssertOptionalFields(schemas, "AqChangedCode", "versionNo", "entryRef");
         AssertOptionalFields(schemas, "FeedbackInboxPage", "items", "nextCursor", "unresolvedReportCount");
         AssertOptionalFields(schemas, "FeedbackInboxRow", "submission", "reportStatus");

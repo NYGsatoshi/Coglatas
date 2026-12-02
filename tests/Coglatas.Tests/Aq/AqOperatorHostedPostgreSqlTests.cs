@@ -182,7 +182,8 @@ public sealed class AqOperatorHostedPostgreSqlTests
             {
                 owner = new AqFormOwnerRequest("project", project.Id),
                 purpose = "survey",
-                title = "Synthetic AQ form"
+                title = "Synthetic AQ form",
+                description = "Protected form catalogue detail"
             }, HttpStatusCode.Created);
             var formId = form.GetProperty("id").GetGuid();
             var common = await WriteAsync(host.Client, HttpMethod.Post, $"{core}/forms/{formId:D}/versions", new
@@ -205,11 +206,22 @@ public sealed class AqOperatorHostedPostgreSqlTests
             {
                 Assert.Equal(HttpStatusCode.Conflict, deniedRetention.StatusCode);
             }
+            const string publishedDescription = "**公開のお知らせ**\n- [Details](https://example.test)";
+            using (var oversized = await SendAsync(host.Client, HttpMethod.Post, campaignRoute + "/targets", new
+            {
+                presentationId,
+                commonVersionId = common.GetProperty("id").GetGuid(),
+                settings = new { enabled = true, resultsStopped = false },
+                publicDescriptionMarkdown = new string('表', 4_000)
+            }))
+                Assert.Equal(HttpStatusCode.BadRequest, oversized.StatusCode);
+
             var target = await WriteAsync(host.Client, HttpMethod.Post, campaignRoute + "/targets", new
             {
                 presentationId,
                 commonVersionId = common.GetProperty("id").GetGuid(),
-                settings = new { enabled = true, resultsStopped = false }
+                settings = new { enabled = true, resultsStopped = false },
+                publicDescriptionMarkdown = publishedDescription.Replace("\n", "\r\n", StringComparison.Ordinal)
             }, HttpStatusCode.Created);
             var targetId = target.GetProperty("id").GetGuid();
             var code = target.GetProperty("surveyEntryRef").GetString();
@@ -459,6 +471,9 @@ public sealed class AqOperatorHostedPostgreSqlTests
             Assert.Equal(share.GetProperty("surveyUrl").GetString(), restoredShare.GetProperty("surveyUrl").GetString());
 
             var previousForm = await GetAsync(guest, "/api/v1/public/surveys/" + code);
+            Assert.Equal(publishedDescription, previousForm.GetProperty("descriptionMarkdown").GetString());
+            Assert.DoesNotContain("Protected form catalogue detail", previousForm.GetRawText());
+            Assert.False(otherForm.TryGetProperty("descriptionMarkdown", out _));
             var targetRoute = $"{core}/survey-targets/{targetId:D}";
             var limited = await WriteAsync(host.Client, HttpMethod.Patch, targetRoute, new
             {
@@ -520,6 +535,7 @@ public sealed class AqOperatorHostedPostgreSqlTests
             using (var revoked = await guest.GetAsync("/api/v1/public/surveys/" + code))
                 Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
             var currentForm = await GetAsync(guest, "/api/v1/public/surveys/" + newCode);
+            Assert.Equal(publishedDescription, currentForm.GetProperty("descriptionMarkdown").GetString());
             Assert.Equal(previousForm.GetProperty("versionRef").GetString(), currentForm.GetProperty("versionRef").GetString());
             Assert.Equal(previousForm.GetProperty("schemaDigest").GetString(), currentForm.GetProperty("schemaDigest").GetString());
             Assert.Equal(previousForm.GetProperty("localMarkerKey").GetString(), currentForm.GetProperty("localMarkerKey").GetString());
@@ -527,9 +543,19 @@ public sealed class AqOperatorHostedPostgreSqlTests
             var rotatedProgram = await GetAsync(guest, publicProgramPath);
             Assert.Equal(newCode, Assert.Single(rotatedProgram.GetProperty("presentations").EnumerateArray())
                 .GetProperty("surveyEntryRef").GetString());
+            await WriteAsync(host.Client, HttpMethod.Post, targetRoute + "/question-set-versions", new
+            {
+                expectedVersionNo = rotation.GetProperty("versionNo").GetInt64(),
+                action = "publish",
+                fields = new[] { new { fieldKey = "note", label = "Synthetic note", type = "text", required = false } }
+            }, HttpStatusCode.Created);
+            var republished = await GetAsync(guest, "/api/v1/public/surveys/" + newCode);
+            Assert.NotEqual(currentForm.GetProperty("versionRef").GetString(), republished.GetProperty("versionRef").GetString());
+            Assert.Equal(publishedDescription, republished.GetProperty("descriptionMarkdown").GetString());
+            var republishedTarget = await GetAsync(host.Client, targetRoute);
             await WriteAsync(host.Client, HttpMethod.Post, targetRoute + "/public-code/revoke", new
             {
-                expectedVersionNo = rotation.GetProperty("versionNo").GetInt64()
+                expectedVersionNo = republishedTarget.GetProperty("versionNo").GetInt64()
             });
             using (var revoked = await guest.GetAsync("/api/v1/public/surveys/" + newCode))
                 Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
