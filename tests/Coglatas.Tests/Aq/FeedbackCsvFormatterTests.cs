@@ -327,7 +327,7 @@ public sealed class FeedbackCsvFormatterTests
         Assert.StartsWith("%PDF-1.4", document);
         Assert.EndsWith("%%EOF\n", document);
         Assert.Contains("/Count 2", document);
-        var text = PdfText(document);
+        var text = PdfText(document).ToArray();
         Assert.Contains("公開時の質問", text);
         Assert.DoesNotContain("Hidden answer", text);
         Assert.Equal(answer, string.Concat(text.Where(line => line.Contains('表'))));
