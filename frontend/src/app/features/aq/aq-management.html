@@ -41,17 +41,83 @@
         <button type="button" (click)="rotateProgram()">発表一覧リンクを発行または更新</button>
         @if (programCode()) { <p><a [routerLink]="['/aq/events', programCode()]">発表一覧の公開リンク</a></p> }
       </fieldset>
+      <form (submit)="saveProgramFields($event)">
+        <fieldset [disabled]="busy()">
+          <legend>{{ copy.programFields }}</legend>
+          @for (field of programFieldOptions; track field.key) {
+            <label><input type="checkbox" [attr.data-testid]="'aq-program-field-' + field.key"
+              [checked]="hasProgramField(field.key)" (change)="editProgramField(field.key, $any($event.target).checked)"> {{ field.label }}</label>
+          }
+          @if (hasProgramField('presenterNames')) {
+            <button type="button" data-testid="aq-remove-program-presenter-names" (click)="editProgramField('presenterNames', false)">
+              {{ copy.programRemovePresenterNames }}
+            </button>
+          }
+          <div class="aq-actions">
+            <button type="submit" data-testid="aq-save-program-fields" [disabled]="!programFields()">{{ copy.programFieldsSave }}</button>
+            <button type="button" [disabled]="!programFields()" (click)="programFields.set(null)">{{ copy.programFieldsCancel }}</button>
+          </div>
+        </fieldset>
+      </form>
     </section>
     <section class="aq-management-section" aria-labelledby="aq-management-presentations">
       <h2 id="aq-management-presentations" #presentationsHeading tabindex="-1">{{ copy.presentations }}</h2>
       <ul class="aq-list">
         @for (row of presentations.items(); track row.presentation.id) {
-          <li><a [routerLink]="['/aq/feedback', row.presentation.id]">{{ row.presentation.title }}</a></li>
+          <li>
+            <a [routerLink]="['/aq/feedback', row.presentation.id]">{{ row.presentation.title }}</a>
+            @if (row.presentation.startAt && row.presentation.endAt) {
+              <p class="aq-meta">{{ row.presentation.startAt | date:'short' }} – {{ row.presentation.endAt | date:'short' }}
+                @if (row.presentation.venue) { · {{ row.presentation.venue }} }
+              </p>
+            }
+            <button #editTrigger type="button" data-testid="aq-edit-presentation" [disabled]="busy() || !!presentationEdit()"
+              [attr.aria-label]="copy.presentationEdit + ' · ' + row.presentation.title"
+              (click)="beginPresentationEdit(row, editTrigger)">{{ copy.presentationEdit }}</button>
+            <button #duplicateTrigger type="button" data-testid="aq-duplicate-presentation" [disabled]="busy() || !!presentationEdit()"
+              [attr.aria-label]="copy.presentationDuplicate + ' · ' + row.presentation.title"
+              (click)="beginPresentationEdit(row, duplicateTrigger, 'duplicate')">{{ copy.presentationDuplicate }}</button>
+          </li>
         } @empty { <li>発表はまだ登録されていません。</li> }
       </ul>
       @if (presentations.nextCursor()) {
         <button type="button" data-testid="aq-more-presentations" [disabled]="busy() || presentations.loading()"
           (click)="loadMore(presentations, eventPath() + '/presentations')">{{ copy.morePresentations }}</button>
+      }
+      @if (presentationEdit(); as edit) {
+        <form class="aq-panel aq-grid" aria-labelledby="aq-presentation-edit-heading" (submit)="savePresentationEdit($event)">
+          <h3 id="aq-presentation-edit-heading">
+            {{ edit.mode === 'duplicate' ? copy.presentationDuplicate : copy.presentationEdit }} · {{ edit.source.presentation.title }}
+          </h3>
+          <label>{{ copy.presentationTitle }}
+            <input #presentationEditTitle type="text" data-testid="aq-presentation-edit-title" required maxlength="200"
+              [disabled]="busy()" [value]="edit.title"
+              (input)="updatePresentationEdit('title', $any($event.target).value)">
+          </label>
+          <label>{{ copy.presentationVenue }}
+            <input type="text" data-testid="aq-presentation-edit-venue" maxlength="300" [disabled]="busy()" [value]="edit.venue"
+              (input)="updatePresentationEdit('venue', $any($event.target).value)">
+          </label>
+          <label>{{ copy.presentationStart }}
+            <input type="datetime-local" data-testid="aq-presentation-edit-start" required step="0.001" [disabled]="busy()" [value]="edit.start"
+              (input)="updatePresentationEdit('start', $any($event.target).value)">
+          </label>
+          <label>{{ copy.presentationEnd }}
+            <input type="datetime-local" data-testid="aq-presentation-edit-end" required step="0.001" [disabled]="busy()" [value]="edit.end"
+              (input)="updatePresentationEdit('end', $any($event.target).value)">
+          </label>
+          @if (presentationConflict()) {
+            <p role="status">{{ copy.presentationConflict }}</p>
+            <button type="button" data-testid="aq-presentation-edit-reload" [disabled]="busy()"
+              (click)="reloadPresentationEdit()">{{ copy.presentationReload }}</button>
+          }
+          <div class="aq-actions">
+            <button type="submit" [disabled]="busy() || presentationConflict()">
+              {{ edit.mode === 'duplicate' ? copy.presentationDuplicateSave : copy.presentationSave }}
+            </button>
+            <button type="button" [disabled]="busy()" (click)="cancelPresentationEdit(true)">{{ copy.presentationCancel }}</button>
+          </div>
+        </form>
       }
       <form (submit)="createPresentation($event)">
         <label>発表名 <input type="text" required [value]="title()" (input)="title.set($any($event.target).value)"></label>
@@ -253,7 +319,13 @@
             <p>追加設問を使わない場合は、空の版を公開してください。</p>
             <button type="button" [disabled]="busy()" (click)="editQuestions('target'); focusSection(questionsHeading)">この発表の追加設問を編集</button>
             <button type="button" data-testid="aq-rotate-target" [disabled]="busy()" (click)="rotateTarget()">回答リンクを発行または更新</button>
-            <button type="button" [disabled]="busy()" (click)="addProgramTarget()">回答リンクを発表一覧に追加</button>
+            @if (programHasTarget()) {
+              <button type="button" data-testid="aq-remove-program-target" [disabled]="busy()"
+                (click)="setProgramTarget(false)">{{ copy.programTargetRemove }}</button>
+            } @else {
+              <button type="button" data-testid="aq-add-program-target" [disabled]="busy()"
+                (click)="setProgramTarget(true)">{{ copy.programTargetAdd }}</button>
+            }
             @if (publicEntry()) { <p><a [routerLink]="['/aq/surveys', publicEntry()]">アンケートの公開リンク</a></p> }
           </div>
         }

@@ -76,7 +76,7 @@ public sealed class OutboxReplayService(
     {
         var session = await sessions.GetCurrentByIdWithUserAsync(sessionId, cancellationToken);
         return session is not null && session.UserId == userId && !session.RevokedAt.HasValue &&
-               session.ExpiresAt > clock.UtcNow &&
+               session.ExpiresAt > clock.UtcNow && session.MatchesAccountGeneration() &&
                session.User is { Status: UserStatus.Active, DeletedAt: null, SystemRole: SystemRole.PlatformAdmin } &&
                await capabilities.HasActiveGrantAsync(userId, currentTenant.TenantId,
                    CapabilityKeys.RealtimeOutboxReplay, CapabilityScopeType.Tenant,
