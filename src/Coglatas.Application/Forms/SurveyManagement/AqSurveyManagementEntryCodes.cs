@@ -18,6 +18,7 @@ public sealed record AqQrArtifact<T>(T Value, AqQrArtifactFormat Format);
 public sealed partial class AqSurveyManagementService
 {
     private const string QrGenerationAction = "aq.distribution.qr.generate";
+    private const string TargetLinkCopyAction = "aq.distribution.link.copy";
 
     public Task<Result<AqChangedCode>> ChangeProgramCodeAsync(
         Guid eventId, AqChangeCodeRequest request, bool rotate, CancellationToken cancellationToken) =>
@@ -97,6 +98,31 @@ public sealed partial class AqSurveyManagementService
             var items = entries.Value!;
             return await CompleteQrGenerationAsync(scope, entityType, targetId ?? campaign.Id,
                 items.Select(entry => entry.CodeGenerationRef).ToArray(), generate(items), token);
+        }, cancellationToken);
+
+    public Task<Result<bool>> RecordTargetLinkCopyAsync(Guid campaignId, Guid targetId, Guid codeGenerationRef,
+        CancellationToken cancellationToken) =>
+        store.WriteAsync(async token =>
+        {
+            var scoped = await RequireCampaignAsync(campaignId, Manage, token);
+            if (!scoped.IsSuccess)
+                return Failure<bool>(scoped.ErrorDetail!);
+
+            var (scope, campaign) = scoped.Value;
+            var entries = await ListQrEntriesAsync(campaign, targetId, token);
+            if (!entries.IsSuccess || entries.Value!.Single().CodeGenerationRef != codeGenerationRef)
+                return NotFound<bool>();
+
+            await audit.LogAsync(new AuditLogEntry(scope.Actor, TargetLinkCopyAction, nameof(SurveyTarget), targetId,
+                WorkspaceId: scope.Project.WorkspaceId, GroupId: scope.Project.GroupId, ProjectId: scope.Project.Id,
+                Metadata: new Dictionary<string, object?>
+                {
+                    ["format"] = "url",
+                    ["outcome"] = "browser-reported-copy",
+                    ["codeGenerationRefs"] = new[] { codeGenerationRef }
+                },
+                TenantId: scope.Project.TenantId), token);
+            return Success(true);
         }, cancellationToken);
 
     private async Task<Result<T>> CompleteQrGenerationAsync<T>(EventScope scope, string entityType, Guid entityId,

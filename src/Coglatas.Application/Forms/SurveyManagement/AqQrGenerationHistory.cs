@@ -42,13 +42,16 @@ public sealed partial class AqSurveyManagementService
         PageAsync<AuditLog, AqQrGenerationHistoryItem>(
             row => row.TenantId == scope.Project.TenantId && row.WorkspaceId == scope.Project.WorkspaceId &&
                 row.ProjectId == scope.Project.Id && row.GroupId == scope.Project.GroupId &&
-                row.Action == QrGenerationAction && row.EntityType == entityType && row.EntityId == entityId,
+                (row.Action == QrGenerationAction || row.Action == TargetLinkCopyAction) &&
+                row.EntityType == entityType && row.EntityId == entityId,
             entityId, cursor, pageSize, ReadQrGeneration, token);
 
     private static AqQrGenerationHistoryItem ReadQrGeneration(AuditLog row)
     {
         var (format, references) = ReadQrGenerationMetadata(row.MetadataJson);
-        return new(row.CreatedAt, format, "generated", row.ActorUserId, references);
+        return row.Action == TargetLinkCopyAction
+            ? new(row.CreatedAt, "url", "browser-reported-copy", row.ActorUserId, references)
+            : new(row.CreatedAt, format, "generated", row.ActorUserId, references);
     }
 
     private static (string? Format, IReadOnlyList<Guid> References) ReadQrGenerationMetadata(string? metadata)

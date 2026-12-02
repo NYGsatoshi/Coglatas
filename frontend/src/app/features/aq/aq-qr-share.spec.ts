@@ -16,6 +16,7 @@ const share = (code: string, title = '発表 A'): AqQrShareData => ({
 describe('AqQrShare', () => {
   let fixture: ComponentFixture<AqQrShare>;
   const read = vi.fn();
+  const command = vi.fn();
   const readLogo = vi.fn<(file: File) => Promise<string>>();
   const createPoster = vi.fn<(title: string, qr: string, logo: string) => Promise<Blob>>();
   let clipboardDescriptor: PropertyDescriptor | undefined;
@@ -23,12 +24,13 @@ describe('AqQrShare', () => {
 
   beforeEach(() => {
     read.mockReset();
+    command.mockReset().mockReturnValue(of(true));
     readLogo.mockReset();
     createPoster.mockReset();
     clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     shareDescriptor = Object.getOwnPropertyDescriptor(navigator, 'share');
     TestBed.configureTestingModule({ providers: [
-      { provide: AqApi, useValue: { read } },
+      { provide: AqApi, useValue: { read, command } },
       { provide: AQ_QR_ARTIFACTS, useValue: { readLogo, createPoster } },
     ] });
   });
@@ -227,7 +229,8 @@ describe('AqQrShare', () => {
   });
 
   it('copies the exact URL and reports clipboard denial without dropping the manual URL', async () => {
-    const value = share('a');
+    const codeGenerationRef = 'b9af6b2e-b14e-46b3-97f6-4c8a5cf095cd';
+    const value = { ...share('a'), codeGenerationRef };
     read.mockReturnValue(of(value));
     const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied'));
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
@@ -236,11 +239,14 @@ describe('AqQrShare', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(writeText).toHaveBeenCalledWith(value.surveyUrl);
+    expect(command).toHaveBeenCalledWith('POST', 'survey-campaigns/campaign/targets/target-a/link-copy',
+      { codeGenerationRef });
     expect(root.textContent).toContain('回答URLをコピーしました');
     button(root, '回答URLをコピー').click();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(root.textContent).toContain('手動でコピー');
+    expect(command).toHaveBeenCalledTimes(1);
     expect(root.querySelector<HTMLInputElement>('input[type=url]')?.value).toBe(value.surveyUrl);
   });
 

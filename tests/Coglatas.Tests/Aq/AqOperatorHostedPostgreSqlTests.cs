@@ -407,6 +407,20 @@ public sealed class AqOperatorHostedPostgreSqlTests
             Assert.Equal("合成発表", share.GetProperty("title").GetString());
             var surveyUrl = new Uri(host.Client.BaseAddress!, "/app/aq/surveys/" + code).AbsoluteUri;
             Assert.Equal(surveyUrl, share.GetProperty("surveyUrl").GetString());
+            var originalGeneration = share.GetProperty("codeGenerationRef").GetGuid();
+            var copyRoute = campaignRoute + $"/targets/{targetId:D}/link-copy";
+            using (var rejected = await SendAsync(guest, HttpMethod.Post, copyRoute, new { codeGenerationRef = originalGeneration }))
+                Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+            using (var wrongGeneration = await SendAsync(host.Client, HttpMethod.Post, copyRoute, new { codeGenerationRef = Guid.NewGuid() }))
+                Assert.Equal(HttpStatusCode.NotFound, wrongGeneration.StatusCode);
+            using (var mismatchedTarget = await SendAsync(host.Client, HttpMethod.Post,
+                otherCampaignRoute + $"/targets/{targetId:D}/link-copy", new { codeGenerationRef = originalGeneration }))
+                Assert.Equal(HttpStatusCode.NotFound, mismatchedTarget.StatusCode);
+            using (var unexpectedUrl = await SendAsync(host.Client, HttpMethod.Post, copyRoute,
+                new { codeGenerationRef = originalGeneration, url = surveyUrl }))
+                Assert.Equal(HttpStatusCode.BadRequest, unexpectedUrl.StatusCode);
+            var copied = await WriteAsync(host.Client, HttpMethod.Post, copyRoute, new { codeGenerationRef = originalGeneration });
+            Assert.True(copied.GetBoolean());
             using (var deniedShare = await guest.GetAsync(shareRoute))
                 Assert.Equal(HttpStatusCode.Unauthorized, deniedShare.StatusCode);
             using (var missingShare = await host.Client.GetAsync(campaignRoute + $"/qr-share?targetId={Guid.NewGuid():D}"))
@@ -527,6 +541,10 @@ public sealed class AqOperatorHostedPostgreSqlTests
             var rotatedShare = await GetAsync(host.Client, shareRoute);
             var rotatedUrl = new Uri(host.Client.BaseAddress!, "/app/aq/surveys/" + newCode).AbsoluteUri;
             Assert.Equal(rotatedUrl, rotatedShare.GetProperty("surveyUrl").GetString());
+            Assert.NotEqual(originalGeneration, rotatedShare.GetProperty("codeGenerationRef").GetGuid());
+            using (var staleCopy = await SendAsync(host.Client, HttpMethod.Post, copyRoute,
+                new { codeGenerationRef = originalGeneration }))
+                Assert.Equal(HttpStatusCode.NotFound, staleCopy.StatusCode);
             Assert.Equal(AqQrDocuments.Png(rotatedUrl),
                 await AssertTargetQrAsync(host.Client, pngRoute, "image/png", "survey-qr.png"));
             Assert.Equal(AqQrDocuments.Svg(rotatedUrl),
@@ -633,6 +651,13 @@ public sealed class AqOperatorHostedPostgreSqlTests
             Assert.Equal(15, history.Length);
 
             var historyRoute = campaignRoute + "/qr-history";
+            var completeHistory = await GetAsync(host.Client, historyRoute + $"?targetId={targetId:D}");
+            var copy = Assert.Single(completeHistory.GetProperty("items").EnumerateArray(),
+                row => row.GetProperty("outcome").GetString() == "browser-reported-copy");
+            Assert.Equal("url", copy.GetProperty("format").GetString());
+            Assert.Equal(host.Actor.Id, copy.GetProperty("actorRef").GetGuid());
+            Assert.Equal(originalGeneration, Assert.Single(copy.GetProperty("codeGenerationRefs").EnumerateArray()).GetGuid());
+            Assert.DoesNotContain(surveyUrl, copy.GetRawText(), StringComparison.Ordinal);
             var targetHistory = await GetAsync(host.Client, historyRoute + $"?targetId={targetId:D}&pageSize=2");
             Assert.Equal(2, targetHistory.GetProperty("items").GetArrayLength());
             Assert.DoesNotContain(code, targetHistory.GetRawText(), StringComparison.Ordinal);
