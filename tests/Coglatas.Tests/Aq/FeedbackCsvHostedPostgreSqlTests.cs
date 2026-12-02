@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
 using Coglatas.Application.SurveyFeedback.Csv;
@@ -78,6 +79,15 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
             Assert.Empty(document.Descendants(x + "f"));
             Assert.Contains(document.Descendants(x + "t"), value => value.Value == "=fictional input");
 
+            using var pdf = await host.Client.GetAsync(delivery + "?format=pdf");
+            Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
+            Assert.Equal("application/pdf", pdf.Content.Headers.ContentType!.MediaType);
+            Assert.Equal("presentation-feedback.pdf", pdf.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
+            Assert.True(pdf.Headers.CacheControl!.NoStore);
+            var pdfText = Encoding.ASCII.GetString(await pdf.Content.ReadAsByteArrayAsync());
+            Assert.StartsWith("%PDF-1.4", pdfText);
+            Assert.Contains(Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes("=fictional input")), pdfText);
+
             using var unsupportedFormat = await host.Client.GetAsync(delivery + "?format=xml");
             Assert.Equal(HttpStatusCode.BadRequest, unsupportedFormat.StatusCode);
 
@@ -107,6 +117,9 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
             Assert.DoesNotContain("fictional input", await staleJson.Content.ReadAsStringAsync());
             using var staleWorkbook = await host.Client.GetAsync(delivery + "?format=xlsx");
             Assert.Equal(HttpStatusCode.Gone, staleWorkbook.StatusCode);
+            using var stalePdf = await host.Client.GetAsync(delivery + "?format=pdf");
+            Assert.Equal(HttpStatusCode.Gone, stalePdf.StatusCode);
+            Assert.NotEqual("application/pdf", stalePdf.Content.Headers.ContentType?.MediaType);
         });
 
     [PostgreSqlFact]
