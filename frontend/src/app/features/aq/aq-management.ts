@@ -1,6 +1,6 @@
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
 import { DatePipe } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, linkedSignal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
@@ -15,6 +15,8 @@ import { AQ_PARTICIPANT_COPY } from './aq-participant-copy';
 import { AQ_PRESENTATION_COPY } from './aq-presentation-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqDesignPreview } from './aq-design-preview';
+import { AqDescriptionView } from './aq-description-view';
+import { maximumAqDescriptionLength } from './aq-description';
 import { currentSurveyOrderAlgorithmVersion } from './aq-attempt-order';
 import { AqQrHistory } from './aq-qr-history';
 import { AqQrShare } from './aq-qr-share';
@@ -25,6 +27,19 @@ import { AqQuestionSettingChange, AqQuestionSettings, validQuestionSettings } fr
 
 type PresentationFeedback = 'presentationCreated' | 'presentationSaved' | 'presentationDuplicated'
   | 'presentationReloaded' | 'presentationInvalid' | 'presentationFailed';
+
+const TARGET_DESCRIPTION_COPY = {
+  ja: {
+    label: '回答者向けの公開説明文（任意）',
+    hint: '回答者の全員に表示されます。個人情報は入力しないでください。',
+    invalid: '公開説明文を短くするか、使用できない文字を削除してください。',
+  },
+  en: {
+    label: 'Public survey description (optional)',
+    hint: 'Everyone who opens the survey can see this text. Leave out personal information.',
+    invalid: 'Shorten the public survey description or remove invalid characters.',
+  },
+} as const;
 
 const QUESTION_HISTORY_LIMIT = 50;
 const QUESTION_AUTOSAVE_DELAY_MS = 650;
@@ -218,7 +233,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AqDesignPreview, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, RouterLink],
+  imports: [AqDescriptionView, AqDesignPreview, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, RouterLink],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })
@@ -291,6 +306,16 @@ export class AqManagement {
   protected readonly selectedFormTitle = computed(() => this.forms.items().find(form => form.id === this.formId())?.title ?? '');
   protected readonly targetPresentation = signal('');
   protected readonly commonVersion = signal('');
+  protected readonly targetDescription = linkedSignal({
+    source: () => [this.campaignId(), this.targetPresentation(), this.commonVersion()],
+    computation: () => '',
+  });
+  protected readonly targetDescriptionError = linkedSignal({
+    source: this.targetDescription,
+    computation: () => false,
+  });
+  protected readonly targetDescriptionLimit = maximumAqDescriptionLength;
+  protected get targetDescriptionCopy() { return TARGET_DESCRIPTION_COPY[this.i18n.locale()]; }
   protected readonly versions = new ManagementList<QuestionVersion>(item => item.id, () => this.selectForm(''));
   protected readonly targetVersions = new ManagementList<QuestionVersion>(item => item.id, () => this.editQuestions('common'));
   protected readonly restorationVersionId = signal('');
@@ -1665,10 +1690,18 @@ export class AqManagement {
 
   protected createTarget(): void {
     if (!this.campaignId() || !this.targetPresentation() || !this.commonVersion()) return;
+    this.targetDescriptionError.set(false);
     this.act(this.api.command<Target>('POST', 'survey-campaigns/' + aqSegment(this.campaignId()) + '/targets', {
       presentationId: this.targetPresentation(), commonVersionId: this.commonVersion(),
       settings: { enabled: true, resultsStopped: false },
-    }), '発表にアンケートを割り当てました。', result => this.selectTarget(result.id));
+      ...(this.targetDescription().trim() ? { publicDescriptionMarkdown: this.targetDescription() } : {}),
+    }), '発表にアンケートを割り当てました。', result => {
+      this.targetDescription.set('');
+      this.selectTarget(result.id);
+    }, true, error => {
+      if (normalizeApiError(error).target === 'publicDescriptionMarkdown')
+        this.targetDescriptionError.set(true);
+    });
   }
 
   protected rotateTarget(): void {

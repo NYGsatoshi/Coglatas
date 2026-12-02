@@ -289,11 +289,25 @@ public sealed partial class AqSurveyManagementService
             var target = SurveyTarget.Create(campaign, presentation, NewOpaqueToken());
             target.Configure(target.VersionNo, settings, boundaries.StartAt, boundaries.EndAt, boundaries.Enabled, boundaries.ResultsStopped,
                 receptionStopped: boundaries.ReceptionStopped, requiresConfirmation: boundaries.RequiresConfirmation);
-            store.Add(target);
-            await store.FlushAsync(token);
             var now = clock.UtcNow;
             var emptyVersion = TargetQuestionSetVersion.Publish(target, 1, [], now);
-            var composition = PublishedSurveySchema.Compose(target, common, emptyVersion, NewOpaqueToken(), now);
+            PublishedSurveySchema composition;
+            var versionRef = NewOpaqueToken();
+            try
+            {
+                composition = request.PublicDescriptionMarkdown is { Length: > 0 } description
+                    ? PublishedSurveyAppearance.Compose(target, common, emptyVersion, versionRef, now,
+                        null, null, null, null, description).Schema
+                    : PublishedSurveySchema.Compose(target, common, emptyVersion, versionRef, now);
+            }
+            catch (ArgumentException) when (request.PublicDescriptionMarkdown is { Length: > 0 })
+            {
+                return Failure<AqTargetSummary>(new("ValidationFailed",
+                    "Shorten the public survey description or remove invalid characters.", Target: "publicDescriptionMarkdown"));
+            }
+
+            store.Add(target);
+            await store.FlushAsync(token);
             store.Add(emptyVersion);
             store.Add(composition);
             await store.FlushAsync(token);
@@ -392,8 +406,6 @@ public sealed partial class AqSurveyManagementService
             {
                 if (draft is null || request.Compatibility is not null || string.IsNullOrWhiteSpace(request.ChangeReason))
                     return Invalid<AqVersionSummary>("Review the saved draft and supply a reason to confirm a replacement without analytical compatibility.");
-                if (HasPublishedDesign(publication))
-                    return Conflict<AqVersionSummary>("The replacement must preserve or explicitly replace the current published design.");
                 changeReason = request.ChangeReason.Trim();
             }
 
@@ -417,6 +429,8 @@ public sealed partial class AqSurveyManagementService
                 ? TargetQuestionSetVersion.Publish(target, nextNumber, fields, now, changeReason)
                 : TargetQuestionSetVersion.PublishCorrection(target, previous, nextNumber, fields, now, request.ChangeReason!);
             var composition = PublishedSurveySchema.Compose(target, common, addition, NewOpaqueToken(), now);
+            if (!TryCarryPublishedDesign(target, publication, composition))
+                return Conflict<AqVersionSummary>("The current published design could not be preserved.");
             store.Add(addition);
             store.Add(composition);
             await store.FlushAsync(token);
