@@ -1,0 +1,94 @@
+{
+  "analysis_revision": "sha256:68b2a7e4c6253a42d45922a97d98dbacd958ba7e11ea018fe78774c6c67ebc31",
+  "bottlenecks": {
+    "cache_state": "unavailable; cache hit/miss logs were not collected",
+    "latest_required_checks": [],
+    "observed_group_jobs": [],
+    "prerequisite_chains": [],
+    "route_mix": "unavailable; observed job execution is listed without inferring route outputs",
+    "run_to_job_start": [],
+    "slowest_steps": [],
+    "start_delay_basis": "run start to job start includes dependency and scheduler delay"
+  },
+  "branch": "main",
+  "collected_at": "2026-12-01T05:01:00Z",
+  "collector_revision": "fixture-v1",
+  "coverage": {
+    "api_complete": true,
+    "boundary_note": "Synthetic fixture contains all execution intervals.",
+    "complete": true,
+    "data_errors": [],
+    "errors": [],
+    "metric_scope": "captured run-creation cohort; earlier-created runs/reruns may be outside collection",
+    "sample_status": "provisional",
+    "scan_from": "2026-12-01T04:00:00Z"
+  },
+  "episodes": [],
+  "groups": [],
+  "metrics": {
+    "backlogged_hours": null,
+    "backlogged_throughput_per_hour": null,
+    "ever_green_groups": 0,
+    "green_groups": 0,
+    "group_count": 0,
+    "group_statuses": {},
+    "groups_before_window": 0,
+    "landed_prs": 0,
+    "new_candidate_shas": 0,
+    "observed_hours": 1.0,
+    "open_episodes": 0,
+    "queue_wait_seconds": {
+      "count": 0,
+      "excluded": 0,
+      "method": "nearest-rank",
+      "p50": null,
+      "p95": null
+    },
+    "reenqueue_episodes": 0,
+    "removed_episodes": 0,
+    "retry_attempts": 0,
+    "runner_minutes_per_landed_pr": null,
+    "throughput_per_hour": 0.0,
+    "time_to_green_seconds": {
+      "count": 0,
+      "excluded": 0,
+      "method": "nearest-rank",
+      "p50": null,
+      "p95": null
+    },
+    "time_to_land_seconds": {
+      "count": 0,
+      "excluded": 0,
+      "method": "nearest-rank",
+      "p50": null,
+      "p95": null
+    },
+    "unattributed_merges": 0,
+    "unjoined_groups": 0,
+    "unknown_group_associations": 0
+  },
+  "queue_policy": null,
+  "repository": "example/merge-queue",
+  "runner_usage": {
+    "accounting": "unique started job IDs with completed intervals, clipped to [from,to); execution minutes",
+    "boundary_jobs": 0,
+    "by_event": [],
+    "by_runner": [],
+    "cancelled_minutes": 0.0,
+    "counted_jobs": 0,
+    "excluded_jobs": 0,
+    "incomplete_jobs": 0,
+    "incomplete_lower_bound_minutes": 0.0,
+    "missing_start_jobs": 0,
+    "rerun_minutes": 0.0,
+    "skipped_jobs": 0,
+    "total_minutes": 0.0,
+    "unknown_base_minutes": 0.0
+  },
+  "schema_version": 1,
+  "warnings": [],
+  "window": {
+    "from": "2026-12-01T04:00:00Z",
+    "to": "2026-12-01T05:00:00Z"
+  }
+}

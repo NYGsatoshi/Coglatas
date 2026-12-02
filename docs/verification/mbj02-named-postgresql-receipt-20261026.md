@@ -59,3 +59,10 @@ The current manifest requires the original eight exact names plus both
 account-generation facts. The strict linkage and counter checks, additional
 required-name checker, and synthetic fixtures now agree on ten results.
 The original evidence above remains bound to its eight-fact source.
+
+
+## Current Main recurrence — 2026-12-02
+
+Main `5231da4626402ca1d241397ae82baa1b00c3078d`, [Main CI 46827898536](https://github.com/Coglatate/Coglatas/actions/runs/46827898536), [licensed real-backend job 143280117705](https://github.com/Coglatate/Coglatas/actions/runs/46827898536/job/143280117705) reproduced the receipt failure after successful runtime invite acceptance and PostgreSQL persistence/isolation verification. The published [receipt artifact 15578829414](https://github.com/Coglatate/Coglatas/actions/runs/46827898536/artifacts/15578829414) is 854 bytes; independently downloaded ZIP SHA-256 `f0b9739bd6212cbc6f474e3032132c16dbc4819c79a317342b12ac631ed94b83` matches service metadata. It records the exact source/run/attempt, `acceptanceExitCode=0`, `testExitCode=0`, non-null TRX digest, eight NOT_EVALUATED facts, and `INVALID_EVIDENCE` before any parsed facts, assembly digest or PostgreSQL version were projected. Raw TRX was intentionally unavailable; this new receipt alone does not prove the precise parser predicate.
+
+Current Main's two class-level Issue527 PostgreSQL test classes contain nine and one PostgreSqlFact methods respectively. Their exact ten names match this correction's manifest; the current Main parser still requires eight. This is consistent with the prior exact-source ten-result reproduction documented in #2497. All original eight facts and both account-generation facts remain mandatory. No filter, product behavior, required gate, credential or raw-report publication change. Verify fresh hosted checks and protected MBJ-02 execution after authorized adoption; do not relabel the observed Main failure as a pass.
