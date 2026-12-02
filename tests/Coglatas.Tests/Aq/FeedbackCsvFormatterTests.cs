@@ -80,9 +80,52 @@ public sealed class FeedbackCsvFormatterTests
 
         Assert.True(aggregate.IsSuccess);
         Assert.True(detail.IsSuccess);
-        Assert.Contains("\"Original score\",\"2\",\"3\"\r\n", Encoding.UTF8.GetString(aggregate.Value!.Content));
+        Assert.Contains("\"Corrected score / Original score\",\"2\",\"3\"\r\n", Encoding.UTF8.GetString(aggregate.Value!.Content));
         Assert.Contains("\"Original score\",\"2\"\r\n", Encoding.UTF8.GetString(detail.Value!.Content));
         Assert.Contains("\"Corrected score\",\"4\"\r\n", Encoding.UTF8.GetString(detail.Value.Content));
+    }
+
+    [Fact]
+    public void AggregateExportUsesAllVisiblePinnedChoiceLabelsAcrossCompatibleVersions()
+    {
+        var first = Submission();
+        var second = Submission();
+        var original = new FeedbackCsvAnswer(Guid.NewGuid(), first.Id, Guid.NewGuid(), "reaction", "Reaction",
+            SurveyFieldType.SingleChoice, JsonSerializer.Serialize(new[] { new SurveyOption("like", "旧ラベル") }),
+            "\"like\"", 1, false);
+        var revised = original with
+        {
+            Id = Guid.NewGuid(), SubmissionId = second.Id, FieldId = Guid.NewGuid(),
+            CompatibilityRootFieldId = original.FieldId,
+            OptionsJson = JsonSerializer.Serialize(new[] { new SurveyOption("like", "=新ラベル") })
+        };
+        var hidden = revised with
+        {
+            Id = Guid.NewGuid(), IsHidden = true,
+            OptionsJson = JsonSerializer.Serialize(new[] { new SurveyOption("like", "Hidden label") })
+        };
+        var source = Snapshot([first, second], [revised, hidden, original]);
+        var request = new FeedbackCsvRequest("aggregate", ["choiceLabel", "choiceCount", "eligibleDenominator"]);
+
+        var csv = Format(request, source).Value!;
+        var json = Format(request, source, FeedbackExportFormat.Json).Value!;
+        var xlsx = Format(request, source, FeedbackExportFormat.Xlsx).Value!;
+
+        Assert.Contains("\"'=新ラベル / 旧ラベル\",\"2\",\"2\"\r\n", Encoding.UTF8.GetString(csv.Content));
+        Assert.Equal(csv.SourceDigest, json.SourceDigest);
+        Assert.Equal(csv.SourceDigest, xlsx.SourceDigest);
+        using var document = JsonDocument.Parse(json.Content);
+        var row = Assert.Single(document.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal("=新ラベル / 旧ラベル", row.GetProperty("choiceLabel").GetString());
+        using var workbookBytes = new MemoryStream(xlsx.Content);
+        using var workbook = new ZipArchive(workbookBytes);
+        using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        var worksheet = XDocument.Load(sheet);
+        XNamespace x = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var labelCell = Assert.Single(worksheet.Descendants(x + "c").Where(cell => cell.Attribute("r")?.Value == "A2"));
+        Assert.Equal("inlineStr", labelCell.Attribute("t")?.Value);
+        Assert.Equal("=新ラベル / 旧ラベル", labelCell.Value);
+        Assert.Empty(worksheet.Descendants(x + "f"));
     }
 
     [Fact]

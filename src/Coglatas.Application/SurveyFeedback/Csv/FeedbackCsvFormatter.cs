@@ -5,7 +5,6 @@ using System.Text;
 using System.Text.Json;
 using Coglatas.Application.Common;
 using Coglatas.Application.Security.Redaction;
-using Coglatas.Domain.Entities;
 
 namespace Coglatas.Application.SurveyFeedback.Csv;
 
@@ -14,7 +13,6 @@ public static class FeedbackCsvFormatter
     internal const int MaxRows = 5_000;
     internal const int MaxBytes = 2 * 1024 * 1024;
     private static readonly UTF8Encoding CsvEncoding = new(encoderShouldEmitUTF8Identifier: true);
-    private static readonly JsonSerializerOptions SnapshotOptions = new(JsonSerializerDefaults.Web);
     private static readonly FrozenSet<string> AggregateColumns = FrozenSet.ToFrozenSet(
         ["questionKey", "questionLabel", "responseCount", "eligibleDenominator",
             "choiceKey", "choiceLabel", "choiceCount", "numericMean"],
@@ -129,11 +127,10 @@ public static class FeedbackCsvFormatter
     private static IEnumerable<IEnumerable<FeedbackExportCell>> AggregateRows(
         int count, FeedbackCsvAnswer[] answers, IReadOnlyList<string> columns)
     {
-        var definitions = answers.GroupBy(answer => answer.FieldKey, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         var summary = SurveyFeedbackAggregation.Summarize(new FeedbackSummaryInput(count, answers.Select(answer =>
             new FeedbackValueSnapshot(answer.Id, answer.FieldKey, answer.FieldType.ToString(),
-                (answer.CompatibilityRootFieldId ?? answer.FieldId).ToString("D"), answer.ValueJson, false)).ToArray()));
+                (answer.CompatibilityRootFieldId ?? answer.FieldId).ToString("D"), answer.ValueJson, false,
+                Label: answer.Label, OptionsJson: answer.OptionsJson)).ToArray()));
 
         if (summary.Questions.Count == 0)
         {
@@ -143,9 +140,6 @@ public static class FeedbackCsvFormatter
 
         foreach (var question in summary.Questions)
         {
-            var field = definitions[question.FieldKey];
-            var options = (JsonSerializer.Deserialize<SurveyOption[]>(field.OptionsJson, SnapshotOptions) ?? [])
-                .ToDictionary(option => option.OptionKey, option => option.Label, StringComparer.Ordinal);
             IEnumerable<FeedbackOptionCount?> distribution = question.Distribution is { Count: > 0 } entries
                 ? entries.Cast<FeedbackOptionCount?>()
                 : [null];
@@ -155,11 +149,11 @@ public static class FeedbackCsvFormatter
                 yield return columns.Select(column => column switch
                 {
                     "questionKey" => Text(question.FieldKey),
-                    "questionLabel" => Text(field.Label),
+                    "questionLabel" => HistoricalLabels(question.Labels),
                     "responseCount" => Numeric(Number(summary.Responses)),
                     "eligibleDenominator" => Numeric(Number(question.Denominator)),
                     "choiceKey" => choice is null ? Missing : Text(choice.OptionKey),
-                    "choiceLabel" => choice is null ? Missing : Text(options.GetValueOrDefault(choice.OptionKey, "")),
+                    "choiceLabel" => HistoricalLabels(choice?.Labels),
                     "choiceCount" => choice is null ? Missing : Numeric(Number(choice.Responses)),
                     "numericMean" => question.Mean is { } mean
                         ? Numeric(mean.ToString("0.############################", CultureInfo.InvariantCulture)) : Missing,
@@ -206,6 +200,9 @@ public static class FeedbackCsvFormatter
     }
 
     private static readonly FeedbackExportCell Missing = new("", JsonValueKind.Null);
+
+    private static FeedbackExportCell HistoricalLabels(IReadOnlyList<string>? labels) =>
+        labels is { Count: > 0 } ? Text(string.Join(" / ", labels)) : Missing;
 
     private static FeedbackExportCell Text(string value) => new(value, JsonValueKind.String);
     private static FeedbackExportCell Numeric(string value) => new(value, JsonValueKind.Number);
