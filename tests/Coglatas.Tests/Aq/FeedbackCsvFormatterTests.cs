@@ -123,7 +123,7 @@ public sealed class FeedbackCsvFormatterTests
         using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
         var worksheet = XDocument.Load(sheet);
         XNamespace x = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-        var labelCell = Assert.Single(worksheet.Descendants(x + "c").Where(cell => cell.Attribute("r")?.Value == "A2"));
+        var labelCell = Assert.Single(worksheet.Descendants(x + "c"), cell => cell.Attribute("r")?.Value == "A2");
         Assert.Equal("inlineStr", labelCell.Attribute("t")?.Value);
         Assert.Equal("=新ラベル / 旧ラベル", labelCell.Value);
         Assert.Empty(worksheet.Descendants(x + "f"));
