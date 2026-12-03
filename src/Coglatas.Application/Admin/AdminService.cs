@@ -1,5 +1,6 @@
 using System.Net.Mail;
 using System.Security.Cryptography;
+using Coglatas.Application.Audit;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
@@ -579,13 +580,13 @@ public sealed class AdminService(
             snapshot.RecentAuditLogs
                 .Select(log => log with
                 {
-                    MetadataJson = Coglatas.Application.Audit.AuditMetadataDisclosurePolicy.ProjectJson(log.MetadataJson)
+                    MetadataJson = AuditMetadataDisclosurePolicy.ProjectJson(log.MetadataJson)
                 })
                 .ToList(),
             snapshot.RecentSecurityEvents
                 .Select(item => item with
                 {
-                    MetadataJson = Coglatas.Application.Audit.AuditMetadataDisclosurePolicy.ProjectJson(item.MetadataJson)
+                    MetadataJson = AuditMetadataDisclosurePolicy.ProjectJson(item.MetadataJson)
                 })
                 .ToList()));
     }
