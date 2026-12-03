@@ -93,6 +93,29 @@ describe('AqPublicSurvey', () => {
     expect(root.querySelector('app-aq-description')).toBeNull();
   });
 
+  it('renders pinned theme tokens and clears the appearance on a legacy form', () => {
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const root = fixture.nativeElement as HTMLElement;
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: {
+      ...survey,
+      theme: { background: '#FFFFFF', text: '#29374C', actionBackground: '#087B65', actionText: '#F0F4FA',
+        font: 'coglatas', radius: 'medium', spacing: 'spacious' },
+    } });
+    fixture.detectChanges();
+
+    const page = root.querySelector('main')!;
+    expect(page.classList.contains('aq-themed')).toBe(true);
+    expect(page.style.getPropertyValue('--coglatas-color-action-primary-fill')).toBe('#087B65');
+    expect(page.style.getPropertyValue('--aq-theme-spacing')).toBe('var(--coglatas-space-5)');
+
+    route.next(convertToParamMap({ code: 'legacy' }));
+    http.expectOne('/api/v1/public/surveys/legacy').flush({ data: survey });
+    fixture.detectChanges();
+    expect(page.classList.contains('aq-themed')).toBe(false);
+    expect(page.style.getPropertyValue('--coglatas-color-action-primary-fill')).toBe('');
+  });
+
   it('requires an explicit reload and a fresh answer after the publication changes', () => {
     const fixture = TestBed.createComponent(AqPublicSurvey);
     const root = fixture.nativeElement as HTMLElement;

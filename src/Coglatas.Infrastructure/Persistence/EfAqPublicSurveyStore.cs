@@ -353,7 +353,7 @@ public sealed class EfAqPublicSurveyStore(
     private Task LockResponseCapacityAsync(PublicCodeBinding code, CancellationToken token) =>
         // Npgsql sends these two ordered statements together. Keep the authoritative
         // read in a separate command after both locks have been acquired.
-        context.Database.ExecuteSqlInterpolatedAsync($"""
+        context.Database.ExecuteSqlAsync($"""
             SELECT 1 FROM survey_campaigns AS campaign
             JOIN survey_targets AS target
                 ON target."CampaignId" = campaign."Id" AND target."TenantId" = campaign."TenantId"
