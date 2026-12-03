@@ -13,7 +13,8 @@ from schemathesis.generation.meta import CaseMetadata, ComponentInfo, Generation
 from schemathesis.specs.openapi.checks import has_only_additional_properties_in_non_body_parameters
 
 PATTERN = "^(?:[tT][rR][uU][eE]|[fF][aA][lL][sS][eE])$"
-assert importlib.metadata.version("schemathesis") == "4.25.2"
+if importlib.metadata.version("schemathesis") != "4.25.2":
+    raise AssertionError
 root = Path("/work/artifacts/query-contract")
 document = json.loads((root / "contract.json").read_text())
 captured = json.loads((root / "case.json").read_text())
@@ -30,16 +31,20 @@ def case_for(doc, query):
 
 query = captured["query"]
 current = case_for(document, query)
-assert not has_only_additional_properties_in_non_body_parameters(current)
+if has_only_additional_properties_in_non_body_parameters(current):
+    raise AssertionError
 native_query = copy.deepcopy(query)
 native_query["Archived"] = True
-assert has_only_additional_properties_in_non_body_parameters(case_for(document, native_query))
+if not has_only_additional_properties_in_non_body_parameters(case_for(document, native_query)):
+    raise AssertionError
 known = {p["name"] for p in document["paths"]["/api/projects"]["get"]["parameters"]}
 extras = set(query) - known
-assert len(extras) == 1 and all(query[key] == [] for key in extras)
+if not (len(extras) == 1 and all(query[key] == [] for key in extras)):
+    raise AssertionError
 prepared = requests.Request("GET", "http://example.invalid/api/projects", params=query).prepare()
 wire_names = set(parse_qs(urlparse(prepared.url).query))
-assert wire_names <= known and not wire_names & extras
+if not (wire_names <= known and not wire_names & extras):
+    raise AssertionError
 
 proposed = copy.deepcopy(document)
 changed = []
@@ -55,23 +60,27 @@ for path, path_item in proposed["paths"].items():
                 changed.append({"path": path, "method": method, "name": parameter["name"]})
 
 fixed = case_for(proposed, query)
-assert has_only_additional_properties_in_non_body_parameters(fixed)
+if not has_only_additional_properties_in_non_body_parameters(fixed):
+    raise AssertionError
 valid = 0
 for value in [True, False, "true", "false", "TRUE", "False", "TrUe"]:
     candidate_query = copy.deepcopy(query)
     candidate_query["Archived"] = value
-    assert has_only_additional_properties_in_non_body_parameters(case_for(proposed, candidate_query))
+    if not has_only_additional_properties_in_non_body_parameters(case_for(proposed, candidate_query)):
+        raise AssertionError
     valid += 1
 
 rejected = 0
 for value in ["not-bool", "", "null", "1", "truejunk", None, 1, []]:
     candidate_query = copy.deepcopy(query)
     candidate_query["Archived"] = value
-    assert not has_only_additional_properties_in_non_body_parameters(case_for(proposed, candidate_query)), repr(value)
+    if has_only_additional_properties_in_non_body_parameters(case_for(proposed, candidate_query)):
+        raise AssertionError(repr(value))
     rejected += 1
 bad_integer = copy.deepcopy(query)
 bad_integer["Page"] = "invalid-page"
-assert not has_only_additional_properties_in_non_body_parameters(case_for(proposed, bad_integer))
+if has_only_additional_properties_in_non_body_parameters(case_for(proposed, bad_integer)):
+    raise AssertionError()
 rejected += 1
 
 # The proposal changes only the declared inline query boolean type and pattern.
@@ -81,7 +90,8 @@ for change in changed:
                      if p["name"] == change["name"] and p["in"] == "query")
     parameter["schema"]["type"] = ["boolean", "string"]
     parameter["schema"]["pattern"] = PATTERN
-assert expected == proposed
+if expected != proposed:
+    raise AssertionError()
 proof = {"version": "4.25.2", "current_guard": False, "proposed_guard": True,
          "additional_query_key_absent_on_wire": True, "valid_cases": valid,
          "rejected_cases": rejected, "changed_query_parameters": changed,
