@@ -2045,6 +2045,16 @@ public static class AppDbContextSeed
         }
         else
         {
+            // Without an explicit bootstrap password the operator has supplied no fresh
+            // credential proof, so an email match alone must never undo a revocation.
+            // Deleted or non-active accounts are left untouched (no promotion, no
+            // membership changes), and lockout state is not cleared for the others.
+            var hasBootstrapPassword = !string.IsNullOrWhiteSpace(password);
+            if (!hasBootstrapPassword && (user.IsDeleted || user.Status != UserStatus.Active))
+            {
+                return;
+            }
+
             var trimmedDisplayName = string.IsNullOrWhiteSpace(displayName) ? user.DisplayName : displayName.Trim();
             if (user.DisplayName != trimmedDisplayName)
             {
@@ -2072,19 +2082,22 @@ public static class AppDbContextSeed
                 user.Status = UserStatus.Active;
             }
 
-            if (user.FailedLoginAttempts != 0)
+            if (hasBootstrapPassword)
             {
-                user.FailedLoginAttempts = 0;
-            }
+                if (user.FailedLoginAttempts != 0)
+                {
+                    user.FailedLoginAttempts = 0;
+                }
 
-            if (user.LockoutEndAt.HasValue)
-            {
-                user.LockoutEndAt = null;
-            }
+                if (user.LockoutEndAt.HasValue)
+                {
+                    user.LockoutEndAt = null;
+                }
 
-            if (user.IsDeleted)
-            {
-                user.Restore();
+                if (user.IsDeleted)
+                {
+                    user.Restore();
+                }
             }
         }
 
