@@ -37,7 +37,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             using (var denied = await host.PostAsync(reportRoute + "/follow-up-task", command))
                 await AssertErrorAsync(denied, HttpStatusCode.Forbidden, "CapabilityDenied");
 
-            await ConfigureFollowUpWorkflowAsync(database, project);
+            await ActivateFollowUpProjectAsync(database, project.Id);
             using (var detail = await GetDataAsync(host.Client, reportRoute))
             {
                 Assert.True(detail.RootElement.GetProperty("data").GetProperty("canCreateFollowUpTask").GetBoolean());
@@ -118,32 +118,14 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 await AssertErrorAsync(revoked, HttpStatusCode.NotFound, "NotFound");
         });
 
-    private static async Task ConfigureFollowUpWorkflowAsync(string database, Project project)
+    private static async Task ActivateFollowUpProjectAsync(string database, Guid projectId)
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
-        var stored = await db.Projects.SingleAsync(candidate => candidate.Id == project.Id);
-        stored.ActivationState = ProjectActivationState.Activated;
-        stored.ActivationVersion = 1;
-        stored.ActivatedAtUtc = DateTimeOffset.UtcNow;
-        var workflow = new TaskWorkflowDefinition
-        {
-            TenantId = project.TenantId,
-            WorkspaceId = project.WorkspaceId,
-            ProjectId = project.Id,
-            Name = "Synthetic follow-up workflow"
-        };
-        db.Add(workflow);
-        db.Add(new TaskWorkflowStage
-        {
-            TenantId = project.TenantId,
-            WorkspaceId = project.WorkspaceId,
-            ProjectId = project.Id,
-            DefinitionId = workflow.Id,
-            Name = "Todo",
-            InternalCategory = TaskStageCategory.Todo,
-            IsInitialStage = true,
-            SortKey = 1024
-        });
+        var project = await db.Projects.SingleAsync(candidate => candidate.Id == projectId);
+        Assert.True(await db.TaskWorkflowStages.AnyAsync(stage => stage.ProjectId == projectId && stage.IsInitialStage));
+        project.ActivationState = ProjectActivationState.Activated;
+        project.ActivationVersion = 1;
+        project.ActivatedAtUtc = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
     }
 }

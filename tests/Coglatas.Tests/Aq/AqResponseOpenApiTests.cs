@@ -71,6 +71,8 @@ public sealed class AqResponseOpenApiTests
             .GetProperty("/api/v1/core/feedback/reports/{id}/follow-up-task").GetProperty("post");
         var followUpRequest = followUp.GetProperty("requestBody").GetProperty("content")
             .GetProperty("application/json").GetProperty("schema");
+        if (followUpRequest.TryGetProperty("$ref", out var followUpRequestRef))
+            followUpRequest = schemas.GetProperty(followUpRequestRef.GetString()!.Split('/')[^1]);
         Assert.Equal("expectedVersionNo", Assert.Single(followUpRequest.GetProperty("required")
             .EnumerateArray()).GetString());
         Assert.True(followUp.GetProperty("responses").GetProperty("200").GetProperty("content")
