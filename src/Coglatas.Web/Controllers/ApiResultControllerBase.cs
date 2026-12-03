@@ -1,8 +1,10 @@
 using Coglatas.Application.Common;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Coglatas.Web.Controllers;
 
+[Authorize]
 public abstract class ApiResultControllerBase : ControllerBase
 {
     protected IActionResult OkOrBad(Result result) =>
