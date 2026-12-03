@@ -35,10 +35,12 @@ describe('Workspace survey draft editor', () => {
     const command = vi.fn().mockReturnValue(of(draft(4, updated)));
     const fixture = render(read, command);
     const root: HTMLElement = fixture.nativeElement;
-    const label = root.querySelector<HTMLInputElement>('input[type=text]')!;
+    const questionRow = root.querySelector('app-aq-common-question-row')!;
+    const label = questionRow.querySelector<HTMLInputElement>('input[type=text]')!;
     label.value = updated.label;
     label.dispatchEvent(new Event('input'));
-    const setting = root.querySelector<HTMLInputElement>('input[data-setting=minLength]')!;
+    expect(label.maxLength).toBe(1000);
+    const setting = questionRow.querySelector<HTMLInputElement>('input[data-setting=minLength]')!;
     setting.value = '5';
     setting.dispatchEvent(new Event('input'));
     root.querySelector('form')!.dispatchEvent(new Event('submit'));

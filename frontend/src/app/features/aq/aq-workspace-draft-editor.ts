@@ -3,8 +3,9 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { createLocalOpaqueId } from '../../core/security/client-id';
+import { AqCommonQuestionRow } from './aq-common-question-row';
 import { AqApi, Page, SurveyField, aqSegment } from './aq-api';
-import { AqQuestionSettingChange, AqQuestionSettings, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
+import { AqQuestionSettingChange, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
 
 interface QuestionDraft { revision: number; questions: { field: SurveyField }[] }
 interface SurveyVersion { id: string; versionNo: number }
@@ -39,7 +40,7 @@ const labels = {
 
 @Component({
   selector: 'app-aq-workspace-draft-editor',
-  imports: [AqQuestionSettings],
+  imports: [AqCommonQuestionRow],
   styleUrl: './aq-page.css',
   template: `
     <section class="aq-page" [attr.lang]="i18n.localeTag()">
@@ -77,12 +78,9 @@ const labels = {
           <fieldset [disabled]="busy() || status() === 'conflict'">
             @for (field of fields(); track field.fieldKey; let index = $index) {
               <section class="aq-management-section">
-                <label>{{ copy().question }} {{ index + 1 }}
-                  <input type="text" maxlength="1000" [value]="field.label"
-                    (input)="rename(field.fieldKey, $any($event.target).value)">
-                </label>
-                <app-aq-question-settings lang="ja" [field]="field" [busy]="busy()"
-                  (changed)="setQuestionSetting(field.fieldKey, $event)" />
+                <app-aq-common-question-row [label]="copy().question + ' ' + (index + 1)"
+                  [field]="field" [busy]="busy()" [labelMaxLength]="1000" settingsLanguage="ja"
+                  (labelChanged)="rename(field.fieldKey, $event)" (settingChanged)="setQuestionSetting(field.fieldKey, $event)" />
               </section>
             } @empty { <p>{{ copy().empty }}</p> }
             <div class="aq-actions">
