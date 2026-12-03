@@ -118,6 +118,19 @@ run/attempt and candidate SHA, accounts for completed intervals clipped to
 the selected window, retains cancelled/retry and incomplete lower-bound
 minutes, and reconciles the sum to the collector's merge-group phase total.
 PR and Main-push jobs (even with the same SHA) are not group execution.
+The collector excludes verified inherited job aliases from actual execution
+totals while retaining their original evidence records for checks. The
+candidate rows expose the same alias ID pairs, duplicate minutes and
+unresolved retry rows. Do not count the latter as complete evidence.
+
+The first three observed targeted partial-retry runs (PR CI 46874193900,
+46982883363, 47039876946) each relisted 16 completed earlier jobs with new
+IDs/attempt numbers and exactly equal captured execution signatures. Their
+duplicate full intervals sum to 3,322 + 1,182 + 3,700 = 8,204 seconds.
+The first two repeated frontend consumers completed; the third Security
+consumer was still executing at capture. These are PR observations, not
+native group savings, billing, or evidence that any tests can be skipped.
+The historical single-attempt merge-group cohort is unaffected.
 A missing/mismatched binding or incomplete collection keeps attribution
 unresolved; retain the unbound IDs and reconcile the capture. This is not
 a claim that an unlanded candidate was obsolete or cancellable.

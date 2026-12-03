@@ -860,6 +860,83 @@ class MonitoringReplayTests(unittest.TestCase):
         self.assertEqual(result["candidates"][0]["rerun_minutes"], 0.5)
         self.assertEqual(result["candidates"][0]["counted_jobs"], 7)
 
+    def test_inherited_retry_jobs_are_not_counted_as_new_execution(self):
+        snapshot = fixture()
+        add_rerun(snapshot)
+        alias = copy.deepcopy(snapshot["jobs"][0])
+        alias.update(id=1200, run_attempt=2,
+                     html_url="https://github.com/example/merge-queue/actions/runs/100/job/1200",
+                     check_run_url="https://api.github.com/repos/example/merge-queue/check-runs/1200")
+        snapshot["jobs"].append(alias)
+        check = copy.deepcopy(snapshot["check_runs"][0])
+        check.update(id=1200, html_url=alias["html_url"], details_url=alias["html_url"])
+        snapshot["check_runs"].append(check)
+        original = copy.deepcopy(snapshot)
+        report = analyze(snapshot)
+        usage = report["runner_usage"]
+        self.assertEqual(usage["total_minutes"], 1.5)
+        self.assertEqual(usage["rerun_minutes"], 0.5)
+        self.assertEqual(usage["counted_jobs"], 7)
+        self.assertEqual(usage["inherited_job_aliases"], [{"job_id": 1200, "original_job_id": 1100}])
+        self.assertAlmostEqual(usage["inherited_minutes_excluded"], 10 / 60, places=6)
+        self.assertEqual(usage["unresolved_retry_job_ids"], [])
+        self.assertEqual(snapshot, original)
+        candidate = assess(snapshot)["candidate_execution"]
+        self.assertTrue(candidate["reconciles_collector_group_total"])
+        self.assertEqual(candidate["bound_group_execution_minutes"], 1.5)
+        self.assertEqual(candidate["candidates"][0]["inherited_job_aliases"], usage["inherited_job_aliases"])
+        snapshot["jobs"].reverse()
+        self.assertEqual(analyze(snapshot)["runner_usage"], usage)
+
+    def test_retry_execution_aliases_resolve_to_original_across_three_attempts(self):
+        snapshot = fixture()
+        add_rerun(snapshot)
+        first = copy.deepcopy(snapshot["jobs"][0])
+        first.update(id=1200, run_attempt=2)
+        second = copy.deepcopy(first)
+        second.update(id=1300, run_attempt=3)
+        third = copy.deepcopy(snapshot["runs"][-1])
+        third.update(run_attempt=3, run_started_at="2026-12-01T04:03:00Z",
+                     updated_at="2026-12-01T04:04:00Z")
+        snapshot["runs"].append(third)
+        snapshot["jobs"].extend([second, first])
+        usage = analyze(snapshot)["runner_usage"]
+        self.assertEqual(usage["inherited_job_aliases"], [
+            {"job_id": 1200, "original_job_id": 1100},
+            {"job_id": 1300, "original_job_id": 1100},
+        ])
+        self.assertEqual(usage["total_minutes"], 1.5)
+        self.assertEqual(usage["rerun_minutes"], 0.5)
+
+    def test_unmatched_retry_rows_cannot_qualify_complete_execution_accounting(self):
+        for mutation in ("step", "label", "status", "time", "missing-start", "wrong-source", "duplicate"):
+            with self.subTest(mutation=mutation):
+                snapshot = fixture()
+                add_rerun(snapshot)
+                alias = copy.deepcopy(snapshot["jobs"][0])
+                alias.update(id=1200, run_attempt=2)
+                snapshot["jobs"].append(alias)
+                if mutation == "step":
+                    alias["steps"][0]["name"] = "Different operation"
+                elif mutation == "label":
+                    alias["labels"] = ["different-runner"]
+                elif mutation == "status":
+                    alias["conclusion"] = "failure"
+                elif mutation == "time":
+                    alias["completed_at"] = "2026-12-01T04:01:30Z"
+                elif mutation == "missing-start":
+                    snapshot["runs"][-1].pop("run_started_at")
+                elif mutation == "wrong-source":
+                    alias["head_sha"] = "f" * 40
+                else:
+                    snapshot["jobs"].append(dict(alias, id=1201))
+                report = analyze(snapshot)
+                self.assertFalse(report["coverage"]["complete"])
+                self.assertTrue(report["runner_usage"]["unresolved_retry_job_ids"])
+                self.assertTrue(any("unresolved retry execution provenance" in error
+                                    for error in report["coverage"]["data_errors"]))
+                self.assertFalse(assess(snapshot)["candidate_execution"]["binding_complete"])
+
     def test_candidate_execution_cannot_attribute_wrong_sha_or_missing_attempt(self):
         for mutation in ("sha", "attempt"):
             with self.subTest(mutation=mutation):

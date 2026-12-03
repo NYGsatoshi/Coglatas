@@ -76,6 +76,9 @@ def candidate_execution(snapshot, report):
             "incomplete_jobs": usage["incomplete_jobs"],
             "incomplete_lower_bound_minutes": usage["incomplete_lower_bound_minutes"],
             "missing_start_jobs": usage["missing_start_jobs"],
+            "inherited_job_aliases": usage["inherited_job_aliases"],
+            "inherited_minutes_excluded": usage["inherited_minutes_excluded"],
+            "unresolved_retry_job_ids": usage["unresolved_retry_job_ids"],
         })
 
     total = sum(row["completed_execution_minutes"] for row in rows)
@@ -102,7 +105,7 @@ def candidate_execution(snapshot, report):
         "diagnostics": sorted(set(warnings + errors)),
         "by_attribution": buckets,
         "candidates": rows,
-        "scope": "Unique captured merge-group jobs, exact run/attempt/candidate, intervals clipped to the window",
+        "scope": "Observed merge-group executions, exact run/attempt/candidate, verified inherited rows excluded, intervals clipped to the window",
         "limitation": "No exact landing in this window is not proof of obsolete, wasted or safely cancellable work.",
     }
 

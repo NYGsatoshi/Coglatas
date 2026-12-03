@@ -174,10 +174,25 @@ is unavailable.
 
 ### Execution minutes and bottlenecks
 
-For each unique actual completed job ID, execution seconds are
+For each distinct observed completed execution, seconds are
 `max(0, min(completed_at, to) - max(started_at, from))`. Known execution minutes
-sum those intervals and divide by 60. Cancelled execution and rerun execution
-are included and also reported as subsets. PR, group and target-branch push
+sum those intervals and divide by 60. Cancelled execution and actual rerun
+execution are included and also reported as subsets.
+
+GitHub's partial-retry job endpoint can relist earlier completed jobs with new
+job/check IDs and the later attempt number, but their original timestamps and
+step results. For execution accounting only, a later-attempt job that began
+before the explicit attempt start is an inherited alias only when it finished
+strictly before that start and exactly one earlier actual execution in the
+same run/candidate has the same captured name, status/conclusion, start/end,
+runner labels and all captured step records. Never merge rows across runs or
+deduplicate by duration/name alone. Retain original job/check records for
+gate evaluation. The report lists alias/original ID pairs and clipped duplicate
+minutes excluded. An unresolved, overlapping or ambiguous retry row (including
+missing attempt start) is excluded from known execution and marks observation
+coverage incomplete. These excluded minutes are not recovered or billed time.
+Pinned earlier analysis revisions remain reproducible; compare corrected
+reports using the same analysis revision. PR, group and target-branch push
 totals are split by event and runner labels. Execution minutes describe observed
 runtime; they do not apply billing rounding, platform multipliers or pricing.
 

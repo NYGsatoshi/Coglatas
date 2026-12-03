@@ -481,6 +481,70 @@ def _prerequisite_chains(snapshot: dict[str, Any], groups: list[dict[str, Any]],
     return chains
 
 
+def _retry_execution_rows(runs, jobs, branch):
+    """Separate inherited job listings from physical execution for cost only.
+
+    GitHub can expose completed earlier jobs with new IDs and run_attempt on a
+    partial retry. Preserve the original rows for check provenance. Deduplicate
+    only by strict earlier-attempt identity and execution evidence, never by
+    name, head or duration alone. Unknown bindings are not known execution.
+    """
+    run_map = {(run["id"], run.get("run_attempt", 1)): run for run in runs}
+    originals = defaultdict(list)
+    aliases, unresolved = {}, set()
+    used = set()
+
+    def fingerprint(job):
+        # ID, URL, check URL and run_attempt may be changed by the API; the
+        # remaining captured execution fields must be identical.
+        return json.dumps({
+            key: job.get(key) for key in (
+                "run_id", "name", "head_sha", "status", "conclusion",
+                "started_at", "completed_at", "labels", "steps",
+            )
+        }, sort_keys=True)
+
+    for job in sorted(jobs, key=lambda row: (row.get("run_attempt", 1), row["id"])):
+        attempt = job.get("run_attempt", 1)
+        run = run_map.get((job.get("run_id"), attempt))
+        if job.get("conclusion") == "skipped":
+            continue
+        began, finished = _time(job.get("started_at")), _time(job.get("completed_at"))
+        started = _time(run.get("run_started_at")) if run else None
+        scope = _event_scope(run, branch) if run else None
+        bound = (run is not None and scope is not None
+                 and job.get("head_sha") == run.get("head_sha"))
+        if attempt > 1:
+            if not bound or started is None:
+                unresolved.add(job["id"])
+                continue
+            if began is not None and began < started:
+                if (job.get("status") != "completed" or finished is None
+                        or finished < began or finished >= started):
+                    unresolved.add(job["id"])
+                    continue
+                matches = [prior for prior in originals[fingerprint(job)]
+                           if prior["attempt"] < attempt and prior["scope"] == scope]
+                if len(matches) != 1:
+                    unresolved.add(job["id"])
+                    continue
+                original_id = matches[0]["id"]
+                key = (job.get("run_id"), attempt, original_id)
+                if key in used:
+                    unresolved.add(job["id"])
+                    continue
+                used.add(key)
+                aliases[job["id"]] = original_id
+                continue
+        if (bound and began is not None and finished is not None
+                and finished >= began and job.get("status") == "completed"
+                and (started is None or began >= started)):
+            originals[fingerprint(job)].append({
+                "id": job["id"], "attempt": attempt, "scope": scope,
+            })
+    return aliases, unresolved
+
+
 def _runner_usage(snapshot: dict[str, Any], runs: list[dict[str, Any]], jobs: list[dict[str, Any]],
                   start: dt.datetime, end: dt.datetime, data_errors: list[str]) -> tuple[dict[str, Any], dict[str, Any]]:
     run_map = {(run["id"], run.get("run_attempt", 1)): run for run in runs}
@@ -492,6 +556,10 @@ def _runner_usage(snapshot: dict[str, Any], runs: list[dict[str, Any]], jobs: li
              "missing_start_jobs": 0, "boundary_jobs": 0, "excluded_jobs": 0,
              "skipped_jobs": 0, "unknown_base_minutes": 0.0, "counted_jobs": 0}
     step_rows, delays, routes = [], [], Counter()
+    aliases, unresolved = _retry_execution_rows(runs, jobs, snapshot["branch"])
+    usage["inherited_job_aliases"] = []
+    usage["inherited_minutes_excluded"] = 0.0
+    usage["unresolved_retry_job_ids"] = []
     collected_at = _time(snapshot.get("collected_at"))
     for job in jobs:
         run = run_map.get((job.get("run_id"), job.get("run_attempt", 1)), run_fallback.get(job.get("run_id"), {}))
@@ -503,12 +571,23 @@ def _runner_usage(snapshot: dict[str, Any], runs: list[dict[str, Any]], jobs: li
             usage["skipped_jobs"] += 1
             continue
         began, finished = _time(job.get("started_at")), _time(job.get("completed_at"))
+        if (began is not None and began >= end) or (finished is not None and finished <= start):
+            continue
+        if job["id"] in unresolved:
+            usage["unresolved_retry_job_ids"].append(job["id"])
+            data_errors.append(f"Job {job['id']} has unresolved retry execution provenance")
+            continue
+        if job["id"] in aliases:
+            usage["inherited_job_aliases"].append({
+                "job_id": job["id"], "original_job_id": aliases[job["id"]],
+            })
+            elapsed = _seconds(max(began, start), min(finished, end))
+            usage["inherited_minutes_excluded"] += (elapsed or 0) / 60
+            continue
         if began is None:
             usage["missing_start_jobs"] += 1
             if job.get("status") == "completed":
                 data_errors.append(f"Completed job {job['id']} has a missing or invalid start time")
-            continue
-        if began >= end or (finished is not None and finished <= start):
             continue
         if finished is None:
             usage["incomplete_jobs"] += 1
@@ -562,7 +641,9 @@ def _runner_usage(snapshot: dict[str, Any], runs: list[dict[str, Any]], jobs: li
                          for event, values in sorted(by_event.items())]
     usage["by_runner"] = [{"event": event, "runner_class": runner, "minutes": round(values["seconds"] / 60, 6), "jobs": values["jobs"]}
                           for (event, runner), values in sorted(by_runner.items())]
-    usage["accounting"] = "unique started job IDs with completed intervals, clipped to [from,to); execution minutes"
+    usage["inherited_job_aliases"].sort(key=lambda row: row["job_id"])
+    usage["unresolved_retry_job_ids"].sort()
+    usage["accounting"] = "unique observed executions, excluding verified earlier-attempt job aliases, clipped to [from,to); execution minutes"
     bottlenecks = {
         "slowest_steps": sorted(step_rows, key=lambda row: (-row["seconds"], row["job_id"], row["number"] or 0))[:20],
         "run_to_job_start": sorted(delays, key=lambda row: (-row["seconds"], row["job_id"]))[:20],
@@ -669,6 +750,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"| Known runner execution minutes | {usage['total_minutes']} |",
         f"| Runner execution minutes per landed PR | {_cell(metric['runner_minutes_per_landed_pr'])} |",
         f"| Cancelled / rerun execution minutes | {usage['cancelled_minutes']} / {usage['rerun_minutes']} |",
+        f"| Inherited retry rows / duplicate minutes excluded | {len(usage['inherited_job_aliases'])} / {usage['inherited_minutes_excluded']} |",
+        f"| Unresolved retry execution rows | {len(usage['unresolved_retry_job_ids'])} |",
         f"| Incomplete / missing-start jobs | {usage['incomplete_jobs']} / {usage['missing_start_jobs']} |",
         f"| Incomplete-job lower-bound minutes, additional to known total | {usage['incomplete_lower_bound_minutes']} |",
         f"| Unknown PR-base minutes, excluded from known total | {usage['unknown_base_minutes']} |",
@@ -682,7 +765,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         "", "Percentiles use nearest rank. Time to green ends at the first instant all registered checks are successful, using first workflow creation as the checks-request proxy.",
         "Group state reflects effective evidence at the window end, including later reruns.",
         "Throughput divides distinct attributable landings by the full window hours. Queue-depth/backlogged throughput is unavailable.",
-        "Execution minutes sum each actual completed job ID once after clipping its interval to the window. These values describe observed execution time.",
+        "Execution minutes sum observed completed execution intervals after clipping to the window; verified earlier-attempt aliases are not additional execution. Unresolved retry rows are excluded and make coverage incomplete. These values describe observed execution time, not billing.",
         "", "## Runner phases", "", "| Event | Jobs | Execution minutes |", "| --- | --- | --- |",
     ])
     for row in usage["by_event"]:
