@@ -5,4 +5,7 @@ WORKDIR /work
 
 ENV CI=true
 
+RUN chown -R 1000:1000 /work
+USER 1000
+
 CMD ["bash"]

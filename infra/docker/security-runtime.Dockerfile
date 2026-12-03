@@ -17,4 +17,7 @@ RUN mkdir -p \
       --disable-build-servers \
       -m:1
 
+RUN chown -R 1000:1000 /src /app
+USER 1000
+
 CMD ["dotnet", "src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll"]
