@@ -671,6 +671,20 @@
               (click)="loadMore(versions, versionsPath(formId()))">{{ copy.moreVersions }}</button>
           }
           @if (targetPresentation() && commonVersion()) {
+            <label [attr.lang]="i18n.localeTag()">{{ targetThemeCopy.theme }}
+              <select data-testid="aq-target-public-theme" [value]="targetTheme()" [disabled]="busy()"
+                (change)="targetTheme.set($any($event.target).value)">
+                <option value="">{{ targetThemeCopy.inherit }}</option>
+                @for (option of targetThemeOptions; track option) {
+                  <option [value]="option">{{ targetThemeCopy[option] }}</option>
+                }
+              </select>
+            </label>
+            @if (targetThemePreview(); as theme) {
+              <div class="aq-panel" [aqSurveyTheme]="theme">
+                <button class="aq-primary" type="button" disabled>{{ targetThemeCopy.sample }}</button>
+              </div>
+            }
             <label [attr.lang]="i18n.localeTag()">{{ targetDescriptionCopy.label }}
               <textarea data-testid="aq-target-public-description" [attr.aria-describedby]="targetDescriptionError() ? 'aq-target-description-hint aq-target-description-error' : 'aq-target-description-hint'"
                 [attr.aria-invalid]="targetDescriptionError()" rows="3"

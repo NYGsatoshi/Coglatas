@@ -95,7 +95,7 @@ public sealed record AqCampaignSummary(
 public sealed record AqTargetSettings(bool Enabled, bool ResultsStopped, DateTimeOffset? StartAt, DateTimeOffset? EndAt,
     bool ReceptionStopped = false, bool RequiresConfirmation = false);
 public sealed record AqCreateTargetRequest(Guid PresentationId, Guid CommonVersionId, AqTargetSettings? Settings,
-    string? PublicDescriptionMarkdown = null);
+    string? PublicDescriptionMarkdown = null, string? PublicThemePreset = null);
 public sealed record AqUpdateTargetRequest(
     long ExpectedVersionNo, bool? Enabled, bool? ResultsStopped,
     System.Text.Json.JsonElement StartAt, System.Text.Json.JsonElement EndAt, Guid? CommonVersionId = null,
