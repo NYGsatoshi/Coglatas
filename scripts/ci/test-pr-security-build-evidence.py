@@ -289,7 +289,10 @@ class SecurityWorkflowFailureTests(unittest.TestCase):
             with self.subTest(step=name):
                 step = uploads[name]
                 self.assertEqual(step["if"], condition)
-                self.assertIs(step.get("continue-on-error", False), continue_on_error)
+                if continue_on_error:
+                    self.assertEqual(step["continue-on-error"], "true")
+                else:
+                    self.assertNotIn("continue-on-error", step)
                 self.assertEqual(step["uses"], "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a")
                 self.assertEqual(step["with"]["name"],
                                  "${{ github.run_attempt == '1' && '" + artifact
