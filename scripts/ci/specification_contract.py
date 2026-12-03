@@ -13,6 +13,7 @@ import re
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as DefusedET
 
 from sec_arch_evidence import observed_trx
 from sec_arch_assembly_binding import capture_assemblies, validate_local_assemblies
@@ -95,7 +96,7 @@ def execution_lane(path: Path | None, now: datetime, binding: bool) -> dict:
     data = bounded_bytes(path)
     if re.search(br"<!\s*(?:DOCTYPE|ENTITY)\b", data, re.I):
         raise ValueError("Unsupported XML.")
-    root = ET.fromstring(data)
+    root = DefusedET.fromstring(data)
     times = root.find("t:Times", NS)
     counters = root.find("t:ResultSummary/t:Counters", NS)
     results = root.findall("t:Results/t:UnitTestResult", NS)

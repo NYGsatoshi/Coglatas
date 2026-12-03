@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as DefusedET
 
 from sec_arch_evidence import digest, instant, NS, observed_trx, reconcile_identity
 from sec_arch_assembly_binding import (ASSEMBLIES, LEGACY_ASSEMBLIES,
@@ -334,7 +335,7 @@ def account(root: Path, inventory: dict, recordings: list[dict], trx: bytes, now
             raise ValueError("Missing or unsupported finite verifier case identity.")
     execution = observed_trx(trx, now, {method: len(THEORY_CASES[method]) if method in THEORY_CASES else 1 for method in methods})
     passed = {(row["method"], row.get("verifierCaseId")) for row in execution["cases"] if row["outcome"] == "PASS"}
-    xml = ET.fromstring(trx)
+    xml = DefusedET.fromstring(trx)
     intervals = {}
     definitions = {row.attrib["id"]: row for row in xml.findall("t:TestDefinitions/t:UnitTest", NS)}
     for result in xml.findall("t:Results/t:UnitTestResult", NS):

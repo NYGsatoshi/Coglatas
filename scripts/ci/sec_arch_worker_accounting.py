@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as DefusedET
 
 from sec_arch_evidence import NS, digest, instant, observed_trx
 from sec_arch_http_accounting import read_bounded, read_json
@@ -48,7 +49,7 @@ def account(root: Path, inventory: dict, recordings: list[dict], transport: list
             raise ValueError("Required actual registered worker type is absent or duplicated.")
     execution = observed_trx(trx, now, {method: 1 for method in methods})
     passed = {row["method"] for row in execution["cases"] if row["outcome"] == "PASS"}
-    xml = ET.fromstring(trx)
+    xml = DefusedET.fromstring(trx)
     definitions = {row.attrib["id"]: row.find("t:TestMethod", NS) for row in xml.findall("t:TestDefinitions/t:UnitTest", NS)}
     intervals = {}
     for result in xml.findall("t:Results/t:UnitTestResult", NS):
