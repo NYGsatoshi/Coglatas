@@ -29,6 +29,8 @@ def execute(args: list[str], root: Path, log: Path | None = None) -> str:
     result = subprocess.run(args, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, encoding="utf-8", errors="replace")
     if log:
+        if ".." in str(log):
+            raise ValueError("Invalid file path")
         log.write_text(result.stdout, encoding="utf-8")
     if result.returncode:
         raise ValueError(f"Command failed with exit {result.returncode}: {args[:3]}")
@@ -195,6 +197,10 @@ def verify(args) -> None:
     receipt.update(scopeProbe="Passed", normalResultCount=len(normal["results"]),
                    sarifSha256=digest(args.report / "inspectcode.sarif.json"),
                    probeSarifSha256=digest(probe))
+    base_real = os.path.realpath(args.report)
+    target_real = os.path.realpath(receipt_path)
+    if os.path.commonpath([base_real, target_real]) != base_real:
+        raise ValueError("Invalid file path")
     receipt_path.write_text(json.dumps(receipt, indent=2) + "\n")
 
 

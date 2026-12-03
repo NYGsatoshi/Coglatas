@@ -25,6 +25,8 @@ def run(*args):
 
 
 def write_json(path, value):
+    if ".." in str(path):
+        raise Exception("Invalid file path")
     path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 

@@ -521,6 +521,8 @@ def write_policy_command(args: argparse.Namespace) -> None:
         predicate=predicate,
     )
     output = Path(args.output).resolve()
+    if '..' in args.output:
+        raise ReleaseEvidenceError('Invalid file path')
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(policy, encoding="utf-8")
 
