@@ -1237,11 +1237,13 @@ export class AqManagement {
       ? options.filter(option => option.optionKey !== optionKey) : options);
   }
 
-  protected moveOption(fieldKey: string, optionKey: string, offset: -1 | 1): void {
+  protected moveOption(fieldKey: string, optionKey: string, offset: -1 | 1,
+                       trigger: HTMLButtonElement, opposite: HTMLButtonElement): void {
     this.updateOptions(fieldKey, options => {
       const index = options.findIndex(option => option.optionKey === optionKey);
       return reordered(options, index, index + offset);
     });
+    this.restoreReorderFocus(trigger, opposite);
   }
 
   protected dropOption(fieldKey: string,
@@ -1267,11 +1269,24 @@ export class AqManagement {
     this.updateQuestions(items => items.filter(item => item.fieldKey !== key));
   }
 
-  protected moveField(key: string, offset: -1 | 1): void {
+  protected moveField(key: string, offset: -1 | 1, trigger: HTMLButtonElement, opposite: HTMLButtonElement): void {
     this.updateQuestions(items => {
       const index = items.findIndex(item => item.fieldKey === key);
       return reordered(items, index, index + offset);
     });
+    this.restoreReorderFocus(trigger, opposite);
+  }
+
+  private restoreReorderFocus(trigger: HTMLButtonElement, opposite: HTMLButtonElement): void {
+    const document = trigger.ownerDocument;
+    if (document.activeElement !== trigger) return;
+    afterNextRender(() => {
+      const destination = trigger.disabled ? opposite : trigger;
+      if (destination.isConnected && !destination.disabled &&
+          (document.activeElement === trigger || document.activeElement === document.body)) {
+        destination.focus();
+      }
+    }, { injector: this.injector });
   }
 
   protected dropField(event: CdkDragDrop<SurveyField[], SurveyField[], string>): void {
