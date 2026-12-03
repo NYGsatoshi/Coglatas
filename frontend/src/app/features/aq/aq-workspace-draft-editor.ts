@@ -8,7 +8,7 @@ import { AqQuestionSettingChange, AqQuestionSettings, applyQuestionSetting, vali
 
 interface QuestionDraft { revision: number; questions: { field: SurveyField }[] }
 interface SurveyVersion { id: string; versionNo: number }
-type DraftStatus = 'loading' | 'ready' | 'saving' | 'failed' | 'conflict' | 'unavailable';
+type DraftStatus = 'loading' | 'ready' | 'saving' | 'publishing' | 'failed' | 'conflict' | 'unavailable';
 
 const labels = {
   en: {
@@ -19,6 +19,9 @@ const labels = {
     failed: 'The draft could not be loaded or saved.', unavailable: 'This survey draft is unavailable.',
     history: 'Published versions', restore: 'Create draft from version', more: 'Load more versions',
     invalid: 'Check the question limits before saving.', empty: 'Add a question to start the draft.',
+    publish: 'Review first publication', confirmPublish: 'Publish saved questions',
+    publishNotice: 'This creates a fixed first version of these questions.',
+    cancelPublish: 'Cancel', publishConflict: 'This publication changed. Return to the survey list and reopen the form.',
   },
   ja: {
     question: '設問', add: '自由記述の設問を追加', save: '下書きを保存', saved: '下書きを保存しました。',
@@ -28,6 +31,9 @@ const labels = {
     failed: '下書きを読み込めないか、保存できませんでした。', unavailable: 'この下書きは利用できません。',
     history: '公開版', restore: 'この公開版から下書きを作成', more: '公開版をさらに表示',
     invalid: '保存する前に設問の制約を確認してください。', empty: '設問を追加して下書きを作成してください。',
+    publish: '初回公開を確認', confirmPublish: '保存した設問を公開',
+    publishNotice: '保存した設問から変更できない初回公開版を作成します。',
+    cancelPublish: 'キャンセル', publishConflict: '公開状態が変更されました。一覧に戻ってアンケートを開き直してください。',
   },
 } as const;
 
@@ -41,8 +47,10 @@ const labels = {
       @if (status() !== 'unavailable') { <h2>{{ title() }}</h2> }
       @if (status() === 'loading') { <p role="status">{{ copy().loading }}</p> }
       @if (status() === 'conflict') {
-        <p role="alert">{{ copy().conflict }}</p>
-        <button type="button" (click)="load()">{{ copy().reload }}</button>
+        <p role="alert">{{ publishConflict() ? copy().publishConflict : copy().conflict }}</p>
+        @if (!publishConflict()) {
+          <button type="button" (click)="load()">{{ copy().reload }}</button>
+        }
       }
       @if (status() === 'failed') {
         <p role="alert">{{ copy().failed }}</p>
@@ -84,6 +92,17 @@ const labels = {
             @if (invalid()) { <p role="status">{{ copy().invalid }}</p> }
           </fieldset>
         </form>
+        @if (canPublish()) {
+          @if (confirmingPublish()) {
+            <p>{{ copy().publishNotice }}</p>
+            <div class="aq-actions">
+              <button type="button" [disabled]="busy()" (click)="publish()">{{ copy().confirmPublish }}</button>
+              <button type="button" [disabled]="busy()" (click)="confirmingPublish.set(false)">{{ copy().cancelPublish }}</button>
+            </div>
+          } @else {
+            <button type="button" [disabled]="busy()" (click)="confirmingPublish.set(true)">{{ copy().publish }}</button>
+          }
+        }
       }
     </section>
   `,
@@ -91,14 +110,17 @@ const labels = {
 export class AqWorkspaceDraftEditor implements OnInit {
   readonly formId = input.required<string>();
   readonly title = input.required<string>();
+  readonly formVersionNo = input<number>();
+  readonly canPublishFirstVersion = input(false);
   readonly closed = output();
+  readonly published = output<number>();
   protected readonly i18n = inject(I18nService);
   protected readonly copy = computed(() => labels[this.i18n.locale()]);
   private readonly api = inject(AqApi);
   private readonly destroy = inject(DestroyRef);
   private readonly path = computed(() => 'forms/' + aqSegment(this.formId()));
   protected readonly status = signal<DraftStatus>('loading');
-  protected readonly busy = computed(() => this.status() === 'loading' || this.status() === 'saving');
+  protected readonly busy = computed(() => ['loading', 'saving', 'publishing'].includes(this.status()));
   protected readonly fields = signal<SurveyField[]>([]);
   protected readonly revision = signal<number | null>(null);
   protected readonly versions = signal<Page<SurveyVersion>>({ items: [] });
@@ -108,6 +130,12 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected readonly changed = signal(false);
   protected readonly saved = signal(false);
   protected readonly invalid = computed(() => this.fields().some(field => !validQuestionSettings(field)));
+  protected readonly confirmingPublish = signal(false);
+  protected readonly publishConflict = signal(false);
+  protected readonly canPublish = computed(() => this.canPublishFirstVersion() && this.formVersionNo() === 1 &&
+    (this.revision() ?? 0) > 0 && !this.changed() && this.status() !== 'conflict' && !this.invalid() &&
+    this.fields().length > 0 && this.fields().every(field => field.label.trim() &&
+      !field.options?.some(option => !option.label.trim())));
 
   ngOnInit(): void {
     this.load();
@@ -121,6 +149,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.fields.set([]);
     this.changed.set(false);
     this.saved.set(false);
+    this.confirmingPublish.set(false);
     this.api.read<QuestionDraft>(this.path() + '/question-draft').pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: draft => {
         this.receive(draft);
@@ -168,9 +197,27 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.write({ expectedVersionNo, fields: this.fields() });
   }
 
+  protected publish(): void {
+    const expectedDraftRevision = this.revision();
+    if (!this.canPublish() || !this.confirmingPublish() || this.busy() || expectedDraftRevision === null) return;
+    this.status.set('publishing');
+    this.confirmingPublish.set(false);
+    this.saved.set(false);
+    this.api.command<SurveyVersion>('POST', this.path() + '/versions', {
+      action: 'publish', expectedVersionNo: this.formVersionNo(), expectedDraftRevision,
+    }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: version => this.published.emit(version.versionNo),
+      error: error => {
+        if (error instanceof HttpErrorResponse && error.status === 409) this.publishConflict.set(true);
+        this.fail(error);
+      },
+    });
+  }
+
   private update(change: (fields: SurveyField[]) => SurveyField[]): void {
     if (this.busy() || this.status() === 'conflict' || !this.readyToEdit()) return;
     this.fields.update(change);
+    this.confirmingPublish.set(false);
     this.changed.set(true);
     this.saved.set(false);
   }

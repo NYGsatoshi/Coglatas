@@ -18,9 +18,12 @@ public sealed partial class AqSurveyManagementService
             || !await HasAsync(actor, workspaceId, EditQuestions, token))
             return NotFound<AqManagementPage<AqFormSummary>>();
 
+        var canPublish = await HasAsync(actor, workspaceId, Manage, token);
         return await PageAsync<FormDefinition, AqFormSummary>(
             form => form.Purpose == FormPurpose.Survey && form.WorkspaceId == workspaceId && form.DeletedAt == null,
-            workspaceId, cursor, pageSize, ToFormSummary, token, "workspace-surveys");
+            workspaceId, cursor, pageSize,
+            form => ToFormSummary(form) with { CanPublishFirstVersion = canPublish && form.VersionNo == 1 },
+            token, "workspace-surveys");
     }
 
     public async Task<Result<AqManagementPage<AqFormSummary>>> ListFormsAsync(

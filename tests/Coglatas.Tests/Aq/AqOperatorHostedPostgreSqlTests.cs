@@ -23,7 +23,8 @@ public sealed class AqOperatorHostedPostgreSqlTests
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
             {
-                await using var host = await AdmissionHost.CreateAsync(database);
+                await using var host = await AdmissionHost.CreateAsync(database, configurationOverrides:
+                    new Dictionary<string, string?> { ["AQ:EnableQuestionDraftArchival"] = "true" });
                 await host.LoginAsync();
                 var workspaceRoute = $"/api/v1/core/workspaces/{host.Workspace.Id:D}/survey-forms";
                 using (var denied = await host.Client.GetAsync(workspaceRoute))
@@ -33,19 +34,17 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 var membership = await db.WorkspaceMembers.SingleAsync(row =>
                     row.WorkspaceId == host.Workspace.Id && row.UserId == host.Actor.Id);
                 membership.Role = WorkspaceRole.Admin;
-                foreach (var capability in new[] { "survey.questions.edit", "survey.manage" })
+                void Grant(string capability) => db.Set<CapabilityGrant>().Add(new CapabilityGrant
                 {
-                    db.Set<CapabilityGrant>().Add(new CapabilityGrant
-                    {
-                        TenantId = host.Tenant.Id,
-                        SubjectUserId = host.Actor.Id,
-                        GrantedByUserId = host.Actor.Id,
-                        CapabilityKey = capability,
-                        ScopeType = CapabilityScopeType.Workspace,
-                        ScopeId = host.Workspace.Id,
-                        GrantedAt = DateTimeOffset.UtcNow.AddMinutes(-1)
-                    });
-                }
+                    TenantId = host.Tenant.Id,
+                    SubjectUserId = host.Actor.Id,
+                    GrantedByUserId = host.Actor.Id,
+                    CapabilityKey = capability,
+                    ScopeType = CapabilityScopeType.Workspace,
+                    ScopeId = host.Workspace.Id,
+                    GrantedAt = DateTimeOffset.UtcNow.AddMinutes(-1)
+                });
+                Grant("survey.questions.edit");
                 await db.SaveChangesAsync();
 
                 var draft = await WriteAsync(host.Client, HttpMethod.Post, "/api/v1/core/forms",
@@ -55,14 +54,35 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 var listed = Assert.Single(reopened.GetProperty("items").EnumerateArray());
                 Assert.Equal(draft.GetProperty("id").GetGuid(), listed.GetProperty("id").GetGuid());
                 Assert.Equal("Workspace draft", listed.GetProperty("title").GetString());
+                Assert.False(listed.GetProperty("canPublishFirstVersion").GetBoolean());
 
                 var formRoute = $"/api/v1/core/forms/{draft.GetProperty("id").GetGuid():D}";
                 var questionsRoute = formRoute + "/question-draft";
-                var publication = await WriteAsync(host.Client, HttpMethod.Post, formRoute + "/versions",
-                    new AqPublishQuestionVersionRequest(draft.GetProperty("versionNo").GetInt64(),
-                        "publish", [new("question", "Original question", "text", false, null, null)], null, null),
-                    HttpStatusCode.Created);
+                var versionsRoute = formRoute + "/versions";
+                var original = await WriteAsync(host.Client, HttpMethod.Put, questionsRoute,
+                    new AqReplaceQuestionDraftRequest(0, [new("question", "Original question", "text", false, null, null)]));
+                var publish = new AqPublishQuestionVersionRequest(draft.GetProperty("versionNo").GetInt64(),
+                    "publish", null, null, null, ExpectedDraftRevision: original.GetProperty("revision").GetInt64());
+                using (var denied = await SendAsync(host.Client, HttpMethod.Post, versionsRoute, publish))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+
+                Grant("survey.manage");
+                await db.SaveChangesAsync();
+                var available = await GetAsync(host.Client, workspaceRoute);
+                Assert.True(Assert.Single(available.GetProperty("items").EnumerateArray())
+                    .GetProperty("canPublishFirstVersion").GetBoolean());
+                using (var stalePublish = await SendAsync(host.Client, HttpMethod.Post, versionsRoute,
+                    publish with { ExpectedDraftRevision = publish.ExpectedDraftRevision + 1 }))
+                    Assert.Equal(HttpStatusCode.Conflict, stalePublish.StatusCode);
+
+                var publication = await WriteAsync(host.Client, HttpMethod.Post, versionsRoute, publish, HttpStatusCode.Created);
                 var versionId = publication.GetProperty("id").GetGuid();
+                var publishedCatalogue = await GetAsync(host.Client, workspaceRoute);
+                Assert.False(Assert.Single(publishedCatalogue.GetProperty("items").EnumerateArray())
+                    .GetProperty("canPublishFirstVersion").GetBoolean());
+                var active = await GetAsync(host.Client, questionsRoute);
+                await WriteAsync(host.Client, HttpMethod.Put, questionsRoute,
+                    new AqReplaceQuestionDraftRequest(active.GetProperty("revision").GetInt64(), null, Archive: true));
                 var restored = await WriteAsync(host.Client, HttpMethod.Put, questionsRoute,
                     new AqReplaceQuestionDraftRequest(0, null, RestoreFromVersionId: versionId));
                 var revision = restored.GetProperty("revision").GetInt64();

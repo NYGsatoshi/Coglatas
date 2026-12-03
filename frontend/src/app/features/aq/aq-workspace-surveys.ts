@@ -7,15 +7,15 @@ import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selecti
 import { AqApi, Page, aqSegment, surveyFormCreateBody } from './aq-api';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
 
-interface SurveySummary { id: string; title: string }
+interface SurveySummary { id: string; title: string; versionNo?: number; canPublishFirstVersion?: boolean }
 
 const copy = {
   en: { back: 'Presentation event management', heading: 'Workspace survey forms', title: 'Survey title',
     create: 'Create survey draft', loading: 'Loading…', error: 'The survey drafts could not be loaded or changed.',
-    edit: 'Edit draft', empty: 'No survey forms in this workspace.', more: 'Load more', retry: 'Reload', created: 'Survey draft created.' },
+    edit: 'Edit draft', empty: 'No survey forms in this workspace.', more: 'Load more', retry: 'Reload', created: 'Survey draft created.', published: 'Survey version published.' },
   ja: { back: '発表イベントの運営', heading: 'ワークスペースのアンケート', title: 'アンケート名',
     create: '下書きを作成', loading: '読み込み中…', error: 'アンケートを読み込めないか、変更できませんでした。',
-    edit: '下書きを編集', empty: 'このワークスペースにはアンケートがありません。', more: 'さらに表示', retry: '再読み込み', created: '下書きを作成しました。' },
+    edit: '下書きを編集', empty: 'このワークスペースにはアンケートがありません。', more: 'さらに表示', retry: '再読み込み', created: '下書きを作成しました。', published: 'アンケートの版を公開しました。' },
 } as const;
 
 @Component({
@@ -31,9 +31,11 @@ const copy = {
         <button type="button" [disabled]="busy()" (click)="load()">{{ labels().retry }}</button>
       }
       @if (created()) { <p role="status">{{ labels().created }}</p> }
+      @if (publishedVersion()) { <p role="status">{{ labels().published }}</p> }
       @if (editing(); as form) {
-        <app-aq-workspace-draft-editor [formId]="form.id" [title]="form.title"
-          (closed)="closeEditor()" />
+        <app-aq-workspace-draft-editor [formId]="form.id" [title]="form.title" [formVersionNo]="form.versionNo"
+          [canPublishFirstVersion]="form.canPublishFirstVersion === true"
+          (closed)="closeEditor()" (published)="publicationCompleted($event)" />
       } @else if (page(); as available) {
         <form (submit)="create($event)">
           <label>{{ labels().title }}
@@ -76,6 +78,7 @@ export class AqWorkspaceSurveys {
   protected readonly busy = signal(false);
   protected readonly failed = signal(false);
   protected readonly created = signal(false);
+  protected readonly publishedVersion = signal<number | null>(null);
 
   constructor() {
     effect(() => {
@@ -86,9 +89,15 @@ export class AqWorkspaceSurveys {
       this.title.set('');
       this.failed.set(false);
       this.created.set(false);
+      this.publishedVersion.set(null);
       this.busy.set(false);
       if (scope) untracked(() => this.load());
     });
+  }
+
+  protected publicationCompleted(versionNo: number): void {
+    this.publishedVersion.set(versionNo);
+    this.closeEditor();
   }
 
   protected closeEditor(): void {

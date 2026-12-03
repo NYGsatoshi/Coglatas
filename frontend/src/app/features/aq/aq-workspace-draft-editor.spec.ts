@@ -9,7 +9,7 @@ describe('Workspace survey draft editor', () => {
   const path = 'forms/survey/question-draft';
   const field: SurveyField = { fieldKey: 'question', label: 'Published question', type: 'text', required: false };
 
-  function render(read: ReturnType<typeof vi.fn>, command: ReturnType<typeof vi.fn>) {
+  function render(read: ReturnType<typeof vi.fn>, command: ReturnType<typeof vi.fn>, canPublish = false) {
     TestBed.configureTestingModule({
       providers: [
         { provide: AqApi, useValue: { read, command } },
@@ -19,6 +19,8 @@ describe('Workspace survey draft editor', () => {
     const fixture = TestBed.createComponent(AqWorkspaceDraftEditor);
     fixture.componentRef.setInput('formId', 'survey');
     fixture.componentRef.setInput('title', 'Sample survey');
+    fixture.componentRef.setInput('formVersionNo', 1);
+    fixture.componentRef.setInput('canPublishFirstVersion', canPublish);
     fixture.detectChanges();
     return fixture;
   }
@@ -67,6 +69,36 @@ describe('Workspace survey draft editor', () => {
     fixture.detectChanges();
     expect(root.querySelector<HTMLInputElement>('input[type=text]')?.value).toBe(server.label);
     expect(command).toHaveBeenCalledTimes(1);
+  });
+
+
+  it('publishes the exact saved first version only after explicit authorized confirmation', () => {
+    const read = vi.fn().mockReturnValue(of(draft(4, field)));
+    const command = vi.fn().mockReturnValue(of({ id: 'first-publication', versionNo: 1 }));
+    const fixture = render(read, command, true);
+    const root: HTMLElement = fixture.nativeElement;
+    const published = vi.fn();
+    fixture.componentInstance.published.subscribe(published);
+
+    const review = Array.from(root.querySelectorAll('button')).find(button => button.textContent?.includes('Review first publication'))!;
+    review.click();
+    fixture.detectChanges();
+    expect(command).not.toHaveBeenCalled();
+
+    const confirm = Array.from(root.querySelectorAll('button')).find(button => button.textContent?.includes('Publish saved questions'))!;
+    confirm.click();
+    fixture.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms/survey/versions',
+      { action: 'publish', expectedVersionNo: 1, expectedDraftRevision: 4 });
+    expect(published).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it('offers no publication to an editor without the catalogue publication permission', () => {
+    const read = vi.fn().mockReturnValue(of(draft(4, field)));
+    const command = vi.fn();
+    const fixture = render(read, command);
+    expect(fixture.nativeElement.textContent).not.toContain('Review first publication');
+    expect(command).not.toHaveBeenCalled();
   });
 
   it('restores only an explicitly selected published version into a new draft', () => {
