@@ -1175,7 +1175,7 @@ jobs:
         if: needs.dotnet-build.outputs.avmig_contract == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: openapi-3.1-contract
+          name: ${{ github.run_attempt == '1' && 'openapi-3.1-contract' || format('openapi-3.1-contract-attempt-{0}', github.run_attempt) }}
           path: artifacts/openapi/coglatas-openapi.json
           if-no-files-found: error
           retention-days: 7
@@ -1331,7 +1331,7 @@ jobs:
         if: always() && needs.dotnet-build.outputs.security_compose == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: sec06-zap-evidence
+          name: ${{ github.run_attempt == '1' && 'sec06-zap-evidence' || format('sec06-zap-evidence-attempt-{0}', github.run_attempt) }}
           path: |
             artifacts/security/zap/
             artifacts/security/sec05-authorization-negative-matrix.json
@@ -1344,7 +1344,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: security-scan-reports
+          name: ${{ github.run_attempt == '1' && 'security-scan-reports' || format('security-scan-reports-attempt-{0}', github.run_attempt) }}
           path: |
             dotnet-vulnerable-packages.txt
             trivy-filesystem-report.txt

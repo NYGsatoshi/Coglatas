@@ -12,6 +12,28 @@ When security_compose is true, require the successful existing dotnet-build job 
 
 This is a same-run CI binding, not an independently signed supply-chain attestation. A missing producer output, metadata inconsistency, archive error or context failure fails the Security gate, with no cache-derived success or automatic fallback. Preserve all six registered gates, the existing real scanner lanes, Functional/actor execution and permissions restricted to read. Only Security metadata lookup needs actions: read. No main or release artifact is consumed.
 
+## Targeted consumer repeat
+
+The Security consumer's three existing upload names are unchanged on attempt 1;
+later attempts append `-attempt-N` to the original OpenAPI, sanitized SEC-06
+and failure-report artifact names. Keep existing upload paths, conditions,
+sanitization, missing-file behavior, retention and failure policy. Never
+overwrite or delete earlier evidence. The .NET and OpenAPI producer artifact
+names, exact producer identity/digest admission, and Main workflows remain
+unchanged. This enables a targeted same-run consumer repeat; it does not
+qualify an entire-workflow rerun, which is outside this change.
+
+Before requesting a repeat, preserve the first attempt's job and artifact
+IDs/digests, verify the original producing attempt and both required
+unexpired build artifacts, and pin the PR head/base and actual checkout.
+Reconcile the new consumer's attempt, original producer metadata and
+download/restore logs with its separate evidence. Inspect evidence only
+through the existing authorized sanitized paths; do not publish raw scanner
+diagnostics. Historical first-attempt diagnostic selections retain their
+original names and immutable IDs; any future repeat selection must explicitly
+bind its actual artifact ID, attempt and digest. No successful repeat or
+matched independent-build performance comparison is claimed yet.
+
 ## Verification
 
 Run:

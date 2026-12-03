@@ -260,6 +260,45 @@ class SecurityWorkflowFailureTests(unittest.TestCase):
             self.assertNotIn("continue-on-error", named[name])
         self.assertEqual(named["Scan PR diff or current ref history with Gitleaks"].get("if"), None)
 
+    def test_security_consumer_uploads_preserve_attempt_one_and_separate_retries(self):
+        steps = security_steps()
+        expected = {
+            "Upload OpenAPI 3.1 contract": (
+                "openapi-3.1-contract",
+                "needs.dotnet-build.outputs.avmig_contract == 'true'",
+                "artifacts/openapi/coglatas-openapi.json",
+                "error", False,
+            ),
+            "Upload SEC-06 sanitized ZAP evidence": (
+                "sec06-zap-evidence",
+                "always() && needs.dotnet-build.outputs.security_compose == 'true'",
+                "artifacts/security/zap/\nartifacts/security/sec05-authorization-negative-matrix.json\nartifacts/security/schemathesis/\n",
+                "error", False,
+            ),
+            "Upload security reports on failure": (
+                "security-scan-reports",
+                "failure()",
+                "dotnet-vulnerable-packages.txt\ntrivy-filesystem-report.txt\ngitleaks-report.json\nartifacts/security/schemathesis/\nartifacts/security/zap/\n",
+                "warn", True,
+            ),
+        }
+        uploads = {name: step for name, step in steps.items()
+                   if step.get("uses", "").startswith("actions/upload-artifact@")}
+        self.assertEqual(set(uploads), set(expected))
+        for name, (artifact, condition, paths, missing, continue_on_error) in expected.items():
+            with self.subTest(step=name):
+                step = uploads[name]
+                self.assertEqual(step["if"], condition)
+                self.assertIs(step.get("continue-on-error", False), continue_on_error)
+                self.assertEqual(step["uses"], "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a")
+                self.assertEqual(step["with"]["name"],
+                                 "${{ github.run_attempt == '1' && '" + artifact
+                                 + "' || format('" + artifact + "-attempt-{0}', github.run_attempt) }}")
+                self.assertEqual(step["with"]["path"].splitlines(), paths.splitlines())
+                self.assertEqual(step["with"]["if-no-files-found"], missing)
+                self.assertEqual(step["with"]["retention-days"], "7")
+                self.assertNotIn("overwrite", step["with"])
+
     def test_actual_parallel_workflow_command_propagates_each_lane_failure(self):
         step = security_steps()["Run isolated security runtime lanes in parallel"]
         for stage in ("none", "sec05", "sec04", "sec06"):
