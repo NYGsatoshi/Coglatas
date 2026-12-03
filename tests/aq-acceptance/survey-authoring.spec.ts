@@ -179,10 +179,11 @@ test('authors and publishes a generic survey and Event common survey through the
   await page.getByTestId('aq-target').selectOption(target.id);
   await page.getByTestId('aq-edit-target-questions').press('Enter');
   await expect(page.locator('#aq-management-questions')).toBeFocused();
+  await expect(page.getByText('発表の設問を読み込みました。', { exact: true })).toBeVisible();
   const questions = page.getByTestId('aq-question-drop-list');
   await expect(questions.locator('app-aq-common-question-row')).toHaveCount(0);
   await page.getByRole('textbox', { name: '質問文', exact: true }).fill('Presentation question');
-  await page.getByRole('button', { name: '設問を追加', exact: true }).press('Enter');
+  await page.getByRole('button', { name: '設問を追加', exact: true }).click();
   await editWithKeyboard(questions.locator('li'), 'Presentation supplemental review');
 
   const targetPath = `${core}/survey-targets/${target.id}`;
