@@ -16,11 +16,35 @@ const SHA = /^[0-9a-f]{40}$/;
 const TEST_ID = /^[0-9a-f]{64}$/;
 const ALLOWED_COUNT = 456;
 
+// The reviewed split layout relocates, but does not replace, the original
+// ordered 24-spec inventory. This is source discovery only, not an update
+// to the separate applicability baseline or native execution qualification.
+const SPLIT_RUNNER_SHA256 = '0ffc8202fffbdc74c91b665ff1c2e4600836e70cb40dab0fb6346e2748ce696f';
+const SPLIT_OWNER_SHA256 = '0abdc1460cbcc8431a965a5bf06246c4307be1dfe27ba45a89c8f8f2868a0316';
+const ORIGINAL_SPEC_ORDER_SHA256 = 'b99447e82cd6922b7aa5bb78095143c09067ff797ccc5114deb9d6d4c798cd56';
+const SPLIT_OWNER = 'tests/ui/frontend-execution-evidence.mjs';
+const SPLIT_IMPORT = "import { assertStaticEvidenceInvocation, runWithExecutionEvidence, staticSuiteFiles } from './frontend-execution-evidence.mjs';";
+const sha256 = value => createHash('sha256').update(value).digest('hex');
+
 /** Reject discovery using a fixed diagnostic code, without source or child output. */
 const deny = value => { throw new Error('DISCOVERY_REFUSED:' + value); };
 
 /** Extract literal specs only while the canonical full invocation remains unchanged. */
-export function extractStaticSpecFiles(text) {
+export function extractStaticSpecFiles(text, ownerText) {
+  if (ownerText !== undefined) {
+    if (typeof text !== 'string' || typeof ownerText !== 'string' ||
+        text.length > 20000 || ownerText.length > 32768 ||
+        !text.includes(SPLIT_IMPORT) ||
+        sha256(text) !== SPLIT_RUNNER_SHA256 ||
+        sha256(ownerText) !== SPLIT_OWNER_SHA256)
+      deny('STATIC_INVOCATION_DRIFT');
+    const matches = [...ownerText.matchAll(/^export const staticSuiteFiles = Object\.freeze\(\[\r?\n([\s\S]*?)^\]\);/gm)];
+    if (matches.length !== 1) deny('STATIC_SELECTION_NOT_UNIQUE');
+    const files = extractLiteralSpecLines(matches[0][1]);
+    if (sha256(JSON.stringify(files)) !== ORIGINAL_SPEC_ORDER_SHA256)
+      deny('STATIC_SELECTION_MUTATION');
+    return files;
+  }
   if (typeof text !== 'string' || !text.length || text.length > 20000)
     deny('BAD_SOURCE_FILE');
   const matches = [...text.matchAll(/^const staticSuiteFiles = \[\r?\n([\s\S]*?)^\];/gm)];
@@ -39,7 +63,11 @@ export function extractStaticSpecFiles(text) {
     deny('STATIC_SELECTION_MUTATION');
   if ([...text.matchAll(/^const playwrightArgs = process\.argv\.slice\(2\);\r?$/gm)].length !== 1)
     deny('PASSTHROUGH_CONTRACT_DRIFT');
-  const lines = matches[0][1].trim().split(/\r?\n/);
+  return extractLiteralSpecLines(matches[0][1]);
+}
+
+function extractLiteralSpecLines(text) {
+  const lines = text.trim().split(/\r?\n/);
   if (lines.length !== 24) deny('STATIC_SELECTION_SIZE');
   const seen = new Set();
   const paths = [];
@@ -116,7 +144,7 @@ function requireContext(env) {
 }
 
 /** Verify runner, config and selected specs against pinned Git blob bytes. */
-export function verifyPinnedSourceFiles(root, sourceSha, selectedFiles) {
+export function verifyPinnedSourceFiles(root, sourceSha, selectedFiles, includeSplitOwner = false) {
   if (typeof sourceSha !== 'string' || !SHA.test(sourceSha) ||
       !Array.isArray(selectedFiles) || selectedFiles.length < 1 ||
       selectedFiles.length > 24 || new Set(selectedFiles).size !== selectedFiles.length ||
@@ -124,7 +152,7 @@ export function verifyPinnedSourceFiles(root, sourceSha, selectedFiles) {
         !/^tests\/ui\/[a-z0-9-]+\.spec\.ts$/.test(file)))
     deny('SOURCE_CONTENT_MISMATCH');
   for (const file of ['tests/ui/run-angular-playwright.mjs', 'playwright.config.ts',
-                      ...selectedFiles]) {
+                      ...(includeSplitOwner ? [SPLIT_OWNER] : []), ...selectedFiles]) {
     const pinned = spawnSync('git', ['show', sourceSha + ':' + file], {
       cwd: root, encoding: null, timeout: 15000, maxBuffer: 1024 * 1024,
     });
@@ -193,8 +221,10 @@ export function persistNonpublishingRoster(data, root = ROOT) {
 export function runSourceDiscovery(env = process.env) {
   requireContext(env);
   const raw = readFileSync(path.join(ROOT, 'tests/ui/run-angular-playwright.mjs'), 'utf8');
-  const files = extractStaticSpecFiles(raw);
-  verifyPinnedSourceFiles(ROOT, env.GITHUB_SHA, files);
+  const split = raw.includes(SPLIT_IMPORT);
+  const ownerText = split ? readFileSync(path.join(ROOT, SPLIT_OWNER), 'utf8') : undefined;
+  const files = extractStaticSpecFiles(raw, ownerText);
+  verifyPinnedSourceFiles(ROOT, env.GITHUB_SHA, files, split);
   const cli = path.join(ROOT, 'node_modules/@playwright/test/cli.js');
   const reporter = path.join(ROOT, 'tests/ui/playwright-full-source-list-reporter.mjs');
   const args = [cli, 'test', ...files, '--list', '--reporter=' + reporter];
@@ -236,7 +266,7 @@ export function runSourceDiscovery(env = process.env) {
     deny('UNSANITIZED_REPORTER_STDOUT');
   }
   const stats = verifySourceDiscovery(data, env.GITHUB_SHA);
-  verifyPinnedSourceFiles(ROOT, env.GITHUB_SHA, files);
+  verifyPinnedSourceFiles(ROOT, env.GITHUB_SHA, files, split);
   requireContext(env);
   persistNonpublishingRoster(data);
   return stats;
