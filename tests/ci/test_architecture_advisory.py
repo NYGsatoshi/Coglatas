@@ -159,6 +159,7 @@ class ArchitectureAdvisoryTests(unittest.TestCase):
             import os
             from pathlib import Path
             import sys
+            sys.path.insert(0, str(Path(sys.argv[1]).resolve().parent))
             spec = importlib.util.spec_from_file_location('advisory', sys.argv[1])
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
