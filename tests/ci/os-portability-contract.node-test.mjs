@@ -305,6 +305,116 @@ test('portable TRX command executes the original minimum and rejects a failed at
   }
 });
 
+test('verifyRepositoryOsPortability rejects path traversal attempts in contract path', async () => {
+  // Test various path traversal attack vectors
+  const traversalPaths = [
+    '../../../etc/passwd',
+    '..\\..\\..\\windows\\system32\\config\\sam',
+    'scripts/ci/../../../../../../etc/passwd',
+    'scripts/ci/../../../sensitive-file.json',
+    '/etc/passwd',
+    'C:\\Windows\\System32\\config\\sam'
+  ];
+
+  for (const maliciousPath of traversalPaths) {
+    await assert.rejects(
+      () => verifyRepositoryOsPortability(process.cwd(), { contractPath: maliciousPath }),
+      /Invalid file path/u,
+      `Should reject path traversal: ${maliciousPath}`
+    );
+  }
+});
+
+test('verifyRepositoryOsPortability accepts valid paths within repository', async () => {
+  // Valid paths should work
+  const validPath = 'scripts/ci/os-portability.contract.json';
+  await assert.doesNotReject(
+    () => verifyRepositoryOsPortability(process.cwd(), { contractPath: validPath }),
+    `Should accept valid path: ${validPath}`
+  );
+});
+
+test('readUtf8 via contract workflow rejects path traversal in workflow path', async () => {
+  // Create a malicious contract that tries to read files outside the repository
+  const source = await loadOsPortabilityContract();
+  const maliciousContract = structuredClone(source);
+  
+  // Try to escape via workflow path
+  maliciousContract.workflow = '../../../etc/passwd';
+  
+  // This should be caught during validation
+  assert.throws(
+    () => validateOsPortabilityContract(maliciousContract),
+    /normalized repository-relative path/u,
+    'Should reject path traversal in workflow field'
+  );
+});
+
+test('readUtf8 via contract rejects absolute and traversal paths in file references', async () => {
+  const source = await loadOsPortabilityContract();
+  
+  // Test various malicious path patterns in different contract fields
+  const pathFields = [
+    { field: 'workflow', path: '/etc/passwd', error: /normalized repository-relative path/u },
+    { field: 'workflow', path: '../../../etc/passwd', error: /normalized repository-relative path/u },
+    { field: 'dotnet.solution', path: '../../outside.slnx', error: /normalized repository-relative path/u },
+    { field: 'dotnet.testProject', path: '/tmp/malicious.csproj', error: /normalized repository-relative path/u },
+    { field: 'toolchain.dotnetGlobalJson', path: '../../../global.json', error: /normalized repository-relative path/u }
+  ];
+  
+  for (const { field, path: maliciousPath, error } of pathFields) {
+    const maliciousContract = structuredClone(source);
+    const parts = field.split('.');
+    let target = maliciousContract;
+    for (let i = 0; i < parts.length - 1; i++) {
+      target = target[parts[i]];
+    }
+    target[parts[parts.length - 1]] = maliciousPath;
+    
+    assert.throws(
+      () => validateOsPortabilityContract(maliciousContract),
+      error,
+      `Should reject path traversal in ${field}: ${maliciousPath}`
+    );
+  }
+});
+
+test('path traversal protection rejects encoded and mixed separator attacks', async () => {
+  // Test URL-encoded and mixed separator path traversal attempts
+  const encodedPaths = [
+    'scripts/ci/..%2F..%2F..%2Fetc%2Fpasswd',
+    'scripts/ci/../.././../etc/passwd',
+    'scripts/ci\\..\\..\\..\\etc\\passwd',
+    'scripts/ci/..\\../..\\../etc/passwd'
+  ];
+
+  for (const maliciousPath of encodedPaths) {
+    await assert.rejects(
+      () => verifyRepositoryOsPortability(process.cwd(), { contractPath: maliciousPath }),
+      /Invalid file path/u,
+      `Should reject encoded/mixed path traversal: ${maliciousPath}`
+    );
+  }
+});
+
+test('path traversal protection rejects symlink-style and null byte attacks', async () => {
+  // Test edge cases that could bypass naive path checks
+  const edgeCasePaths = [
+    'scripts/ci/../../../etc/passwd\x00.json',
+    './scripts/ci/../../../etc/passwd',
+    'scripts/ci/./../../etc/passwd',
+    'scripts/./ci/../../etc/passwd'
+  ];
+
+  for (const maliciousPath of edgeCasePaths) {
+    await assert.rejects(
+      () => verifyRepositoryOsPortability(process.cwd(), { contractPath: maliciousPath }),
+      /Invalid file path/u,
+      `Should reject edge case path traversal: ${maliciousPath}`
+    );
+  }
+});
+
 function counters(overrides) {
   return {
     total: 0,

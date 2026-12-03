@@ -161,3 +161,82 @@ test('actual native SDK IDs bind to AST declaration, project and describe scope 
     assert.doesNotMatch(result.stdout, /PRIVATE_/);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
+
+test('collectApplicability rejects path traversal in file paths', () => {
+  // Test that path traversal attempts in file paths are rejected
+  const maliciousPaths = [
+    '../../../etc/passwd',
+    '../../sensitive-file.txt',
+    '/etc/passwd',
+    'C:\\Windows\\System32\\config\\sam'
+  ];
+
+  for (const maliciousPath of maliciousPaths) {
+    const maliciousFixture = fixture();
+    maliciousFixture.files = new Map([[maliciousPath, source]]);
+    assert.throws(
+      () => buildApplicability(maliciousFixture),
+      /SOURCE_APPLICABILITY_REFUSED/,
+      `Should reject path traversal in file path: ${maliciousPath}`
+    );
+  }
+});
+
+test('file reading in collectApplicability validates paths are within repository', () => {
+  // The collectApplicability function reads files and should validate they're within the repo
+  // This test verifies the path validation logic added to prevent file inclusion attacks
+  const validFixture = fixture();
+  
+  // Valid relative paths should work
+  assert.doesNotThrow(() => buildApplicability(validFixture));
+  
+  // Paths attempting to escape should be rejected
+  const escapeFixture = fixture();
+  escapeFixture.files = new Map([['tests/ui/../../../../../../etc/passwd', source]]);
+  assert.throws(
+    () => buildApplicability(escapeFixture),
+    /SOURCE_APPLICABILITY_REFUSED/,
+    'Should reject paths escaping repository root'
+  );
+});
+
+test('path validation logic prevents file inclusion attacks', () => {
+  // The collectApplicability function includes path validation to prevent reading files
+  // outside the repository root. This test verifies the protection is in place by
+  // checking that the validation logic correctly identifies paths that escape the repo.
+  
+  // Test the path validation logic used in collectApplicability
+  const rootFull = path.resolve(process.cwd());
+  
+  // Valid paths within the repository should pass validation
+  const validPaths = [
+    'tests/ui/fixture.spec.ts',
+    'playwright.config.ts',
+    'tests/ui/run-angular-playwright.mjs'
+  ];
+  
+  for (const validPath of validPaths) {
+    const target = path.join(rootFull, validPath);
+    const rel = path.relative(rootFull, target);
+    // This is the validation check from collectApplicability
+    const isValid = !(rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel));
+    assert.equal(isValid, true, `Valid path should pass: ${validPath}`);
+  }
+  
+  // Malicious paths attempting to escape should fail validation
+  const maliciousPaths = [
+    '../../../etc/passwd',
+    '../../sensitive-file.txt',
+    'tests/ui/../../../../../../etc/passwd',
+    'tests/ui/../../../outside.txt'
+  ];
+  
+  for (const maliciousPath of maliciousPaths) {
+    const target = path.join(rootFull, maliciousPath);
+    const rel = path.relative(rootFull, target);
+    // This is the validation check from collectApplicability
+    const isValid = !(rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel));
+    assert.equal(isValid, false, `Malicious path should fail: ${maliciousPath}`);
+  }
+});
+

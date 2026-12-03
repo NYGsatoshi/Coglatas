@@ -4,6 +4,11 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import * as yaml from 'js-yaml';
 
+const isPathInside = (baseDir, targetPath) => {
+  const rel = path.relative(path.resolve(baseDir), path.resolve(targetPath));
+  return !(rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel));
+};
+
 const DEFAULT_CONTRACT = 'scripts/ci/os-portability.contract.json';
 const TRUST_REGISTRY = 'governance/workflow-trust-policy.json';
 const REQUIRED_MATRIX = ['ubuntu-latest', 'windows-latest', 'macos-latest'];
@@ -150,6 +155,9 @@ export function validateOsPortabilityContract(contract) {
 export async function verifyRepositoryOsPortability(repositoryRoot = process.cwd(), options = {}) {
   const root = path.resolve(repositoryRoot);
   const contractPath = path.resolve(root, options.contractPath ?? DEFAULT_CONTRACT);
+  if (!isPathInside(root, contractPath)) {
+    throw new Error('Invalid file path');
+  }
   const contract = await loadOsPortabilityContract(contractPath);
   const workflowText = await readUtf8(root, contract.workflow);
   const allowlist = JSON.parse(await readUtf8(root, 'governance/github-actions-allowlist.json'));
@@ -567,8 +575,12 @@ function hasOwn(value, key) {
 }
 
 async function readUtf8(root, relativePath) {
+  const targetPath = path.resolve(root, relativePath);
+  if (!isPathInside(root, targetPath)) {
+    throw new Error('Invalid file path');
+  }
   try {
-    return await readFile(path.resolve(root, relativePath), 'utf8');
+    return await readFile(targetPath, 'utf8');
   } catch (error) {
     throw new Error(`Unable to read ${relativePath}: ${errorMessage(error)}`);
   }
