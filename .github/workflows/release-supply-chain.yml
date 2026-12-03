@@ -119,19 +119,32 @@ jobs:
           STAGING_REF: ${{ steps.build.outputs.staging_ref }}
         run: |
           set -euo pipefail
-          docker push "$STAGING_REF"
-          docker pull "$STAGING_REF" >/dev/null
           image_repository="${STAGING_REF%%:*}"
-          subject="$(
-            docker image inspect "$STAGING_REF" \
-              --format '{{range .RepoDigests}}{{println .}}{{end}}' |
-              awk -v prefix="${image_repository}@" 'index($0, prefix) == 1 { print; exit }'
+          push_log="$(mktemp)"
+          trap 'rm -f "$push_log"' EXIT
+          docker push "$STAGING_REF" 2>&1 | tee "$push_log"
+          # Take the digest reported by this push itself. The mutable staging tag
+          # is never re-resolved, so a tag replaced after the push cannot become
+          # the signing subject.
+          subject_digest="$(
+            grep -oE 'digest: sha256:[0-9a-f]{64}' "$push_log" | awk '{ print $2 }' | sort -u
           )"
+          [[ "$subject_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+            echo "Push did not report exactly one sha256 digest: $subject_digest" >&2
+            exit 1
+          }
+          subject="${image_repository}@${subject_digest}"
           [[ "$subject" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] || {
             echo "Push did not resolve to an immutable GHCR sha256 subject: $subject" >&2
             exit 1
           }
-          subject_digest="${subject#*@}"
+          # The local image built by this job must carry the pushed digest.
+          docker image inspect "$STAGING_REF" \
+            --format '{{range .RepoDigests}}{{println .}}{{end}}' |
+            grep -Fxq "$subject" || {
+              echo "Local image repo digests do not include the pushed digest $subject." >&2
+              exit 1
+            }
           docker pull "$subject" >/dev/null
           docker image inspect "$subject" >/dev/null
 
