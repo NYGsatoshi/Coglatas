@@ -68,7 +68,7 @@ public sealed class AuditPackageExportService(
     private const int MaxSubmissionsPerUserPerWindow = 20;
     private static readonly TimeSpan SubmissionWindow = TimeSpan.FromHours(1);
 
-    private IClock? _clock;
+    private readonly IClock? _clock;
 
     public async Task<Result<AuditPackageExportPreviewResponse>> PreviewAsync(
         Guid artifactVersionId,
