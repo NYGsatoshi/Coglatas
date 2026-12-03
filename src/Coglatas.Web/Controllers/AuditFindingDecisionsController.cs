@@ -1,7 +1,9 @@
 using Coglatas.Application.Audit;
+using Coglatas.Web.Configuration;
 using Coglatas.Web.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Coglatas.Web.Controllers;
 
@@ -24,6 +26,7 @@ public sealed class AuditFindingDecisionsController(IAuditFindingDecisionService
     }
 
     [HttpPut("api/admin/audit/findings/{findingId:guid}/decision")]
+    [EnableRateLimiting(HttpSecurityPolicy.AuditDecisionRateLimitPolicy)]
     public async Task<IActionResult> Save(
         Guid findingId,
         [FromBody] SaveAuditFindingDecisionRequest request,
