@@ -131,6 +131,9 @@ The first two repeated frontend consumers completed; the third Security
 consumer was still executing at capture. These are PR observations, not
 native group savings, billing, or evidence that any tests can be skipped.
 The historical single-attempt merge-group cohort is unaffected.
+The [selected hosted retry replay package](../verification/merge-queue-retry-accounting/README.md)
+retains all 102 sanitized job rows and the existing analyzer's new regression
+controls for the actual observed aliases, scope and incomplete execution.
 A missing/mismatched binding or incomplete collection keeps attribution
 unresolved; retain the unbound IDs and reconcile the capture. This is not
 a claim that an unlanded candidate was obsolete or cancellable.

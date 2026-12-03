@@ -984,5 +984,104 @@ class MonitoringReplayTests(unittest.TestCase):
         self.assertIn("not proof", result["limitation"])
 
 
+class ObservedPartialRetryReplayTests(unittest.TestCase):
+    """Replay selected actual API listings, not a complete live queue capture."""
+
+    CASES = {
+        46874193900: ("main", 4398, 1213, 3322, 0),
+        46982883363: ("ci/mq05-observation-comparison", 2373, 920, 1182, 0),
+        47039876946: ("main", 4789, 0, 3700, 1),
+    }
+    DIRECTORY = Path(__file__).resolve().parents[2] / "docs/verification/merge-queue-retry-accounting"
+    START = "2026-12-02T11:44:36Z"
+    # All completed executions used by the fixtures precede this cutoff.
+    # The Security retry was observed still running; do not invent an end time
+    # or assert an authenticated capture time for an elapsed lower bound.
+    END = "2026-12-03T09:07:01Z"
+
+    def read_case(self, run_id):
+        payload = json.loads((self.DIRECTORY / f"run-{run_id}.json").read_text(encoding="utf-8"))
+        self.assertEqual(payload["schema_version"], 1)
+        self.assertEqual(payload["scope"], "SELECTED_PR_CI_ATTEMPTS_ONLY")
+        self.assertEqual(payload["source_run_id"], run_id)
+        self.assertEqual(payload["repository"], "Coglatate/Coglatas")
+        self.assertEqual(len(payload["runs"]), 2)
+        self.assertEqual(len(payload["jobs"]), 34)
+        self.assertEqual(len({job["id"] for job in payload["jobs"]}), 34)
+        for attempt in (1, 2):
+            self.assertEqual(sum(job["run_attempt"] == attempt for job in payload["jobs"]), 17)
+        self.assertTrue(all(job["run_id"] == run_id for job in payload["jobs"]))
+        self.assertEqual(len({job["head_sha"] for job in payload["jobs"]}), 1)
+        return payload
+
+    def selected_snapshot(self, cases, branch):
+        snapshot = fixture("empty")
+        snapshot.update(repository="Coglatate/Coglatas", branch=branch,
+                        window={"from": self.START, "to": self.END},
+                        collector_revision="selected-pr-ci-attempt-replay", collected_at=None,
+                        runs=[run for case in cases for run in case["runs"]],
+                        jobs=[job for case in cases for job in case["jobs"]])
+        snapshot["coverage"] = {
+            "complete": True, "errors": [], "scan_from": self.START,
+            "boundary_note": "Complete selected run-attempt listings only; not repository-wide capture.",
+        }
+        return snapshot
+
+    def test_observed_partial_retries_count_only_real_execution(self):
+        for run_id, (branch, initial, retry, duplicates, incomplete) in self.CASES.items():
+            with self.subTest(run_id=run_id):
+                case = self.read_case(run_id)
+                self.assertEqual(case["base"], branch)
+                expected = case["expected"]
+                self.assertEqual((expected["original_seconds"], expected["actual_rerun_seconds"],
+                                  expected["duplicate_seconds"]), (initial, retry, duplicates))
+                snapshot = self.selected_snapshot([case], branch)
+                original = copy.deepcopy(snapshot)
+                result = analyze(snapshot)
+                usage = result["runner_usage"]
+                self.assertTrue(result["coverage"]["complete"], result["coverage"]["data_errors"])
+                self.assertEqual(usage["inherited_job_aliases"], expected["aliases"])
+                self.assertEqual(len(usage["inherited_job_aliases"]), 16)
+                self.assertEqual(usage["unresolved_retry_job_ids"], [])
+                self.assertAlmostEqual(usage["total_minutes"], (initial + retry) / 60, places=6)
+                self.assertAlmostEqual(usage["rerun_minutes"], retry / 60, places=6)
+                self.assertAlmostEqual(usage["inherited_minutes_excluded"], duplicates / 60, places=6)
+                self.assertEqual(usage["counted_jobs"], 18 - incomplete)
+                self.assertEqual(usage["incomplete_jobs"], incomplete)
+                self.assertEqual(usage["incomplete_lower_bound_minutes"], 0)
+                self.assertEqual(snapshot, original)
+
+    def test_observed_main_scope_excludes_stacked_pr_and_keeps_real_retry(self):
+        cases = [self.read_case(run_id) for run_id in self.CASES]
+        snapshot = self.selected_snapshot(cases, "main")
+        report = analyze(snapshot)
+        usage = report["runner_usage"]
+        self.assertTrue(report["coverage"]["complete"], report["coverage"]["data_errors"])
+        self.assertAlmostEqual(usage["total_minutes"], 10400 / 60, places=6)
+        self.assertAlmostEqual(usage["rerun_minutes"], 1213 / 60, places=6)
+        self.assertAlmostEqual(usage["inherited_minutes_excluded"], 7022 / 60, places=6)
+        self.assertEqual(len(usage["inherited_job_aliases"]), 32)
+        self.assertEqual(usage["counted_jobs"], 35)
+        self.assertEqual(usage["excluded_jobs"], 34)
+        self.assertEqual(usage["incomplete_jobs"], 1)
+        self.assertEqual(usage["unresolved_retry_job_ids"], [])
+        self.assertIsNone(report["metrics"]["runner_minutes_per_landed_pr"])
+        self.assertIn("Inherited retry rows", render_markdown(report))
+        snapshot["jobs"].reverse()
+        self.assertEqual(analyze(snapshot)["runner_usage"], usage)
+
+    def test_observed_alias_with_changed_step_is_not_silently_excluded_as_verified(self):
+        case = self.read_case(46874193900)
+        alias_id = next(row["job_id"] for row in case["expected"]["aliases"]
+                        if next(job for job in case["jobs"] if job["id"] == row["job_id"])["steps"])
+        snapshot = self.selected_snapshot([case], "main")
+        alias = next(job for job in snapshot["jobs"] if job["id"] == alias_id)
+        alias["steps"][0]["name"] = "Synthetic different step"
+        report = analyze(snapshot)
+        self.assertFalse(report["coverage"]["complete"])
+        self.assertEqual(report["runner_usage"]["unresolved_retry_job_ids"], [alias_id])
+        self.assertEqual(len(report["runner_usage"]["inherited_job_aliases"]), 15)
+
+
 if __name__ == "__main__":
     unittest.main()

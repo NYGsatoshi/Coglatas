@@ -1,0 +1,4545 @@
+{
+  "schema_version": 1,
+  "scope": "SELECTED_PR_CI_ATTEMPTS_ONLY",
+  "repository": "Coglatate/Coglatas",
+  "pr_number": 2504,
+  "base": "main",
+  "source_run_id": 47039876946,
+  "source_endpoints": [
+    "https://api.github.com/repos/Coglatate/Coglatas/actions/runs/47039876946",
+    "https://api.github.com/repos/Coglatate/Coglatas/actions/runs/47039876946/attempts/1",
+    "https://api.github.com/repos/Coglatate/Coglatas/actions/runs/47039876946/attempts/1/jobs?per_page=100",
+    "https://api.github.com/repos/Coglatate/Coglatas/actions/runs/47039876946/attempts/2",
+    "https://api.github.com/repos/Coglatate/Coglatas/actions/runs/47039876946/attempts/2/jobs?per_page=100"
+  ],
+  "runs": [
+    {
+      "id": 47039876946,
+      "run_attempt": 1,
+      "check_suite_id": 127220432417,
+      "workflow_id": 290753477,
+      "path": ".github/workflows/ci.yml",
+      "name": "PR CI",
+      "event": "pull_request",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "head_branch": "ci/mq06-security-build-reuse",
+      "created_at": "2026-12-03T05:04:20Z",
+      "run_started_at": "2026-12-03T05:04:20Z",
+      "updated_at": "2026-12-03T05:32:51Z",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946",
+      "pull_requests": [
+        {
+          "number": 2504,
+          "base": {
+            "ref": "main",
+            "sha": "5231da4626402ca1d241397ae82baa1b00c3078d"
+          },
+          "head": {
+            "sha": "09e87f039a3dd55183e67d0c835c0af890d30a87"
+          }
+        }
+      ]
+    },
+    {
+      "id": 47039876946,
+      "run_attempt": 2,
+      "check_suite_id": 127220432417,
+      "workflow_id": 290753477,
+      "path": ".github/workflows/ci.yml",
+      "name": "PR CI",
+      "event": "pull_request",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "head_branch": "ci/mq06-security-build-reuse",
+      "created_at": "2026-12-03T05:04:20Z",
+      "run_started_at": "2026-12-03T09:01:30Z",
+      "updated_at": "2026-12-03T09:01:38Z",
+      "status": "in_progress",
+      "conclusion": null,
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946",
+      "pull_requests": [
+        {
+          "number": 2504,
+          "base": {
+            "ref": "main",
+            "sha": "5231da4626402ca1d241397ae82baa1b00c3078d"
+          },
+          "head": {
+            "sha": "09e87f039a3dd55183e67d0c835c0af890d30a87"
+          }
+        }
+      ]
+    }
+  ],
+  "jobs": [
+    {
+      "id": 144025235004,
+      "run_id": 47039876946,
+      "run_attempt": 1,
+      "name": "CI preflight + route",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:04:24Z",
+      "completed_at": "2026-12-03T05:05:06Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144025235004",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144025235004",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:24Z",
+          "completed_at": "2026-12-03T05:04:26Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:26Z",
+          "completed_at": "2026-12-03T05:04:33Z"
+        },
+        {
+          "number": 3,
+          "name": "Enforce public-workflow trust boundary",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:33Z",
+          "completed_at": "2026-12-03T05:04:34Z"
+        },
+        {
+          "number": 4,
+          "name": "Enforce required PR check topology",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:34Z",
+          "completed_at": "2026-12-03T05:04:36Z"
+        },
+        {
+          "number": 5,
+          "name": "Test required-check topology parser",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:36Z",
+          "completed_at": "2026-12-03T05:04:38Z"
+        },
+        {
+          "number": 6,
+          "name": "Test SEC-ARCH execution evidence false-green controls",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:38Z",
+          "completed_at": "2026-12-03T05:04:39Z"
+        },
+        {
+          "number": 7,
+          "name": "Test SEC-ARCH independent producer artifact binding",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:39Z",
+          "completed_at": "2026-12-03T05:04:40Z"
+        },
+        {
+          "number": 8,
+          "name": "Test specification-contract Advisory summary controls",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:40Z",
+          "completed_at": "2026-12-03T05:04:40Z"
+        },
+        {
+          "number": 9,
+          "name": "Test SEC-ARCH live run and artifact provenance mutations",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:40Z",
+          "completed_at": "2026-12-03T05:04:40Z"
+        },
+        {
+          "number": 10,
+          "name": "Test SEC-ARCH RLS operation evidence mutations",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:40Z",
+          "completed_at": "2026-12-03T05:04:41Z"
+        },
+        {
+          "number": 11,
+          "name": "Check isolated SEC-ARCH runtime launcher",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:41Z",
+          "completed_at": "2026-12-03T05:04:45Z"
+        },
+        {
+          "number": 12,
+          "name": "Test ReSharper SARIF changed-path normalization",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:45Z",
+          "completed_at": "2026-12-03T05:04:45Z"
+        },
+        {
+          "number": 13,
+          "name": "Validate CI helper syntax",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:45Z",
+          "completed_at": "2026-12-03T05:04:45Z"
+        },
+        {
+          "number": 14,
+          "name": "Enforce NuGet locked restore policy and negative controls",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:45Z",
+          "completed_at": "2026-12-03T05:04:46Z"
+        },
+        {
+          "number": 15,
+          "name": "LegacyNameGuard",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:46Z",
+          "completed_at": "2026-12-03T05:05:01Z"
+        },
+        {
+          "number": 16,
+          "name": "Route changed files once",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:01Z",
+          "completed_at": "2026-12-03T05:05:01Z"
+        },
+        {
+          "number": 17,
+          "name": "Test PR Security build admission",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:01Z",
+          "completed_at": "2026-12-03T05:05:02Z"
+        },
+        {
+          "number": 18,
+          "name": "Test Security build routing contracts",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:02Z",
+          "completed_at": "2026-12-03T05:05:04Z"
+        },
+        {
+          "number": 36,
+          "name": "Post Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:04Z",
+          "completed_at": "2026-12-03T05:05:05Z"
+        },
+        {
+          "number": 37,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:05Z",
+          "completed_at": "2026-12-03T05:05:05Z"
+        }
+      ]
+    },
+    {
+      "id": 144025547079,
+      "run_id": 47039876946,
+      "run_attempt": 1,
+      "name": "Frontend build producer",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:05:09Z",
+      "completed_at": "2026-12-03T05:07:59Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144025547079",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144025547079",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:09Z",
+          "completed_at": "2026-12-03T05:05:11Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:11Z",
+          "completed_at": "2026-12-03T05:05:17Z"
+        },
+        {
+          "number": 3,
+          "name": "Skip frontend build producer for unrelated changes",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:05:17Z",
+          "completed_at": "2026-12-03T05:05:17Z"
+        },
+        {
+          "number": 4,
+          "name": "Set up Node.js",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:17Z",
+          "completed_at": "2026-12-03T05:05:21Z"
+        },
+        {
+          "number": 5,
+          "name": "Use repository npm version without lifecycle scripts",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:21Z",
+          "completed_at": "2026-12-03T05:05:26Z"
+        },
+        {
+          "number": 6,
+          "name": "Install Angular dependencies with reviewed lifecycle policy",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:26Z",
+          "completed_at": "2026-12-03T05:05:40Z"
+        },
+        {
+          "number": 7,
+          "name": "Build production Angular artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:40Z",
+          "completed_at": "2026-12-03T05:06:12Z"
+        },
+        {
+          "number": 8,
+          "name": "Build Storybook artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:06:12Z",
+          "completed_at": "2026-12-03T05:07:55Z"
+        },
+        {
+          "number": 9,
+          "name": "Package frontend build artifacts",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:55Z",
+          "completed_at": "2026-12-03T05:07:55Z"
+        },
+        {
+          "number": 10,
+          "name": "Publish frontend build artifacts",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:55Z",
+          "completed_at": "2026-12-03T05:07:57Z"
+        },
+        {
+          "number": 19,
+          "name": "Post Set up Node.js",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:57Z",
+          "completed_at": "2026-12-03T05:07:57Z"
+        },
+        {
+          "number": 20,
+          "name": "Post Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:57Z",
+          "completed_at": "2026-12-03T05:07:58Z"
+        },
+        {
+          "number": 21,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:58Z",
+          "completed_at": "2026-12-03T05:07:58Z"
+        }
+      ]
+    },
+    {
+      "id": 144025547166,
+      "run_id": 47039876946,
+      "run_attempt": 1,
+      "name": ".NET build producer",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:05:09Z",
+      "completed_at": "2026-12-03T05:07:15Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144025547166",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144025547166",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:10Z",
+          "completed_at": "2026-12-03T05:05:11Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:11Z",
+          "completed_at": "2026-12-03T05:05:15Z"
+        },
+        {
+          "number": 3,
+          "name": "Resolve shared build requirement",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:15Z",
+          "completed_at": "2026-12-03T05:05:15Z"
+        },
+        {
+          "number": 4,
+          "name": "Skip shared .NET build for unrelated PR",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:05:15Z",
+          "completed_at": "2026-12-03T05:05:15Z"
+        },
+        {
+          "number": 5,
+          "name": "Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:15Z",
+          "completed_at": "2026-12-03T05:05:16Z"
+        },
+        {
+          "number": 6,
+          "name": "Restore authoritative .NET graph",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:16Z",
+          "completed_at": "2026-12-03T05:05:25Z"
+        },
+        {
+          "number": 7,
+          "name": "Build authoritative .NET graph",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:25Z",
+          "completed_at": "2026-12-03T05:06:59Z"
+        },
+        {
+          "number": 8,
+          "name": "Package shared .NET build outputs",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:06:59Z",
+          "completed_at": "2026-12-03T05:06:59Z"
+        },
+        {
+          "number": 9,
+          "name": "Record Security build input identity",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:06:59Z",
+          "completed_at": "2026-12-03T05:06:59Z"
+        },
+        {
+          "number": 10,
+          "name": "Publish shared .NET build artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:06:59Z",
+          "completed_at": "2026-12-03T05:07:04Z"
+        },
+        {
+          "number": 11,
+          "name": "Generate PR security OpenAPI from shared build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:04Z",
+          "completed_at": "2026-12-03T05:07:10Z"
+        },
+        {
+          "number": 12,
+          "name": "Package PR security OpenAPI build output",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:10Z",
+          "completed_at": "2026-12-03T05:07:10Z"
+        },
+        {
+          "number": 13,
+          "name": "Publish PR security OpenAPI build artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:10Z",
+          "completed_at": "2026-12-03T05:07:12Z"
+        },
+        {
+          "number": 25,
+          "name": "Post Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:12Z",
+          "completed_at": "2026-12-03T05:07:12Z"
+        },
+        {
+          "number": 26,
+          "name": "Post Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:12Z",
+          "completed_at": "2026-12-03T05:07:12Z"
+        },
+        {
+          "number": 27,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:12Z",
+          "completed_at": "2026-12-03T05:07:12Z"
+        }
+      ]
+    },
+    {
+      "id": 144026425066,
+      "run_id": 47039876946,
+      "run_attempt": 1,
+      "name": "security-scan",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:07:19Z",
+      "completed_at": "2026-12-03T05:25:28Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144026425066",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144026425066",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:20Z",
+          "completed_at": "2026-12-03T05:07:23Z"
+        },
+        {
+          "number": 2,
+          "name": "Require successful build producer",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:23Z",
+          "completed_at": "2026-12-03T05:07:23Z"
+        },
+        {
+          "number": 3,
+          "name": "Checkout complete history",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:23Z",
+          "completed_at": "2026-12-03T05:07:31Z"
+        },
+        {
+          "number": 4,
+          "name": "Bind exact same-run Security build producer",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:31Z",
+          "completed_at": "2026-12-03T05:07:34Z"
+        },
+        {
+          "number": 5,
+          "name": "Download exact same-run Security build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:34Z",
+          "completed_at": "2026-12-03T05:08:10Z"
+        },
+        {
+          "number": 6,
+          "name": "Admit Security build and prepare prebuilt image context",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:10Z",
+          "completed_at": "2026-12-03T05:08:11Z"
+        },
+        {
+          "number": 7,
+          "name": "Download redistributed .NET build for security contract",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:08:11Z",
+          "completed_at": "2026-12-03T05:08:11Z"
+        },
+        {
+          "number": 8,
+          "name": "Restore redistributed .NET build for security contract",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:08:11Z",
+          "completed_at": "2026-12-03T05:08:11Z"
+        },
+        {
+          "number": 9,
+          "name": "Download redistributed security OpenAPI build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:11Z",
+          "completed_at": "2026-12-03T05:08:13Z"
+        },
+        {
+          "number": 10,
+          "name": "Restore redistributed security OpenAPI build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:13Z",
+          "completed_at": "2026-12-03T05:08:13Z"
+        },
+        {
+          "number": 11,
+          "name": "Create masked SEC-03 synthetic credential",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:13Z",
+          "completed_at": "2026-12-03T05:08:13Z"
+        },
+        {
+          "number": 12,
+          "name": "Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:13Z",
+          "completed_at": "2026-12-03T05:08:14Z"
+        },
+        {
+          "number": 13,
+          "name": "Restore",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:14Z",
+          "completed_at": "2026-12-03T05:08:29Z"
+        },
+        {
+          "number": 14,
+          "name": "Reject vulnerable NuGet packages",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:29Z",
+          "completed_at": "2026-12-03T05:08:39Z"
+        },
+        {
+          "number": 15,
+          "name": "Generate and verify SEC-01 / AV-MIG contract",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:39Z",
+          "completed_at": "2026-12-03T05:11:34Z"
+        },
+        {
+          "number": 16,
+          "name": "Upload OpenAPI 3.1 contract",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:34Z",
+          "completed_at": "2026-12-03T05:11:36Z"
+        },
+        {
+          "number": 17,
+          "name": "Validate Compose files",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:36Z",
+          "completed_at": "2026-12-03T05:11:41Z"
+        },
+        {
+          "number": 18,
+          "name": "Validate SEC-02 security Compose invariants",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:41Z",
+          "completed_at": "2026-12-03T05:11:41Z"
+        },
+        {
+          "number": 19,
+          "name": "Test SEC-03 scanner harness contract",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:41Z",
+          "completed_at": "2026-12-03T05:11:42Z"
+        },
+        {
+          "number": 20,
+          "name": "Test security runtime state contract",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:42Z",
+          "completed_at": "2026-12-03T05:11:42Z"
+        },
+        {
+          "number": 21,
+          "name": "Test SEC-04 Schemathesis contract",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:42Z",
+          "completed_at": "2026-12-03T05:11:43Z"
+        },
+        {
+          "number": 22,
+          "name": "Test SEC-06 ZAP contract",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:43Z",
+          "completed_at": "2026-12-03T05:11:54Z"
+        },
+        {
+          "number": 23,
+          "name": "Test AUD-02 lifecycle contract",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:54Z",
+          "completed_at": "2026-12-03T05:11:54Z"
+        },
+        {
+          "number": 24,
+          "name": "Report security validation mode",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:54Z",
+          "completed_at": "2026-12-03T05:11:54Z"
+        },
+        {
+          "number": 25,
+          "name": "Build reusable security runtime image",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:54Z",
+          "completed_at": "2026-12-03T05:12:22Z"
+        },
+        {
+          "number": 26,
+          "name": "Run isolated security runtime lanes in parallel",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:22Z",
+          "completed_at": "2026-12-03T05:25:09Z"
+        },
+        {
+          "number": 27,
+          "name": "Scan repository filesystem with Trivy",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:25:09Z",
+          "completed_at": "2026-12-03T05:25:16Z"
+        },
+        {
+          "number": 28,
+          "name": "Scan PR diff or current ref history with Gitleaks",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:25:16Z",
+          "completed_at": "2026-12-03T05:25:22Z"
+        },
+        {
+          "number": 29,
+          "name": "Upload SEC-06 sanitized ZAP evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:25:22Z",
+          "completed_at": "2026-12-03T05:25:26Z"
+        },
+        {
+          "number": 30,
+          "name": "Upload security reports on failure",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:25:26Z",
+          "completed_at": "2026-12-03T05:25:26Z"
+        },
+        {
+          "number": 59,
+          "name": "Post Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:25:26Z",
+          "completed_at": "2026-12-03T05:25:26Z"
+        },
+        {
+          "number": 60,
+          "name": "Post Checkout complete history",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:25:26Z",
+          "completed_at": "2026-12-03T05:25:26Z"
+        },
+        {
+          "number": 61,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:25:26Z",
+          "completed_at": "2026-12-03T05:25:26Z"
+        }
+      ]
+    },
+    {
+      "id": 144026425165,
+      "run_id": 47039876946,
+      "run_attempt": 1,
+      "name": "build-test",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:07:18Z",
+      "completed_at": "2026-12-03T05:21:07Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144026425165",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144026425165",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:19Z",
+          "completed_at": "2026-12-03T05:07:21Z"
+        },
+        {
+          "number": 2,
+          "name": "Initialize containers",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:21Z",
+          "completed_at": "2026-12-03T05:07:43Z"
+        },
+        {
+          "number": 3,
+          "name": "Require successful build producer",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:43Z",
+          "completed_at": "2026-12-03T05:07:43Z"
+        },
+        {
+          "number": 4,
+          "name": "Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:43Z",
+          "completed_at": "2026-12-03T05:07:47Z"
+        },
+        {
+          "number": 5,
+          "name": "Skip backend checks for unrelated PR",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:07:47Z",
+          "completed_at": "2026-12-03T05:07:47Z"
+        },
+        {
+          "number": 6,
+          "name": "Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:47Z",
+          "completed_at": "2026-12-03T05:07:48Z"
+        },
+        {
+          "number": 7,
+          "name": "Download shared .NET build artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:48Z",
+          "completed_at": "2026-12-03T05:07:52Z"
+        },
+        {
+          "number": 8,
+          "name": "Restore shared .NET build outputs",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:52Z",
+          "completed_at": "2026-12-03T05:07:52Z"
+        },
+        {
+          "number": 9,
+          "name": "Restore NuGet packages for consumer tools",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:52Z",
+          "completed_at": "2026-12-03T05:08:04Z"
+        },
+        {
+          "number": 10,
+          "name": "Restore .NET tools",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:04Z",
+          "completed_at": "2026-12-03T05:08:07Z"
+        },
+        {
+          "number": 11,
+          "name": "Test PostgreSQL diagnostic privacy controls",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:07Z",
+          "completed_at": "2026-12-03T05:08:07Z"
+        },
+        {
+          "number": 12,
+          "name": "Verify PostgreSQL diagnostic privacy",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:07Z",
+          "completed_at": "2026-12-03T05:08:07Z"
+        },
+        {
+          "number": 13,
+          "name": "Apply PostgreSQL migrations",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:07Z",
+          "completed_at": "2026-12-03T05:08:15Z"
+        },
+        {
+          "number": 14,
+          "name": "Reject pending EF Core model changes",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:15Z",
+          "completed_at": "2026-12-03T05:08:17Z"
+        },
+        {
+          "number": 15,
+          "name": "Test",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:17Z",
+          "completed_at": "2026-12-03T05:21:01Z"
+        },
+        {
+          "number": 16,
+          "name": "Verify backend TRX evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:01Z",
+          "completed_at": "2026-12-03T05:21:01Z"
+        },
+        {
+          "number": 17,
+          "name": "Capture sanitized SEC-ARCH observed execution",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:01Z",
+          "completed_at": "2026-12-03T05:21:01Z"
+        },
+        {
+          "number": 18,
+          "name": "Upload sanitized SEC-ARCH observed execution",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:01Z",
+          "completed_at": "2026-12-03T05:21:02Z"
+        },
+        {
+          "number": 19,
+          "name": "specification-contract (Advisory)",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:02Z",
+          "completed_at": "2026-12-03T05:21:03Z"
+        },
+        {
+          "number": 20,
+          "name": "Publish specification-contract Advisory summary",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:03Z",
+          "completed_at": "2026-12-03T05:21:03Z"
+        },
+        {
+          "number": 21,
+          "name": "Upload sanitized specification-contract Advisory evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:03Z",
+          "completed_at": "2026-12-03T05:21:05Z"
+        },
+        {
+          "number": 22,
+          "name": "Upload backend results on failure",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:21:05Z",
+          "completed_at": "2026-12-03T05:21:05Z"
+        },
+        {
+          "number": 42,
+          "name": "Post Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:05Z",
+          "completed_at": "2026-12-03T05:21:05Z"
+        },
+        {
+          "number": 43,
+          "name": "Post Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:05Z",
+          "completed_at": "2026-12-03T05:21:05Z"
+        },
+        {
+          "number": 44,
+          "name": "Stop containers",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:05Z",
+          "completed_at": "2026-12-03T05:21:05Z"
+        },
+        {
+          "number": 45,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:05Z",
+          "completed_at": "2026-12-03T05:21:05Z"
+        }
+      ]
+    },
+    {
+      "id": 144026425377,
+      "run_id": 47039876946,
+      "run_attempt": 1,
+      "name": "ReSharper PR fast lane / ReSharper InspectCode / PR",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:07:18Z",
+      "completed_at": "2026-12-03T05:09:02Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144026425377",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144026425377",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:19Z",
+          "completed_at": "2026-12-03T05:07:22Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout analyzed revision",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:22Z",
+          "completed_at": "2026-12-03T05:07:29Z"
+        },
+        {
+          "number": 3,
+          "name": "Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:29Z",
+          "completed_at": "2026-12-03T05:07:30Z"
+        },
+        {
+          "number": 4,
+          "name": "Download authoritative .NET build artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:30Z",
+          "completed_at": "2026-12-03T05:07:45Z"
+        },
+        {
+          "number": 5,
+          "name": "Restore authoritative build outputs",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:45Z",
+          "completed_at": "2026-12-03T05:07:45Z"
+        },
+        {
+          "number": 6,
+          "name": "Classify ReSharper project scope",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:45Z",
+          "completed_at": "2026-12-03T05:07:46Z"
+        },
+        {
+          "number": 7,
+          "name": "Restore NuGet packages for ReSharper project model",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:46Z",
+          "completed_at": "2026-12-03T05:08:04Z"
+        },
+        {
+          "number": 8,
+          "name": "Install ReSharper command-line tools",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:04Z",
+          "completed_at": "2026-12-03T05:08:14Z"
+        },
+        {
+          "number": 9,
+          "name": "Run ReSharper InspectCode against shared build outputs",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:14Z",
+          "completed_at": "2026-12-03T05:08:57Z"
+        },
+        {
+          "number": 10,
+          "name": "Gate changed files on ReSharper findings",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:57Z",
+          "completed_at": "2026-12-03T05:08:57Z"
+        },
+        {
+          "number": 11,
+          "name": "Upload ReSharper report",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:57Z",
+          "completed_at": "2026-12-03T05:08:58Z"
+        },
+        {
+          "number": 21,
+          "name": "Post Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:58Z",
+          "completed_at": "2026-12-03T05:08:59Z"
+        },
+        {
+          "number": 22,
+          "name": "Post Checkout analyzed revision",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:59Z",
+          "completed_at": "2026-12-03T05:08:59Z"
+        },
+        {
+          "number": 23,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:59Z",
+          "completed_at": "2026-12-03T05:08:59Z"
+        }
+      ]
+    },
+    {
+      "id": 144026729651,
+      "run_id": 47039876946,
+      "run_attempt": 1,
+      "name": "frontend-test",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:08:02Z",
+      "completed_at": "2026-12-03T05:32:50Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144026729651",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144026729651",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:03Z",
+          "completed_at": "2026-12-03T05:08:04Z"
+        },
+        {
+          "number": 2,
+          "name": "Require successful frontend producer",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:04Z",
+          "completed_at": "2026-12-03T05:08:04Z"
+        },
+        {
+          "number": 3,
+          "name": "Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:04Z",
+          "completed_at": "2026-12-03T05:08:08Z"
+        },
+        {
+          "number": 4,
+          "name": "Download redistributed frontend build artifacts",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:08Z",
+          "completed_at": "2026-12-03T05:08:10Z"
+        },
+        {
+          "number": 5,
+          "name": "Restore redistributed frontend build artifacts",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:10Z",
+          "completed_at": "2026-12-03T05:08:10Z"
+        },
+        {
+          "number": 6,
+          "name": "Skip frontend checks for unrelated changes",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:08:10Z",
+          "completed_at": "2026-12-03T05:08:10Z"
+        },
+        {
+          "number": 7,
+          "name": "Set up Node.js",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:10Z",
+          "completed_at": "2026-12-03T05:08:13Z"
+        },
+        {
+          "number": 8,
+          "name": "Use repository npm version without lifecycle scripts",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:13Z",
+          "completed_at": "2026-12-03T05:08:17Z"
+        },
+        {
+          "number": 9,
+          "name": "Validate MVP-A CI helper syntax",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:17Z",
+          "completed_at": "2026-12-03T05:08:17Z"
+        },
+        {
+          "number": 10,
+          "name": "Verify MVP-A accessibility coverage contract",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:17Z",
+          "completed_at": "2026-12-03T05:08:17Z"
+        },
+        {
+          "number": 11,
+          "name": "Install UI runner dependencies with reviewed lifecycle policy",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:17Z",
+          "completed_at": "2026-12-03T05:08:18Z"
+        },
+        {
+          "number": 12,
+          "name": "Install Angular dependencies with reviewed lifecycle policy",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:18Z",
+          "completed_at": "2026-12-03T05:08:42Z"
+        },
+        {
+          "number": 13,
+          "name": "Test frontend execution evidence contracts",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:42Z",
+          "completed_at": "2026-12-03T05:09:40Z"
+        },
+        {
+          "number": 14,
+          "name": "Run frontend checks in parallel",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:40Z",
+          "completed_at": "2026-12-03T05:32:45Z"
+        },
+        {
+          "number": 15,
+          "name": "Validate frontend execution observations",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:32:45Z",
+          "completed_at": "2026-12-03T05:32:45Z"
+        },
+        {
+          "number": 16,
+          "name": "Upload validated frontend execution observations",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:32:45Z",
+          "completed_at": "2026-12-03T05:32:46Z"
+        },
+        {
+          "number": 17,
+          "name": "Upload browser artifacts on failure",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:32:46Z",
+          "completed_at": "2026-12-03T05:32:46Z"
+        },
+        {
+          "number": 18,
+          "name": "Collect bounded Group keyboard observations from every attempt",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:32:46Z",
+          "completed_at": "2026-12-03T05:32:46Z"
+        },
+        {
+          "number": 19,
+          "name": "Upload validated Group keyboard observations even after a retry succeeds",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:32:46Z",
+          "completed_at": "2026-12-03T05:32:47Z"
+        },
+        {
+          "number": 20,
+          "name": "Collect bounded Search drawer observations from every attempt",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:32:47Z",
+          "completed_at": "2026-12-03T05:32:47Z"
+        },
+        {
+          "number": 21,
+          "name": "Upload validated Search drawer observations even after a retry succeeds",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:32:47Z",
+          "completed_at": "2026-12-03T05:32:48Z"
+        },
+        {
+          "number": 41,
+          "name": "Post Set up Node.js",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:32:48Z",
+          "completed_at": "2026-12-03T05:32:48Z"
+        },
+        {
+          "number": 42,
+          "name": "Post Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:32:48Z",
+          "completed_at": "2026-12-03T05:32:48Z"
+        },
+        {
+          "number": 43,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:32:48Z",
+          "completed_at": "2026-12-03T05:32:48Z"
+        }
+      ]
+    },
+    {
+      "id": 144026729718,
+      "run_id": 47039876946,
+      "run_attempt": 1,
+      "name": "PR Functional runtime from shared artifacts",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:08:03Z",
+      "completed_at": "2026-12-03T05:09:38Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144026729718",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144026729718",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:04Z",
+          "completed_at": "2026-12-03T05:08:07Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout tested PR merge revision",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:07Z",
+          "completed_at": "2026-12-03T05:08:14Z"
+        },
+        {
+          "number": 3,
+          "name": "Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:14Z",
+          "completed_at": "2026-12-03T05:08:14Z"
+        },
+        {
+          "number": 4,
+          "name": "Download shared .NET build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:14Z",
+          "completed_at": "2026-12-03T05:08:36Z"
+        },
+        {
+          "number": 5,
+          "name": "Download shared frontend build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:36Z",
+          "completed_at": "2026-12-03T05:08:43Z"
+        },
+        {
+          "number": 6,
+          "name": "Assemble Test runtime without rebuilding either application",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:43Z",
+          "completed_at": "2026-12-03T05:09:22Z"
+        },
+        {
+          "number": 7,
+          "name": "Upload same-run Functional runtime",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:22Z",
+          "completed_at": "2026-12-03T05:09:35Z"
+        },
+        {
+          "number": 13,
+          "name": "Post Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:35Z",
+          "completed_at": "2026-12-03T05:09:35Z"
+        },
+        {
+          "number": 14,
+          "name": "Post Checkout tested PR merge revision",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:35Z",
+          "completed_at": "2026-12-03T05:09:35Z"
+        },
+        {
+          "number": 15,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:35Z",
+          "completed_at": "2026-12-03T05:09:35Z"
+        }
+      ]
+    },
+    {
+      "id": 144027401899,
+      "run_id": 47039876946,
+      "run_attempt": 1,
+      "name": "PR same-document actor replacement",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:09:41Z",
+      "completed_at": "2026-12-03T05:15:19Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144027401899",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144027401899",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:43Z",
+          "completed_at": "2026-12-03T05:09:46Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout actual producer merge revision",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:46Z",
+          "completed_at": "2026-12-03T05:09:53Z"
+        },
+        {
+          "number": 3,
+          "name": "Set up pinned Node for the fixed consumer",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:53Z",
+          "completed_at": "2026-12-03T05:10:01Z"
+        },
+        {
+          "number": 4,
+          "name": "Validate fixed actor controls before runtime execution",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:01Z",
+          "completed_at": "2026-12-03T05:10:02Z"
+        },
+        {
+          "number": 5,
+          "name": "Install locked browser dependencies without scripts",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:02Z",
+          "completed_at": "2026-12-03T05:10:03Z"
+        },
+        {
+          "number": 6,
+          "name": "Download same-run canonical PR runtime",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:03Z",
+          "completed_at": "2026-12-03T05:13:28Z"
+        },
+        {
+          "number": 7,
+          "name": "Download same-run frontend provenance",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:13:28Z",
+          "completed_at": "2026-12-03T05:13:35Z"
+        },
+        {
+          "number": 8,
+          "name": "Restore exact producer runtime without rebuilding",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:13:35Z",
+          "completed_at": "2026-12-03T05:13:41Z"
+        },
+        {
+          "number": 9,
+          "name": "Prepare immutable browser image",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:13:41Z",
+          "completed_at": "2026-12-03T05:13:56Z"
+        },
+        {
+          "number": 10,
+          "name": "Require the fixed real-browser actor journey",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:13:56Z",
+          "completed_at": "2026-12-03T05:15:14Z"
+        },
+        {
+          "number": 11,
+          "name": "Publish only the finite actor receipt",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:15:14Z",
+          "completed_at": "2026-12-03T05:15:16Z"
+        },
+        {
+          "number": 21,
+          "name": "Post Set up pinned Node for the fixed consumer",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:15:16Z",
+          "completed_at": "2026-12-03T05:15:16Z"
+        },
+        {
+          "number": 22,
+          "name": "Post Checkout actual producer merge revision",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:15:16Z",
+          "completed_at": "2026-12-03T05:15:16Z"
+        },
+        {
+          "number": 23,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:15:16Z",
+          "completed_at": "2026-12-03T05:15:16Z"
+        }
+      ]
+    },
+    {
+      "id": 144027401941,
+      "run_id": 47039876946,
+      "run_attempt": 1,
+      "name": "PR Fast Functional domains / validate-selection",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:09:41Z",
+      "completed_at": "2026-12-03T05:09:51Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144027401941",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144027401941",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:41Z",
+          "completed_at": "2026-12-03T05:09:43Z"
+        },
+        {
+          "number": 2,
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:43Z",
+          "completed_at": "2026-12-03T05:09:49Z"
+        },
+        {
+          "number": 3,
+          "name": "Validate domain selection and protected execution boundary",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:49Z",
+          "completed_at": "2026-12-03T05:09:50Z"
+        },
+        {
+          "number": 4,
+          "name": "Validate expiring quarantine registry",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:50Z",
+          "completed_at": "2026-12-03T05:09:50Z"
+        },
+        {
+          "number": 8,
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:50Z",
+          "completed_at": "2026-12-03T05:09:50Z"
+        },
+        {
+          "number": 9,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:50Z",
+          "completed_at": "2026-12-03T05:09:50Z"
+        }
+      ]
+    },
+    {
+      "id": 144027493223,
+      "run_id": 47039876946,
+      "run_attempt": 1,
+      "name": "PR Fast Functional domains / Functional collaboration",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:09:54Z",
+      "completed_at": "2026-12-03T05:11:39Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144027493223",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144027493223",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:55Z",
+          "completed_at": "2026-12-03T05:09:57Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout exact candidate",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:57Z",
+          "completed_at": "2026-12-03T05:10:02Z"
+        },
+        {
+          "number": 3,
+          "name": "Download reviewed main build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:02Z",
+          "completed_at": "2026-12-03T05:10:13Z"
+        },
+        {
+          "number": 4,
+          "name": "Verify and restore candidate build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:13Z",
+          "completed_at": "2026-12-03T05:10:19Z"
+        },
+        {
+          "number": 5,
+          "name": "Execute isolated canonical domain owners",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:19Z",
+          "completed_at": "2026-12-03T05:11:36Z"
+        },
+        {
+          "number": 6,
+          "name": "Publish bounded container failure diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:11:36Z",
+          "completed_at": "2026-12-03T05:11:36Z"
+        },
+        {
+          "number": 7,
+          "name": "Record blocked owners and summarize lane metadata",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:36Z",
+          "completed_at": "2026-12-03T05:11:36Z"
+        },
+        {
+          "number": 8,
+          "name": "Publish validated structural execution diagnostics",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:36Z",
+          "completed_at": "2026-12-03T05:11:37Z"
+        },
+        {
+          "number": 9,
+          "name": "Publish secret-free lane metadata",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:37Z",
+          "completed_at": "2026-12-03T05:11:37Z"
+        },
+        {
+          "number": 18,
+          "name": "Post Checkout exact candidate",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:37Z",
+          "completed_at": "2026-12-03T05:11:38Z"
+        },
+        {
+          "number": 19,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:38Z",
+          "completed_at": "2026-12-03T05:11:38Z"
+        }
+      ]
+    },
+    {
+      "id": 144027493250,
+      "run_id": 47039876946,
+      "run_attempt": 1,
+      "name": "PR Fast Functional domains / Functional files",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:09:55Z",
+      "completed_at": "2026-12-03T05:12:07Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144027493250",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144027493250",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:56Z",
+          "completed_at": "2026-12-03T05:09:57Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout exact candidate",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:57Z",
+          "completed_at": "2026-12-03T05:10:00Z"
+        },
+        {
+          "number": 3,
+          "name": "Download reviewed main build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:00Z",
+          "completed_at": "2026-12-03T05:10:08Z"
+        },
+        {
+          "number": 4,
+          "name": "Verify and restore candidate build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:08Z",
+          "completed_at": "2026-12-03T05:10:21Z"
+        },
+        {
+          "number": 5,
+          "name": "Execute isolated canonical domain owners",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:21Z",
+          "completed_at": "2026-12-03T05:12:01Z"
+        },
+        {
+          "number": 6,
+          "name": "Publish bounded container failure diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:12:01Z",
+          "completed_at": "2026-12-03T05:12:01Z"
+        },
+        {
+          "number": 7,
+          "name": "Record blocked owners and summarize lane metadata",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:01Z",
+          "completed_at": "2026-12-03T05:12:01Z"
+        },
+        {
+          "number": 8,
+          "name": "Publish validated structural execution diagnostics",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:01Z",
+          "completed_at": "2026-12-03T05:12:03Z"
+        },
+        {
+          "number": 9,
+          "name": "Publish secret-free lane metadata",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:03Z",
+          "completed_at": "2026-12-03T05:12:04Z"
+        },
+        {
+          "number": 18,
+          "name": "Post Checkout exact candidate",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:04Z",
+          "completed_at": "2026-12-03T05:12:04Z"
+        },
+        {
+          "number": 19,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:04Z",
+          "completed_at": "2026-12-03T05:12:04Z"
+        }
+      ]
+    },
+    {
+      "id": 144027493251,
+      "run_id": 47039876946,
+      "run_attempt": 1,
+      "name": "PR Fast Functional domains / Functional authz-negative",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:09:54Z",
+      "completed_at": "2026-12-03T05:11:45Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144027493251",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144027493251",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:55Z",
+          "completed_at": "2026-12-03T05:09:57Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout exact candidate",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:57Z",
+          "completed_at": "2026-12-03T05:10:03Z"
+        },
+        {
+          "number": 3,
+          "name": "Download reviewed main build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:03Z",
+          "completed_at": "2026-12-03T05:10:29Z"
+        },
+        {
+          "number": 4,
+          "name": "Verify and restore candidate build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:29Z",
+          "completed_at": "2026-12-03T05:10:35Z"
+        },
+        {
+          "number": 5,
+          "name": "Execute isolated canonical domain owners",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:35Z",
+          "completed_at": "2026-12-03T05:11:42Z"
+        },
+        {
+          "number": 6,
+          "name": "Publish bounded container failure diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:11:42Z",
+          "completed_at": "2026-12-03T05:11:42Z"
+        },
+        {
+          "number": 7,
+          "name": "Record blocked owners and summarize lane metadata",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:42Z",
+          "completed_at": "2026-12-03T05:11:42Z"
+        },
+        {
+          "number": 8,
+          "name": "Publish validated structural execution diagnostics",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:42Z",
+          "completed_at": "2026-12-03T05:11:43Z"
+        },
+        {
+          "number": 9,
+          "name": "Publish secret-free lane metadata",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:43Z",
+          "completed_at": "2026-12-03T05:11:44Z"
+        },
+        {
+          "number": 18,
+          "name": "Post Checkout exact candidate",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:44Z",
+          "completed_at": "2026-12-03T05:11:44Z"
+        },
+        {
+          "number": 19,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:44Z",
+          "completed_at": "2026-12-03T05:11:44Z"
+        }
+      ]
+    },
+    {
+      "id": 144027493303,
+      "run_id": 47039876946,
+      "run_attempt": 1,
+      "name": "PR Fast Functional domains / Functional core",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:09:55Z",
+      "completed_at": "2026-12-03T05:12:04Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144027493303",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144027493303",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:56Z",
+          "completed_at": "2026-12-03T05:09:59Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout exact candidate",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:59Z",
+          "completed_at": "2026-12-03T05:10:06Z"
+        },
+        {
+          "number": 3,
+          "name": "Download reviewed main build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:06Z",
+          "completed_at": "2026-12-03T05:10:30Z"
+        },
+        {
+          "number": 4,
+          "name": "Verify and restore candidate build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:30Z",
+          "completed_at": "2026-12-03T05:10:38Z"
+        },
+        {
+          "number": 5,
+          "name": "Execute isolated canonical domain owners",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:38Z",
+          "completed_at": "2026-12-03T05:11:58Z"
+        },
+        {
+          "number": 6,
+          "name": "Publish bounded container failure diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:11:58Z",
+          "completed_at": "2026-12-03T05:11:58Z"
+        },
+        {
+          "number": 7,
+          "name": "Record blocked owners and summarize lane metadata",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:58Z",
+          "completed_at": "2026-12-03T05:11:58Z"
+        },
+        {
+          "number": 8,
+          "name": "Publish validated structural execution diagnostics",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:58Z",
+          "completed_at": "2026-12-03T05:12:00Z"
+        },
+        {
+          "number": 9,
+          "name": "Publish secret-free lane metadata",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:00Z",
+          "completed_at": "2026-12-03T05:12:01Z"
+        },
+        {
+          "number": 18,
+          "name": "Post Checkout exact candidate",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:01Z",
+          "completed_at": "2026-12-03T05:12:02Z"
+        },
+        {
+          "number": 19,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:02Z",
+          "completed_at": "2026-12-03T05:12:02Z"
+        }
+      ]
+    },
+    {
+      "id": 144028435015,
+      "run_id": 47039876946,
+      "run_attempt": 1,
+      "name": "PR Fast Functional domains / functional-fast",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:12:09Z",
+      "completed_at": "2026-12-03T05:12:16Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144028435015",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144028435015",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:10Z",
+          "completed_at": "2026-12-03T05:12:11Z"
+        },
+        {
+          "number": 2,
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:11Z",
+          "completed_at": "2026-12-03T05:12:13Z"
+        },
+        {
+          "number": 3,
+          "name": "Require all selected lanes",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:13Z",
+          "completed_at": "2026-12-03T05:12:13Z"
+        },
+        {
+          "number": 4,
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:13Z",
+          "completed_at": "2026-12-03T05:12:14Z"
+        },
+        {
+          "number": 5,
+          "name": "Validate exact-run evidence and summarize owners",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:14Z",
+          "completed_at": "2026-12-03T05:12:14Z"
+        },
+        {
+          "number": 6,
+          "name": "Publish validated candidate evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:14Z",
+          "completed_at": "2026-12-03T05:12:15Z"
+        },
+        {
+          "number": 12,
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:15Z",
+          "completed_at": "2026-12-03T05:12:15Z"
+        },
+        {
+          "number": 13,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:15Z",
+          "completed_at": "2026-12-03T05:12:15Z"
+        }
+      ]
+    },
+    {
+      "id": 144028503197,
+      "run_id": 47039876946,
+      "run_attempt": 1,
+      "name": "functional-fast",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:12:19Z",
+      "completed_at": "2026-12-03T05:12:22Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144028503197",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144028503197",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:20Z",
+          "completed_at": "2026-12-03T05:12:20Z"
+        },
+        {
+          "number": 2,
+          "name": "Enforce selected Functional evidence or explicit exemption",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:20Z",
+          "completed_at": "2026-12-03T05:12:20Z"
+        },
+        {
+          "number": 3,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:20Z",
+          "completed_at": "2026-12-03T05:12:20Z"
+        }
+      ]
+    },
+    {
+      "id": 144032186610,
+      "run_id": 47039876946,
+      "run_attempt": 1,
+      "name": "specification-contract",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:21:10Z",
+      "completed_at": "2026-12-03T05:21:21Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144032186610",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144032186610",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:11Z",
+          "completed_at": "2026-12-03T05:21:12Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout exact Advisory consumer revision",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:12Z",
+          "completed_at": "2026-12-03T05:21:18Z"
+        },
+        {
+          "number": 3,
+          "name": "Download existing sanitized Advisory summary",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:18Z",
+          "completed_at": "2026-12-03T05:21:18Z"
+        },
+        {
+          "number": 4,
+          "name": "Report same-run specification-contract Advisory result",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:18Z",
+          "completed_at": "2026-12-03T05:21:19Z"
+        },
+        {
+          "number": 8,
+          "name": "Post Checkout exact Advisory consumer revision",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:19Z",
+          "completed_at": "2026-12-03T05:21:19Z"
+        },
+        {
+          "number": 9,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:19Z",
+          "completed_at": "2026-12-03T05:21:19Z"
+        }
+      ]
+    },
+    {
+      "id": 144133335733,
+      "run_id": 47039876946,
+      "run_attempt": 2,
+      "name": "security-scan",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "in_progress",
+      "conclusion": null,
+      "started_at": "2026-12-03T09:01:37Z",
+      "completed_at": null,
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144133335733",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144133335733",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:01:39Z",
+          "completed_at": "2026-12-03T09:01:40Z"
+        },
+        {
+          "number": 2,
+          "name": "Require successful build producer",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:01:40Z",
+          "completed_at": "2026-12-03T09:01:40Z"
+        },
+        {
+          "number": 3,
+          "name": "Checkout complete history",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:01:40Z",
+          "completed_at": "2026-12-03T09:01:45Z"
+        },
+        {
+          "number": 4,
+          "name": "Bind exact same-run Security build producer",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:01:45Z",
+          "completed_at": "2026-12-03T09:01:47Z"
+        },
+        {
+          "number": 5,
+          "name": "Download exact same-run Security build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:01:47Z",
+          "completed_at": "2026-12-03T09:01:59Z"
+        },
+        {
+          "number": 6,
+          "name": "Admit Security build and prepare prebuilt image context",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:01:59Z",
+          "completed_at": "2026-12-03T09:02:00Z"
+        },
+        {
+          "number": 7,
+          "name": "Download redistributed .NET build for security contract",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T09:02:00Z",
+          "completed_at": "2026-12-03T09:02:00Z"
+        },
+        {
+          "number": 8,
+          "name": "Restore redistributed .NET build for security contract",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T09:02:00Z",
+          "completed_at": "2026-12-03T09:02:00Z"
+        },
+        {
+          "number": 9,
+          "name": "Download redistributed security OpenAPI build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:02:00Z",
+          "completed_at": "2026-12-03T09:02:02Z"
+        },
+        {
+          "number": 10,
+          "name": "Restore redistributed security OpenAPI build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:02:02Z",
+          "completed_at": "2026-12-03T09:02:02Z"
+        },
+        {
+          "number": 11,
+          "name": "Create masked SEC-03 synthetic credential",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:02:02Z",
+          "completed_at": "2026-12-03T09:02:02Z"
+        },
+        {
+          "number": 12,
+          "name": "Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:02:02Z",
+          "completed_at": "2026-12-03T09:02:02Z"
+        },
+        {
+          "number": 13,
+          "name": "Restore",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:02:02Z",
+          "completed_at": "2026-12-03T09:02:16Z"
+        },
+        {
+          "number": 14,
+          "name": "Reject vulnerable NuGet packages",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:02:16Z",
+          "completed_at": "2026-12-03T09:02:28Z"
+        },
+        {
+          "number": 15,
+          "name": "Generate and verify SEC-01 / AV-MIG contract",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:02:28Z",
+          "completed_at": "2026-12-03T09:06:10Z"
+        },
+        {
+          "number": 16,
+          "name": "Upload OpenAPI 3.1 contract",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:06:10Z",
+          "completed_at": "2026-12-03T09:06:12Z"
+        },
+        {
+          "number": 17,
+          "name": "Validate Compose files",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:06:12Z",
+          "completed_at": "2026-12-03T09:06:15Z"
+        },
+        {
+          "number": 18,
+          "name": "Validate SEC-02 security Compose invariants",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:06:15Z",
+          "completed_at": "2026-12-03T09:06:15Z"
+        },
+        {
+          "number": 19,
+          "name": "Test SEC-03 scanner harness contract",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:06:15Z",
+          "completed_at": "2026-12-03T09:06:16Z"
+        },
+        {
+          "number": 20,
+          "name": "Test security runtime state contract",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:06:16Z",
+          "completed_at": "2026-12-03T09:06:16Z"
+        },
+        {
+          "number": 21,
+          "name": "Test SEC-04 Schemathesis contract",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:06:16Z",
+          "completed_at": "2026-12-03T09:06:17Z"
+        },
+        {
+          "number": 22,
+          "name": "Test SEC-06 ZAP contract",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:06:17Z",
+          "completed_at": "2026-12-03T09:06:29Z"
+        },
+        {
+          "number": 23,
+          "name": "Test AUD-02 lifecycle contract",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:06:29Z",
+          "completed_at": "2026-12-03T09:06:29Z"
+        },
+        {
+          "number": 24,
+          "name": "Report security validation mode",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:06:29Z",
+          "completed_at": "2026-12-03T09:06:29Z"
+        },
+        {
+          "number": 25,
+          "name": "Build reusable security runtime image",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T09:06:29Z",
+          "completed_at": "2026-12-03T09:07:00Z"
+        },
+        {
+          "number": 26,
+          "name": "Run isolated security runtime lanes in parallel",
+          "status": "in_progress",
+          "conclusion": null,
+          "started_at": "2026-12-03T09:07:00Z",
+          "completed_at": null
+        },
+        {
+          "number": 27,
+          "name": "Scan repository filesystem with Trivy",
+          "status": "pending",
+          "conclusion": null,
+          "started_at": null,
+          "completed_at": null
+        },
+        {
+          "number": 28,
+          "name": "Scan PR diff or current ref history with Gitleaks",
+          "status": "pending",
+          "conclusion": null,
+          "started_at": null,
+          "completed_at": null
+        },
+        {
+          "number": 29,
+          "name": "Upload SEC-06 sanitized ZAP evidence",
+          "status": "pending",
+          "conclusion": null,
+          "started_at": null,
+          "completed_at": null
+        },
+        {
+          "number": 30,
+          "name": "Upload security reports on failure",
+          "status": "pending",
+          "conclusion": null,
+          "started_at": null,
+          "completed_at": null
+        },
+        {
+          "number": 59,
+          "name": "Post Set up .NET SDK",
+          "status": "pending",
+          "conclusion": null,
+          "started_at": null,
+          "completed_at": null
+        },
+        {
+          "number": 60,
+          "name": "Post Checkout complete history",
+          "status": "pending",
+          "conclusion": null,
+          "started_at": null,
+          "completed_at": null
+        }
+      ]
+    },
+    {
+      "id": 144133336209,
+      "run_id": 47039876946,
+      "run_attempt": 2,
+      "name": "CI preflight + route",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:04:24Z",
+      "completed_at": "2026-12-03T05:05:06Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144133336209",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144133336209",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:24Z",
+          "completed_at": "2026-12-03T05:04:26Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:26Z",
+          "completed_at": "2026-12-03T05:04:33Z"
+        },
+        {
+          "number": 3,
+          "name": "Enforce public-workflow trust boundary",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:33Z",
+          "completed_at": "2026-12-03T05:04:34Z"
+        },
+        {
+          "number": 4,
+          "name": "Enforce required PR check topology",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:34Z",
+          "completed_at": "2026-12-03T05:04:36Z"
+        },
+        {
+          "number": 5,
+          "name": "Test required-check topology parser",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:36Z",
+          "completed_at": "2026-12-03T05:04:38Z"
+        },
+        {
+          "number": 6,
+          "name": "Test SEC-ARCH execution evidence false-green controls",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:38Z",
+          "completed_at": "2026-12-03T05:04:39Z"
+        },
+        {
+          "number": 7,
+          "name": "Test SEC-ARCH independent producer artifact binding",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:39Z",
+          "completed_at": "2026-12-03T05:04:40Z"
+        },
+        {
+          "number": 8,
+          "name": "Test specification-contract Advisory summary controls",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:40Z",
+          "completed_at": "2026-12-03T05:04:40Z"
+        },
+        {
+          "number": 9,
+          "name": "Test SEC-ARCH live run and artifact provenance mutations",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:40Z",
+          "completed_at": "2026-12-03T05:04:40Z"
+        },
+        {
+          "number": 10,
+          "name": "Test SEC-ARCH RLS operation evidence mutations",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:40Z",
+          "completed_at": "2026-12-03T05:04:41Z"
+        },
+        {
+          "number": 11,
+          "name": "Check isolated SEC-ARCH runtime launcher",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:41Z",
+          "completed_at": "2026-12-03T05:04:45Z"
+        },
+        {
+          "number": 12,
+          "name": "Test ReSharper SARIF changed-path normalization",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:45Z",
+          "completed_at": "2026-12-03T05:04:45Z"
+        },
+        {
+          "number": 13,
+          "name": "Validate CI helper syntax",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:45Z",
+          "completed_at": "2026-12-03T05:04:45Z"
+        },
+        {
+          "number": 14,
+          "name": "Enforce NuGet locked restore policy and negative controls",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:45Z",
+          "completed_at": "2026-12-03T05:04:46Z"
+        },
+        {
+          "number": 15,
+          "name": "LegacyNameGuard",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:04:46Z",
+          "completed_at": "2026-12-03T05:05:01Z"
+        },
+        {
+          "number": 16,
+          "name": "Route changed files once",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:01Z",
+          "completed_at": "2026-12-03T05:05:01Z"
+        },
+        {
+          "number": 17,
+          "name": "Test PR Security build admission",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:01Z",
+          "completed_at": "2026-12-03T05:05:02Z"
+        },
+        {
+          "number": 18,
+          "name": "Test Security build routing contracts",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:02Z",
+          "completed_at": "2026-12-03T05:05:04Z"
+        },
+        {
+          "number": 36,
+          "name": "Post Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:04Z",
+          "completed_at": "2026-12-03T05:05:05Z"
+        },
+        {
+          "number": 37,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:05Z",
+          "completed_at": "2026-12-03T05:05:05Z"
+        }
+      ]
+    },
+    {
+      "id": 144133336459,
+      "run_id": 47039876946,
+      "run_attempt": 2,
+      "name": "Frontend build producer",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:05:09Z",
+      "completed_at": "2026-12-03T05:07:59Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144133336459",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144133336459",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:09Z",
+          "completed_at": "2026-12-03T05:05:11Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:11Z",
+          "completed_at": "2026-12-03T05:05:17Z"
+        },
+        {
+          "number": 3,
+          "name": "Skip frontend build producer for unrelated changes",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:05:17Z",
+          "completed_at": "2026-12-03T05:05:17Z"
+        },
+        {
+          "number": 4,
+          "name": "Set up Node.js",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:17Z",
+          "completed_at": "2026-12-03T05:05:21Z"
+        },
+        {
+          "number": 5,
+          "name": "Use repository npm version without lifecycle scripts",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:21Z",
+          "completed_at": "2026-12-03T05:05:26Z"
+        },
+        {
+          "number": 6,
+          "name": "Install Angular dependencies with reviewed lifecycle policy",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:26Z",
+          "completed_at": "2026-12-03T05:05:40Z"
+        },
+        {
+          "number": 7,
+          "name": "Build production Angular artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:40Z",
+          "completed_at": "2026-12-03T05:06:12Z"
+        },
+        {
+          "number": 8,
+          "name": "Build Storybook artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:06:12Z",
+          "completed_at": "2026-12-03T05:07:55Z"
+        },
+        {
+          "number": 9,
+          "name": "Package frontend build artifacts",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:55Z",
+          "completed_at": "2026-12-03T05:07:55Z"
+        },
+        {
+          "number": 10,
+          "name": "Publish frontend build artifacts",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:55Z",
+          "completed_at": "2026-12-03T05:07:57Z"
+        },
+        {
+          "number": 19,
+          "name": "Post Set up Node.js",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:57Z",
+          "completed_at": "2026-12-03T05:07:57Z"
+        },
+        {
+          "number": 20,
+          "name": "Post Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:57Z",
+          "completed_at": "2026-12-03T05:07:58Z"
+        },
+        {
+          "number": 21,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:58Z",
+          "completed_at": "2026-12-03T05:07:58Z"
+        }
+      ]
+    },
+    {
+      "id": 144133337629,
+      "run_id": 47039876946,
+      "run_attempt": 2,
+      "name": "frontend-test",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:08:02Z",
+      "completed_at": "2026-12-03T05:32:50Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144133337629",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144133337629",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:03Z",
+          "completed_at": "2026-12-03T05:08:04Z"
+        },
+        {
+          "number": 2,
+          "name": "Require successful frontend producer",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:04Z",
+          "completed_at": "2026-12-03T05:08:04Z"
+        },
+        {
+          "number": 3,
+          "name": "Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:04Z",
+          "completed_at": "2026-12-03T05:08:08Z"
+        },
+        {
+          "number": 4,
+          "name": "Download redistributed frontend build artifacts",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:08Z",
+          "completed_at": "2026-12-03T05:08:10Z"
+        },
+        {
+          "number": 5,
+          "name": "Restore redistributed frontend build artifacts",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:10Z",
+          "completed_at": "2026-12-03T05:08:10Z"
+        },
+        {
+          "number": 6,
+          "name": "Skip frontend checks for unrelated changes",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:08:10Z",
+          "completed_at": "2026-12-03T05:08:10Z"
+        },
+        {
+          "number": 7,
+          "name": "Set up Node.js",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:10Z",
+          "completed_at": "2026-12-03T05:08:13Z"
+        },
+        {
+          "number": 8,
+          "name": "Use repository npm version without lifecycle scripts",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:13Z",
+          "completed_at": "2026-12-03T05:08:17Z"
+        },
+        {
+          "number": 9,
+          "name": "Validate MVP-A CI helper syntax",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:17Z",
+          "completed_at": "2026-12-03T05:08:17Z"
+        },
+        {
+          "number": 10,
+          "name": "Verify MVP-A accessibility coverage contract",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:17Z",
+          "completed_at": "2026-12-03T05:08:17Z"
+        },
+        {
+          "number": 11,
+          "name": "Install UI runner dependencies with reviewed lifecycle policy",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:17Z",
+          "completed_at": "2026-12-03T05:08:18Z"
+        },
+        {
+          "number": 12,
+          "name": "Install Angular dependencies with reviewed lifecycle policy",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:18Z",
+          "completed_at": "2026-12-03T05:08:42Z"
+        },
+        {
+          "number": 13,
+          "name": "Test frontend execution evidence contracts",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:42Z",
+          "completed_at": "2026-12-03T05:09:40Z"
+        },
+        {
+          "number": 14,
+          "name": "Run frontend checks in parallel",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:40Z",
+          "completed_at": "2026-12-03T05:32:45Z"
+        },
+        {
+          "number": 15,
+          "name": "Validate frontend execution observations",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:32:45Z",
+          "completed_at": "2026-12-03T05:32:45Z"
+        },
+        {
+          "number": 16,
+          "name": "Upload validated frontend execution observations",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:32:45Z",
+          "completed_at": "2026-12-03T05:32:46Z"
+        },
+        {
+          "number": 17,
+          "name": "Upload browser artifacts on failure",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:32:46Z",
+          "completed_at": "2026-12-03T05:32:46Z"
+        },
+        {
+          "number": 18,
+          "name": "Collect bounded Group keyboard observations from every attempt",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:32:46Z",
+          "completed_at": "2026-12-03T05:32:46Z"
+        },
+        {
+          "number": 19,
+          "name": "Upload validated Group keyboard observations even after a retry succeeds",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:32:46Z",
+          "completed_at": "2026-12-03T05:32:47Z"
+        },
+        {
+          "number": 20,
+          "name": "Collect bounded Search drawer observations from every attempt",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:32:47Z",
+          "completed_at": "2026-12-03T05:32:47Z"
+        },
+        {
+          "number": 21,
+          "name": "Upload validated Search drawer observations even after a retry succeeds",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:32:47Z",
+          "completed_at": "2026-12-03T05:32:48Z"
+        },
+        {
+          "number": 41,
+          "name": "Post Set up Node.js",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:32:48Z",
+          "completed_at": "2026-12-03T05:32:48Z"
+        },
+        {
+          "number": 42,
+          "name": "Post Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:32:48Z",
+          "completed_at": "2026-12-03T05:32:48Z"
+        },
+        {
+          "number": 43,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:32:48Z",
+          "completed_at": "2026-12-03T05:32:48Z"
+        }
+      ]
+    },
+    {
+      "id": 144133338313,
+      "run_id": 47039876946,
+      "run_attempt": 2,
+      "name": "ReSharper PR fast lane / ReSharper InspectCode / PR",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:07:18Z",
+      "completed_at": "2026-12-03T05:09:02Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144133338313",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144133338313",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:19Z",
+          "completed_at": "2026-12-03T05:07:22Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout analyzed revision",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:22Z",
+          "completed_at": "2026-12-03T05:07:29Z"
+        },
+        {
+          "number": 3,
+          "name": "Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:29Z",
+          "completed_at": "2026-12-03T05:07:30Z"
+        },
+        {
+          "number": 4,
+          "name": "Download authoritative .NET build artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:30Z",
+          "completed_at": "2026-12-03T05:07:45Z"
+        },
+        {
+          "number": 5,
+          "name": "Restore authoritative build outputs",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:45Z",
+          "completed_at": "2026-12-03T05:07:45Z"
+        },
+        {
+          "number": 6,
+          "name": "Classify ReSharper project scope",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:45Z",
+          "completed_at": "2026-12-03T05:07:46Z"
+        },
+        {
+          "number": 7,
+          "name": "Restore NuGet packages for ReSharper project model",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:46Z",
+          "completed_at": "2026-12-03T05:08:04Z"
+        },
+        {
+          "number": 8,
+          "name": "Install ReSharper command-line tools",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:04Z",
+          "completed_at": "2026-12-03T05:08:14Z"
+        },
+        {
+          "number": 9,
+          "name": "Run ReSharper InspectCode against shared build outputs",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:14Z",
+          "completed_at": "2026-12-03T05:08:57Z"
+        },
+        {
+          "number": 10,
+          "name": "Gate changed files on ReSharper findings",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:57Z",
+          "completed_at": "2026-12-03T05:08:57Z"
+        },
+        {
+          "number": 11,
+          "name": "Upload ReSharper report",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:57Z",
+          "completed_at": "2026-12-03T05:08:58Z"
+        },
+        {
+          "number": 21,
+          "name": "Post Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:58Z",
+          "completed_at": "2026-12-03T05:08:59Z"
+        },
+        {
+          "number": 22,
+          "name": "Post Checkout analyzed revision",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:59Z",
+          "completed_at": "2026-12-03T05:08:59Z"
+        },
+        {
+          "number": 23,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:59Z",
+          "completed_at": "2026-12-03T05:08:59Z"
+        }
+      ]
+    },
+    {
+      "id": 144133338413,
+      "run_id": 47039876946,
+      "run_attempt": 2,
+      "name": "PR Functional runtime from shared artifacts",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:08:03Z",
+      "completed_at": "2026-12-03T05:09:38Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144133338413",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144133338413",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:04Z",
+          "completed_at": "2026-12-03T05:08:07Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout tested PR merge revision",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:07Z",
+          "completed_at": "2026-12-03T05:08:14Z"
+        },
+        {
+          "number": 3,
+          "name": "Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:14Z",
+          "completed_at": "2026-12-03T05:08:14Z"
+        },
+        {
+          "number": 4,
+          "name": "Download shared .NET build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:14Z",
+          "completed_at": "2026-12-03T05:08:36Z"
+        },
+        {
+          "number": 5,
+          "name": "Download shared frontend build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:36Z",
+          "completed_at": "2026-12-03T05:08:43Z"
+        },
+        {
+          "number": 6,
+          "name": "Assemble Test runtime without rebuilding either application",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:43Z",
+          "completed_at": "2026-12-03T05:09:22Z"
+        },
+        {
+          "number": 7,
+          "name": "Upload same-run Functional runtime",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:22Z",
+          "completed_at": "2026-12-03T05:09:35Z"
+        },
+        {
+          "number": 13,
+          "name": "Post Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:35Z",
+          "completed_at": "2026-12-03T05:09:35Z"
+        },
+        {
+          "number": 14,
+          "name": "Post Checkout tested PR merge revision",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:35Z",
+          "completed_at": "2026-12-03T05:09:35Z"
+        },
+        {
+          "number": 15,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:35Z",
+          "completed_at": "2026-12-03T05:09:35Z"
+        }
+      ]
+    },
+    {
+      "id": 144133338525,
+      "run_id": 47039876946,
+      "run_attempt": 2,
+      "name": "PR same-document actor replacement",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:09:41Z",
+      "completed_at": "2026-12-03T05:15:19Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144133338525",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144133338525",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:43Z",
+          "completed_at": "2026-12-03T05:09:46Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout actual producer merge revision",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:46Z",
+          "completed_at": "2026-12-03T05:09:53Z"
+        },
+        {
+          "number": 3,
+          "name": "Set up pinned Node for the fixed consumer",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:53Z",
+          "completed_at": "2026-12-03T05:10:01Z"
+        },
+        {
+          "number": 4,
+          "name": "Validate fixed actor controls before runtime execution",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:01Z",
+          "completed_at": "2026-12-03T05:10:02Z"
+        },
+        {
+          "number": 5,
+          "name": "Install locked browser dependencies without scripts",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:02Z",
+          "completed_at": "2026-12-03T05:10:03Z"
+        },
+        {
+          "number": 6,
+          "name": "Download same-run canonical PR runtime",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:03Z",
+          "completed_at": "2026-12-03T05:13:28Z"
+        },
+        {
+          "number": 7,
+          "name": "Download same-run frontend provenance",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:13:28Z",
+          "completed_at": "2026-12-03T05:13:35Z"
+        },
+        {
+          "number": 8,
+          "name": "Restore exact producer runtime without rebuilding",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:13:35Z",
+          "completed_at": "2026-12-03T05:13:41Z"
+        },
+        {
+          "number": 9,
+          "name": "Prepare immutable browser image",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:13:41Z",
+          "completed_at": "2026-12-03T05:13:56Z"
+        },
+        {
+          "number": 10,
+          "name": "Require the fixed real-browser actor journey",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:13:56Z",
+          "completed_at": "2026-12-03T05:15:14Z"
+        },
+        {
+          "number": 11,
+          "name": "Publish only the finite actor receipt",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:15:14Z",
+          "completed_at": "2026-12-03T05:15:16Z"
+        },
+        {
+          "number": 21,
+          "name": "Post Set up pinned Node for the fixed consumer",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:15:16Z",
+          "completed_at": "2026-12-03T05:15:16Z"
+        },
+        {
+          "number": 22,
+          "name": "Post Checkout actual producer merge revision",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:15:16Z",
+          "completed_at": "2026-12-03T05:15:16Z"
+        },
+        {
+          "number": 23,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:15:16Z",
+          "completed_at": "2026-12-03T05:15:16Z"
+        }
+      ]
+    },
+    {
+      "id": 144133338621,
+      "run_id": 47039876946,
+      "run_attempt": 2,
+      "name": "build-test",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:07:18Z",
+      "completed_at": "2026-12-03T05:21:07Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144133338621",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144133338621",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:19Z",
+          "completed_at": "2026-12-03T05:07:21Z"
+        },
+        {
+          "number": 2,
+          "name": "Initialize containers",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:21Z",
+          "completed_at": "2026-12-03T05:07:43Z"
+        },
+        {
+          "number": 3,
+          "name": "Require successful build producer",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:43Z",
+          "completed_at": "2026-12-03T05:07:43Z"
+        },
+        {
+          "number": 4,
+          "name": "Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:43Z",
+          "completed_at": "2026-12-03T05:07:47Z"
+        },
+        {
+          "number": 5,
+          "name": "Skip backend checks for unrelated PR",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:07:47Z",
+          "completed_at": "2026-12-03T05:07:47Z"
+        },
+        {
+          "number": 6,
+          "name": "Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:47Z",
+          "completed_at": "2026-12-03T05:07:48Z"
+        },
+        {
+          "number": 7,
+          "name": "Download shared .NET build artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:48Z",
+          "completed_at": "2026-12-03T05:07:52Z"
+        },
+        {
+          "number": 8,
+          "name": "Restore shared .NET build outputs",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:52Z",
+          "completed_at": "2026-12-03T05:07:52Z"
+        },
+        {
+          "number": 9,
+          "name": "Restore NuGet packages for consumer tools",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:52Z",
+          "completed_at": "2026-12-03T05:08:04Z"
+        },
+        {
+          "number": 10,
+          "name": "Restore .NET tools",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:04Z",
+          "completed_at": "2026-12-03T05:08:07Z"
+        },
+        {
+          "number": 11,
+          "name": "Test PostgreSQL diagnostic privacy controls",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:07Z",
+          "completed_at": "2026-12-03T05:08:07Z"
+        },
+        {
+          "number": 12,
+          "name": "Verify PostgreSQL diagnostic privacy",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:07Z",
+          "completed_at": "2026-12-03T05:08:07Z"
+        },
+        {
+          "number": 13,
+          "name": "Apply PostgreSQL migrations",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:07Z",
+          "completed_at": "2026-12-03T05:08:15Z"
+        },
+        {
+          "number": 14,
+          "name": "Reject pending EF Core model changes",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:15Z",
+          "completed_at": "2026-12-03T05:08:17Z"
+        },
+        {
+          "number": 15,
+          "name": "Test",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:08:17Z",
+          "completed_at": "2026-12-03T05:21:01Z"
+        },
+        {
+          "number": 16,
+          "name": "Verify backend TRX evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:01Z",
+          "completed_at": "2026-12-03T05:21:01Z"
+        },
+        {
+          "number": 17,
+          "name": "Capture sanitized SEC-ARCH observed execution",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:01Z",
+          "completed_at": "2026-12-03T05:21:01Z"
+        },
+        {
+          "number": 18,
+          "name": "Upload sanitized SEC-ARCH observed execution",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:01Z",
+          "completed_at": "2026-12-03T05:21:02Z"
+        },
+        {
+          "number": 19,
+          "name": "specification-contract (Advisory)",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:02Z",
+          "completed_at": "2026-12-03T05:21:03Z"
+        },
+        {
+          "number": 20,
+          "name": "Publish specification-contract Advisory summary",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:03Z",
+          "completed_at": "2026-12-03T05:21:03Z"
+        },
+        {
+          "number": 21,
+          "name": "Upload sanitized specification-contract Advisory evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:03Z",
+          "completed_at": "2026-12-03T05:21:05Z"
+        },
+        {
+          "number": 22,
+          "name": "Upload backend results on failure",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:21:05Z",
+          "completed_at": "2026-12-03T05:21:05Z"
+        },
+        {
+          "number": 42,
+          "name": "Post Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:05Z",
+          "completed_at": "2026-12-03T05:21:05Z"
+        },
+        {
+          "number": 43,
+          "name": "Post Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:05Z",
+          "completed_at": "2026-12-03T05:21:05Z"
+        },
+        {
+          "number": 44,
+          "name": "Stop containers",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:05Z",
+          "completed_at": "2026-12-03T05:21:05Z"
+        },
+        {
+          "number": 45,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:05Z",
+          "completed_at": "2026-12-03T05:21:05Z"
+        }
+      ]
+    },
+    {
+      "id": 144133338891,
+      "run_id": 47039876946,
+      "run_attempt": 2,
+      "name": "PR Fast Functional domains / validate-selection",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:09:41Z",
+      "completed_at": "2026-12-03T05:09:51Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144133338891",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144133338891",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:41Z",
+          "completed_at": "2026-12-03T05:09:43Z"
+        },
+        {
+          "number": 2,
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:43Z",
+          "completed_at": "2026-12-03T05:09:49Z"
+        },
+        {
+          "number": 3,
+          "name": "Validate domain selection and protected execution boundary",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:49Z",
+          "completed_at": "2026-12-03T05:09:50Z"
+        },
+        {
+          "number": 4,
+          "name": "Validate expiring quarantine registry",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:50Z",
+          "completed_at": "2026-12-03T05:09:50Z"
+        },
+        {
+          "number": 8,
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:50Z",
+          "completed_at": "2026-12-03T05:09:50Z"
+        },
+        {
+          "number": 9,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:50Z",
+          "completed_at": "2026-12-03T05:09:50Z"
+        }
+      ]
+    },
+    {
+      "id": 144133339152,
+      "run_id": 47039876946,
+      "run_attempt": 2,
+      "name": "specification-contract",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:21:10Z",
+      "completed_at": "2026-12-03T05:21:21Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144133339152",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144133339152",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:11Z",
+          "completed_at": "2026-12-03T05:21:12Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout exact Advisory consumer revision",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:12Z",
+          "completed_at": "2026-12-03T05:21:18Z"
+        },
+        {
+          "number": 3,
+          "name": "Download existing sanitized Advisory summary",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:18Z",
+          "completed_at": "2026-12-03T05:21:18Z"
+        },
+        {
+          "number": 4,
+          "name": "Report same-run specification-contract Advisory result",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:18Z",
+          "completed_at": "2026-12-03T05:21:19Z"
+        },
+        {
+          "number": 8,
+          "name": "Post Checkout exact Advisory consumer revision",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:19Z",
+          "completed_at": "2026-12-03T05:21:19Z"
+        },
+        {
+          "number": 9,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:21:19Z",
+          "completed_at": "2026-12-03T05:21:19Z"
+        }
+      ]
+    },
+    {
+      "id": 144133339703,
+      "run_id": 47039876946,
+      "run_attempt": 2,
+      "name": "PR Fast Functional domains / Functional core",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:09:55Z",
+      "completed_at": "2026-12-03T05:12:04Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144133339703",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144133339703",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:56Z",
+          "completed_at": "2026-12-03T05:09:59Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout exact candidate",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:59Z",
+          "completed_at": "2026-12-03T05:10:06Z"
+        },
+        {
+          "number": 3,
+          "name": "Download reviewed main build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:06Z",
+          "completed_at": "2026-12-03T05:10:30Z"
+        },
+        {
+          "number": 4,
+          "name": "Verify and restore candidate build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:30Z",
+          "completed_at": "2026-12-03T05:10:38Z"
+        },
+        {
+          "number": 5,
+          "name": "Execute isolated canonical domain owners",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:38Z",
+          "completed_at": "2026-12-03T05:11:58Z"
+        },
+        {
+          "number": 6,
+          "name": "Publish bounded container failure diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:11:58Z",
+          "completed_at": "2026-12-03T05:11:58Z"
+        },
+        {
+          "number": 7,
+          "name": "Record blocked owners and summarize lane metadata",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:58Z",
+          "completed_at": "2026-12-03T05:11:58Z"
+        },
+        {
+          "number": 8,
+          "name": "Publish validated structural execution diagnostics",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:58Z",
+          "completed_at": "2026-12-03T05:12:00Z"
+        },
+        {
+          "number": 9,
+          "name": "Publish secret-free lane metadata",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:00Z",
+          "completed_at": "2026-12-03T05:12:01Z"
+        },
+        {
+          "number": 18,
+          "name": "Post Checkout exact candidate",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:01Z",
+          "completed_at": "2026-12-03T05:12:02Z"
+        },
+        {
+          "number": 19,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:02Z",
+          "completed_at": "2026-12-03T05:12:02Z"
+        }
+      ]
+    },
+    {
+      "id": 144133340525,
+      "run_id": 47039876946,
+      "run_attempt": 2,
+      "name": "PR Fast Functional domains / Functional collaboration",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:09:54Z",
+      "completed_at": "2026-12-03T05:11:39Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144133340525",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144133340525",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:55Z",
+          "completed_at": "2026-12-03T05:09:57Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout exact candidate",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:57Z",
+          "completed_at": "2026-12-03T05:10:02Z"
+        },
+        {
+          "number": 3,
+          "name": "Download reviewed main build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:02Z",
+          "completed_at": "2026-12-03T05:10:13Z"
+        },
+        {
+          "number": 4,
+          "name": "Verify and restore candidate build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:13Z",
+          "completed_at": "2026-12-03T05:10:19Z"
+        },
+        {
+          "number": 5,
+          "name": "Execute isolated canonical domain owners",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:19Z",
+          "completed_at": "2026-12-03T05:11:36Z"
+        },
+        {
+          "number": 6,
+          "name": "Publish bounded container failure diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:11:36Z",
+          "completed_at": "2026-12-03T05:11:36Z"
+        },
+        {
+          "number": 7,
+          "name": "Record blocked owners and summarize lane metadata",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:36Z",
+          "completed_at": "2026-12-03T05:11:36Z"
+        },
+        {
+          "number": 8,
+          "name": "Publish validated structural execution diagnostics",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:36Z",
+          "completed_at": "2026-12-03T05:11:37Z"
+        },
+        {
+          "number": 9,
+          "name": "Publish secret-free lane metadata",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:37Z",
+          "completed_at": "2026-12-03T05:11:37Z"
+        },
+        {
+          "number": 18,
+          "name": "Post Checkout exact candidate",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:37Z",
+          "completed_at": "2026-12-03T05:11:38Z"
+        },
+        {
+          "number": 19,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:38Z",
+          "completed_at": "2026-12-03T05:11:38Z"
+        }
+      ]
+    },
+    {
+      "id": 144133341083,
+      "run_id": 47039876946,
+      "run_attempt": 2,
+      "name": "PR Fast Functional domains / Functional authz-negative",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:09:54Z",
+      "completed_at": "2026-12-03T05:11:45Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144133341083",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144133341083",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:55Z",
+          "completed_at": "2026-12-03T05:09:57Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout exact candidate",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:57Z",
+          "completed_at": "2026-12-03T05:10:03Z"
+        },
+        {
+          "number": 3,
+          "name": "Download reviewed main build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:03Z",
+          "completed_at": "2026-12-03T05:10:29Z"
+        },
+        {
+          "number": 4,
+          "name": "Verify and restore candidate build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:29Z",
+          "completed_at": "2026-12-03T05:10:35Z"
+        },
+        {
+          "number": 5,
+          "name": "Execute isolated canonical domain owners",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:35Z",
+          "completed_at": "2026-12-03T05:11:42Z"
+        },
+        {
+          "number": 6,
+          "name": "Publish bounded container failure diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:11:42Z",
+          "completed_at": "2026-12-03T05:11:42Z"
+        },
+        {
+          "number": 7,
+          "name": "Record blocked owners and summarize lane metadata",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:42Z",
+          "completed_at": "2026-12-03T05:11:42Z"
+        },
+        {
+          "number": 8,
+          "name": "Publish validated structural execution diagnostics",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:42Z",
+          "completed_at": "2026-12-03T05:11:43Z"
+        },
+        {
+          "number": 9,
+          "name": "Publish secret-free lane metadata",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:43Z",
+          "completed_at": "2026-12-03T05:11:44Z"
+        },
+        {
+          "number": 18,
+          "name": "Post Checkout exact candidate",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:44Z",
+          "completed_at": "2026-12-03T05:11:44Z"
+        },
+        {
+          "number": 19,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:11:44Z",
+          "completed_at": "2026-12-03T05:11:44Z"
+        }
+      ]
+    },
+    {
+      "id": 144133341234,
+      "run_id": 47039876946,
+      "run_attempt": 2,
+      "name": "PR Fast Functional domains / Functional files",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:09:55Z",
+      "completed_at": "2026-12-03T05:12:07Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144133341234",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144133341234",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:56Z",
+          "completed_at": "2026-12-03T05:09:57Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout exact candidate",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:09:57Z",
+          "completed_at": "2026-12-03T05:10:00Z"
+        },
+        {
+          "number": 3,
+          "name": "Download reviewed main build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:00Z",
+          "completed_at": "2026-12-03T05:10:08Z"
+        },
+        {
+          "number": 4,
+          "name": "Verify and restore candidate build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:08Z",
+          "completed_at": "2026-12-03T05:10:21Z"
+        },
+        {
+          "number": 5,
+          "name": "Execute isolated canonical domain owners",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:10:21Z",
+          "completed_at": "2026-12-03T05:12:01Z"
+        },
+        {
+          "number": 6,
+          "name": "Publish bounded container failure diagnostics",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:12:01Z",
+          "completed_at": "2026-12-03T05:12:01Z"
+        },
+        {
+          "number": 7,
+          "name": "Record blocked owners and summarize lane metadata",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:01Z",
+          "completed_at": "2026-12-03T05:12:01Z"
+        },
+        {
+          "number": 8,
+          "name": "Publish validated structural execution diagnostics",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:01Z",
+          "completed_at": "2026-12-03T05:12:03Z"
+        },
+        {
+          "number": 9,
+          "name": "Publish secret-free lane metadata",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:03Z",
+          "completed_at": "2026-12-03T05:12:04Z"
+        },
+        {
+          "number": 18,
+          "name": "Post Checkout exact candidate",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:04Z",
+          "completed_at": "2026-12-03T05:12:04Z"
+        },
+        {
+          "number": 19,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:04Z",
+          "completed_at": "2026-12-03T05:12:04Z"
+        }
+      ]
+    },
+    {
+      "id": 144133342377,
+      "run_id": 47039876946,
+      "run_attempt": 2,
+      "name": "PR Fast Functional domains / functional-fast",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:12:09Z",
+      "completed_at": "2026-12-03T05:12:16Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144133342377",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144133342377",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:10Z",
+          "completed_at": "2026-12-03T05:12:11Z"
+        },
+        {
+          "number": 2,
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:11Z",
+          "completed_at": "2026-12-03T05:12:13Z"
+        },
+        {
+          "number": 3,
+          "name": "Require all selected lanes",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:13Z",
+          "completed_at": "2026-12-03T05:12:13Z"
+        },
+        {
+          "number": 4,
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:13Z",
+          "completed_at": "2026-12-03T05:12:14Z"
+        },
+        {
+          "number": 5,
+          "name": "Validate exact-run evidence and summarize owners",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:14Z",
+          "completed_at": "2026-12-03T05:12:14Z"
+        },
+        {
+          "number": 6,
+          "name": "Publish validated candidate evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:14Z",
+          "completed_at": "2026-12-03T05:12:15Z"
+        },
+        {
+          "number": 12,
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:15Z",
+          "completed_at": "2026-12-03T05:12:15Z"
+        },
+        {
+          "number": 13,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:15Z",
+          "completed_at": "2026-12-03T05:12:15Z"
+        }
+      ]
+    },
+    {
+      "id": 144133342930,
+      "run_id": 47039876946,
+      "run_attempt": 2,
+      "name": "functional-fast",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:12:19Z",
+      "completed_at": "2026-12-03T05:12:22Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144133342930",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144133342930",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:20Z",
+          "completed_at": "2026-12-03T05:12:20Z"
+        },
+        {
+          "number": 2,
+          "name": "Enforce selected Functional evidence or explicit exemption",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:20Z",
+          "completed_at": "2026-12-03T05:12:20Z"
+        },
+        {
+          "number": 3,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:12:20Z",
+          "completed_at": "2026-12-03T05:12:20Z"
+        }
+      ]
+    },
+    {
+      "id": 144133411880,
+      "run_id": 47039876946,
+      "run_attempt": 2,
+      "name": ".NET build producer",
+      "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-03T05:05:09Z",
+      "completed_at": "2026-12-03T05:07:15Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144133411880",
+      "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144133411880",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:10Z",
+          "completed_at": "2026-12-03T05:05:11Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:11Z",
+          "completed_at": "2026-12-03T05:05:15Z"
+        },
+        {
+          "number": 3,
+          "name": "Resolve shared build requirement",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:15Z",
+          "completed_at": "2026-12-03T05:05:15Z"
+        },
+        {
+          "number": 4,
+          "name": "Skip shared .NET build for unrelated PR",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-03T05:05:15Z",
+          "completed_at": "2026-12-03T05:05:15Z"
+        },
+        {
+          "number": 5,
+          "name": "Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:15Z",
+          "completed_at": "2026-12-03T05:05:16Z"
+        },
+        {
+          "number": 6,
+          "name": "Restore authoritative .NET graph",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:16Z",
+          "completed_at": "2026-12-03T05:05:25Z"
+        },
+        {
+          "number": 7,
+          "name": "Build authoritative .NET graph",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:05:25Z",
+          "completed_at": "2026-12-03T05:06:59Z"
+        },
+        {
+          "number": 8,
+          "name": "Package shared .NET build outputs",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:06:59Z",
+          "completed_at": "2026-12-03T05:06:59Z"
+        },
+        {
+          "number": 9,
+          "name": "Record Security build input identity",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:06:59Z",
+          "completed_at": "2026-12-03T05:06:59Z"
+        },
+        {
+          "number": 10,
+          "name": "Publish shared .NET build artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:06:59Z",
+          "completed_at": "2026-12-03T05:07:04Z"
+        },
+        {
+          "number": 11,
+          "name": "Generate PR security OpenAPI from shared build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:04Z",
+          "completed_at": "2026-12-03T05:07:10Z"
+        },
+        {
+          "number": 12,
+          "name": "Package PR security OpenAPI build output",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:10Z",
+          "completed_at": "2026-12-03T05:07:10Z"
+        },
+        {
+          "number": 13,
+          "name": "Publish PR security OpenAPI build artifact",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:10Z",
+          "completed_at": "2026-12-03T05:07:12Z"
+        },
+        {
+          "number": 25,
+          "name": "Post Set up .NET SDK",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:12Z",
+          "completed_at": "2026-12-03T05:07:12Z"
+        },
+        {
+          "number": 26,
+          "name": "Post Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:12Z",
+          "completed_at": "2026-12-03T05:07:12Z"
+        },
+        {
+          "number": 27,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-03T05:07:12Z",
+          "completed_at": "2026-12-03T05:07:12Z"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "aliases": [
+      {
+        "job_id": 144133336209,
+        "original_job_id": 144025235004
+      },
+      {
+        "job_id": 144133336459,
+        "original_job_id": 144025547079
+      },
+      {
+        "job_id": 144133337629,
+        "original_job_id": 144026729651
+      },
+      {
+        "job_id": 144133338313,
+        "original_job_id": 144026425377
+      },
+      {
+        "job_id": 144133338413,
+        "original_job_id": 144026729718
+      },
+      {
+        "job_id": 144133338525,
+        "original_job_id": 144027401899
+      },
+      {
+        "job_id": 144133338621,
+        "original_job_id": 144026425165
+      },
+      {
+        "job_id": 144133338891,
+        "original_job_id": 144027401941
+      },
+      {
+        "job_id": 144133339152,
+        "original_job_id": 144032186610
+      },
+      {
+        "job_id": 144133339703,
+        "original_job_id": 144027493303
+      },
+      {
+        "job_id": 144133340525,
+        "original_job_id": 144027493223
+      },
+      {
+        "job_id": 144133341083,
+        "original_job_id": 144027493251
+      },
+      {
+        "job_id": 144133341234,
+        "original_job_id": 144027493250
+      },
+      {
+        "job_id": 144133342377,
+        "original_job_id": 144028435015
+      },
+      {
+        "job_id": 144133342930,
+        "original_job_id": 144028503197
+      },
+      {
+        "job_id": 144133411880,
+        "original_job_id": 144025547166
+      }
+    ],
+    "original_seconds": 4789,
+    "actual_rerun_seconds": 0,
+    "duplicate_seconds": 3700,
+    "incomplete_jobs": 1
+  }
+}
