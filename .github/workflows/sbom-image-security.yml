@@ -245,7 +245,6 @@ jobs:
             artifacts/sbom/image/vulnerability-gate-summary.json
             artifacts/sbom/image/component-inventory-warnings.json
             artifacts/sbom/image/metadata.json
-            artifacts/sbom/image/sbom.cyclonedx.json
             artifacts/sbom/image/image.digest
           if-no-files-found: ignore
           retention-days: 30
