@@ -11,6 +11,14 @@ import {
 } from '../../scripts/ci/qualify-playwright-full-source-list.mjs';
 
 const SHA = 'a'.repeat(40);
+
+const originalRunner = () => {
+  const result = spawnSync('git', [
+    'show', '3865b09a2d3ea3cb82f450c6d19ec643ffbae01f:tests/ui/run-angular-playwright.mjs',
+  ], { encoding: 'utf8', timeout: 15000, maxBuffer: 65536 });
+  assert.equal(result.status, 0, 'Original source anchor unavailable');
+  return result.stdout;
+};
 const fixture = () => Array.from({ length: 456 }, (_, i) => ({
   id: 'private/playwright-case-' + String(i).padStart(4, '0'),
   expectedStatus: i < 13 ? 'skipped' : 'passed',
@@ -33,7 +41,7 @@ function successfulDiscovery() {
 }
 
 test('exact original static spec inventory is extracted from its source, not copied', () => {
-  const runner = readFileSync('tests/ui/run-angular-playwright.mjs', 'utf8');
+  const runner = originalRunner();
   const suiteFiles = extractStaticSpecFiles(runner);
   assert.equal(suiteFiles.length, 24);
   assert.ok(suiteFiles.includes('tests/ui/angular-smoke.spec.ts'));
@@ -43,7 +51,7 @@ test('exact original static spec inventory is extracted from its source, not cop
 });
 
 test('duplicate source selectors, arbitrary JS and unknown test files are rejected', () => {
-  const runner = readFileSync('tests/ui/run-angular-playwright.mjs', 'utf8');
+  const runner = originalRunner();
   for (const mutated of [
     runner.replace("'tests/ui/app.spec.ts'", "'tests/ui/app.spec.ts',\n  'tests/ui/app.spec.ts'"),
     runner.replace("'tests/ui/app.spec.ts'", "'tests/ui/../app.spec.ts'"),
@@ -56,7 +64,7 @@ test('duplicate source selectors, arbitrary JS and unknown test files are reject
 });
 
 test('source discovery rejects filtered invocation and extra selectors while preserving argument helpers', () => {
-  const runner = readFileSync('tests/ui/run-angular-playwright.mjs', 'utf8');
+  const runner = originalRunner();
   assert.equal(extractStaticSpecFiles(runner).length, 24);
   for (const changed of [
     runner.replace('...staticSuiteFiles, ...playwrightArgs,',
@@ -83,6 +91,33 @@ test('source discovery rejects filtered invocation and extra selectors while pre
   }
 });
 
+
+test('reviewed split source retains the exact ordered original suite without executing either file', () => {
+  const runner = readFileSync('tests/ui/run-angular-playwright.mjs', 'utf8');
+  const owner = readFileSync('tests/ui/frontend-execution-evidence.mjs', 'utf8');
+  const original = extractStaticSpecFiles(originalRunner());
+  assert.deepEqual(extractStaticSpecFiles(runner, owner), original);
+  assert.equal(original.length, 24);
+  assert.throws(() => extractStaticSpecFiles(runner), /DISCOVERY_REFUSED/);
+  for (const modified of [
+    runner + '\n// unqualified runner drift\n',
+    runner.replace('...staticSuiteFiles, ...playwrightArgs,', '...staticSuiteFiles, "--grep=partial", ...playwrightArgs,'),
+    runner.replace("'./frontend-execution-evidence.mjs'", "'./foreign-evidence.mjs'"),
+  ]) {
+    assert.notEqual(modified, runner);
+    assert.throws(() => extractStaticSpecFiles(modified, owner), /DISCOVERY_REFUSED/);
+  }
+  for (const modified of [
+    owner + '\n// unqualified owner drift\n',
+    owner.replace('Object.freeze([', '['),
+    owner.replace("'tests/ui/app.spec.ts'", "'tests/ui/foreign.spec.ts'"),
+    owner.replace("'tests/ui/app.spec.ts'", "'tests/ui/angular-smoke.spec.ts'"),
+  ]) {
+    assert.notEqual(modified, owner);
+    assert.throws(() => extractStaticSpecFiles(runner, modified), /DISCOVERY_REFUSED/);
+  }
+});
+
 /** A matching HEAD must never qualify mutated tracked source bytes. */
 test('pinned tracked source refuses same-size working-tree edits', () => {
   const root = mkdtempSync(join(tmpdir(), 'coglatas-source-content-'));
@@ -90,10 +125,12 @@ test('pinned tracked source refuses same-size working-tree edits', () => {
   const runnerPath = join(root, 'tests/ui/run-angular-playwright.mjs');
   const configPath = join(root, 'playwright.config.ts');
   const specPath = join(root, selected[0]);
+  const ownerPath = join(root, 'tests/ui/frontend-execution-evidence.mjs');
   const content = new Map([
     [runnerPath, 'const full = true;\n'],
     [configPath, 'export default {};\n'],
     [specPath, "test('one',()=>{});\n"],
+    [ownerPath, 'const split = true;\n'],
   ]);
   const git = args => {
     const result = spawnSync('git', args, {
@@ -107,22 +144,22 @@ test('pinned tracked source refuses same-size working-tree edits', () => {
     for (const [file, source] of content) writeFileSync(file, source);
     git(['init', '--quiet']);
     git(['add', '--', 'playwright.config.ts',
-      'tests/ui/run-angular-playwright.mjs', selected[0]]);
+      'tests/ui/run-angular-playwright.mjs', 'tests/ui/frontend-execution-evidence.mjs', selected[0]]);
     git(['-c', 'user.name=CI', '-c', 'user.email=ci@example.invalid',
       '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'pinned fixture']);
     const sha = git(['rev-parse', 'HEAD']);
     assert.match(sha, /^[a-f0-9]{40}$/);
-    verifyPinnedSourceFiles(root, sha, selected);
+    verifyPinnedSourceFiles(root, sha, selected, true);
     for (const [file, original] of content) {
       const mutated = original.replace(/one|true|default/, word =>
         ({ one: 'two', true: 'nope', default: 'defaUlt' })[word]);
       assert.notEqual(mutated, original);
       assert.equal(mutated.length, original.length);
       writeFileSync(file, mutated);
-      assert.throws(() => verifyPinnedSourceFiles(root, sha, selected),
+      assert.throws(() => verifyPinnedSourceFiles(root, sha, selected, true),
         /DISCOVERY_REFUSED:SOURCE_CONTENT_MISMATCH/);
       writeFileSync(file, original);
-      verifyPinnedSourceFiles(root, sha, selected);
+      verifyPinnedSourceFiles(root, sha, selected, true);
     }
     assert.throws(() => verifyPinnedSourceFiles(root, sha,
       ['tests/ui/../example.spec.ts']), /DISCOVERY_REFUSED:SOURCE_CONTENT_MISMATCH/);

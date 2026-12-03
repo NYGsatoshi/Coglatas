@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { analyzeSpec, buildApplicability, verifySourceAnchors, collectApplicability, verifyCleanCheckout } from '../../scripts/ci/playwright-source-applicability.mjs';
+import { analyzeSpec, buildApplicability, verifySourceAnchors, collectApplicability, verifyCleanCheckout, BASELINE } from '../../scripts/ci/playwright-source-applicability.mjs';
+
+import { extractStaticSpecFiles } from '../../scripts/ci/qualify-playwright-full-source-list.mjs';
 
 const sourceSha = 'a'.repeat(40), configuredProjects = ['chromium-desktop', 'chromium-mobile'];
 const source = `import { test } from '@playwright/test';
@@ -160,4 +162,34 @@ test('actual native SDK IDs bind to AST declaration, project and describe scope 
     assert.equal(value.generatedSdkBindingVerified, true);
     assert.doesNotMatch(result.stdout, /PRIVATE_/);
   } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('static source selection rejects malformed paths before collecting files', () => {
+  // This immutable runner is the source applicability verifier's canonical
+  // anchor. Exercise the actual selection parser, not a copied path predicate.
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const result = spawnSync('git', ['show', BASELINE + ':tests/ui/run-angular-playwright.mjs'], {
+    cwd: root, encoding: 'utf8', timeout: 15000, maxBuffer: 65536
+  });
+  assert.equal(result.status, 0, 'Canonical source anchor could not be read');
+  const selected = extractStaticSpecFiles(result.stdout);
+  assert.equal(selected.length, 24);
+  assert.equal(new Set(selected).size, 24);
+  const literal = "'" + selected[0] + "'";
+  assert.ok(result.stdout.includes(literal));
+  for (const invalid of [
+    '../../outside-fixture.spec.ts',
+    '..\\..\\outside-fixture.spec.ts',
+    './subdir/../../outside-fixture.spec.ts',
+    'a/b/c/../../../..',
+    '..',
+    '../'
+  ]) {
+    const candidate = result.stdout.replace(literal, "'" + invalid + "'");
+    assert.notEqual(candidate, result.stdout);
+    assert.throws(
+      () => extractStaticSpecFiles(candidate),
+      /DISCOVERY_REFUSED:INVALID_STATIC_SELECTION/
+    );
+  }
 });

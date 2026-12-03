@@ -567,8 +567,14 @@ function hasOwn(value, key) {
 }
 
 async function readUtf8(root, relativePath) {
+  const baseFull = path.resolve(root);
+  const target = path.resolve(baseFull, relativePath);
+  const rel = path.relative(baseFull, target);
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    throw new Error('Invalid file path');
+  }
   try {
-    return await readFile(path.resolve(root, relativePath), 'utf8');
+    return await readFile(target, 'utf8');
   } catch (error) {
     throw new Error(`Unable to read ${relativePath}: ${errorMessage(error)}`);
   }

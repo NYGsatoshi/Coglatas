@@ -178,7 +178,15 @@ export function collectApplicability(root, sourceSha, config, suite) {
   const paths = [...selected, runner, 'playwright.config.ts'];
   const files = new Map(paths.map(file => [file, git(['show', sourceSha + ':' + file])]));
   const baselineFiles = new Map(paths.map(file => [file, git(['show', BASELINE + ':' + file])]));
-  for (const [file, text] of files) check(normalize(readFileSync(path.join(root, file), 'utf8')) === normalize(text));
+  const rootFull = path.resolve(root);
+  for (const [file, text] of files) {
+    const target = path.join(rootFull, file);
+    const rel = path.relative(rootFull, target);
+    if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+      throw new Error('Invalid file path');
+    }
+    check(normalize(readFileSync(target, 'utf8')) === normalize(text));
+  }
   check(config.projects.length === 2 && config.projects.every(project =>
     (project.use.browserName ?? project.use.defaultBrowserType) === 'chromium' &&
     project.use.isMobile === (project.name === 'chromium-mobile')));
