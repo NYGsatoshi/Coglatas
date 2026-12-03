@@ -47,10 +47,9 @@ public sealed class StartupSeedPostgreSqlTests
 
     private static Task VerifyStartupAsync(bool seedEnabled, bool existingTenant, bool existingPlan = false,
         bool development = false, bool localAdmin = false, AppMode mode = AppMode.OnPremSingleTenant) =>
-        PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
             {
-                await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
                 var tenantId = Guid.NewGuid();
                 string? originalPlan = null;
                 var seedRequested = seedEnabled || (development && localAdmin && mode == AppMode.OnPremSingleTenant);
