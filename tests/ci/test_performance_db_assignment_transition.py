@@ -99,7 +99,8 @@ class AssignmentTransitionTests(unittest.TestCase):
 
     @contextlib.contextmanager
     def context(self, *, archive=None):
-        with patch.object(campaign, "ancestor"), patch.object(campaign, "git_document", side_effect=self.git_document), \
+        with patch.dict(campaign.os.environ, {"GITHUB_REPOSITORY": REPOSITORY}), \
+             patch.object(campaign, "ancestor"), patch.object(campaign, "git_document", side_effect=self.git_document), \
              patch.object(campaign, "git", side_effect=self.git), patch.object(campaign, "github_api", side_effect=self.api), \
              patch.object(campaign, "git_file_digest", side_effect=lambda root, sha, path: self.workflow_digest if sha == self.rule_sha else self.predecessor_workflow_digest), \
              patch.object(campaign, "source_snapshot", return_value=contextlib.nullcontext(ROOT)), \
@@ -111,6 +112,32 @@ class AssignmentTransitionTests(unittest.TestCase):
         with self.context(archive=archive):
             campaign.validate_registry(self.root, [self.predecessor, self.value] + (extra or []),
                                        base_ref="approved-main", introduced_ids=set() if historical else {self.value["campaignId"]})
+
+    def test_assignment_rule_reference_is_bound_to_each_explicit_repository(self):
+        # These are synthetic approvals. Historical URLs and owner evidence
+        # are not migrated or re-authorized by this offline test.
+        for repository in (REPOSITORY, "Coglatate/Coglatas"):
+            with self.subTest(repository=repository):
+                policy = copy.deepcopy(self.policy)
+                policy["authorization"]["reference"] = (
+                    f"https://github.com/{repository}/issues/1105#issuecomment-789"
+                )
+
+                def api(actual_repository, path):
+                    self.assertEqual(repository, actual_repository)
+                    if path == "":
+                        return {"owner": {"login": "reviewer"}}
+                    if path == "/issues/comments/789":
+                        return self.rule_review
+                    raise AssertionError("Unexpected API endpoint")
+
+                campaign.validate_assignment_policy(policy, repository=repository, api=api)
+                foreign = copy.deepcopy(policy)
+                foreign["authorization"]["reference"] = (
+                    "https://github.com/foreign/example/issues/1105#issuecomment-789"
+                )
+                with self.assertRaises(PerformanceContractError):
+                    campaign.validate_assignment_policy(foreign, repository=repository, api=api)
 
     def test_consistent_assigned_scope_allows_one_prospective_transition(self):
         original = copy.deepcopy(self.groups)
