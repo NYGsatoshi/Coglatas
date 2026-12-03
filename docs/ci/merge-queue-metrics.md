@@ -185,8 +185,13 @@ step results. For execution accounting only, a later-attempt job that began
 before the explicit attempt start is an inherited alias only when it finished
 strictly before that start and exactly one earlier actual execution in the
 same run/candidate has the same captured name, status/conclusion, start/end,
-runner labels and all captured step records. Never merge rows across runs or
-deduplicate by duration/name alone. Retain original job/check records for
+runner labels and all captured step records. Both signatures must include a
+nonempty job name and conclusion, a valid candidate SHA, nonempty runner
+labels, and a nonempty completed step inventory with unique positive step
+numbers, names, conclusions and valid ordered timestamps. Matching missing
+fields or empty inventories are not positive identity evidence. Treat them
+as unresolved, even when both listings omit the same information. Never
+merge rows across runs or deduplicate by duration/name alone. Retain original job/check records for
 gate evaluation. The report lists alias/original ID pairs and clipped duplicate
 minutes excluded. An unresolved, overlapping or ambiguous retry row (including
 missing attempt start) is excluded from known execution and marks observation

@@ -494,6 +494,35 @@ def _retry_execution_rows(runs, jobs, branch):
     aliases, unresolved = {}, set()
     used = set()
 
+    def complete_alias_evidence(job):
+        """Matching omissions cannot attest an inherited execution."""
+        def nonempty(value):
+            return isinstance(value, str) and bool(value.strip())
+
+        labels = job.get("labels")
+        steps = job.get("steps")
+        if (not nonempty(job.get("name"))
+                or not nonempty(job.get("conclusion"))
+                or not nonempty(job.get("head_sha"))
+                or not re.fullmatch(r"[0-9a-f]{40}", job["head_sha"])
+                or not isinstance(labels, list) or not labels
+                or not all(nonempty(label) for label in labels)
+                or not isinstance(steps, list) or not steps):
+            return False
+        numbers = set()
+        for step in steps:
+            if not isinstance(step, dict):
+                return False
+            number = step.get("number")
+            began, finished = _time(step.get("started_at")), _time(step.get("completed_at"))
+            if (type(number) is not int or number <= 0 or number in numbers
+                    or not nonempty(step.get("name")) or step.get("status") != "completed"
+                    or not nonempty(step.get("conclusion"))
+                    or began is None or finished is None or finished < began):
+                return False
+            numbers.add(number)
+        return True
+
     def fingerprint(job):
         # ID, URL, check URL and run_attempt may be changed by the API; the
         # remaining captured execution fields must be identical.
@@ -520,7 +549,8 @@ def _retry_execution_rows(runs, jobs, branch):
                 continue
             if began is not None and began < started:
                 if (job.get("status") != "completed" or finished is None
-                        or finished < began or finished >= started):
+                        or finished < began or finished >= started
+                        or not complete_alias_evidence(job)):
                     unresolved.add(job["id"])
                     continue
                 matches = [prior for prior in originals[fingerprint(job)]
@@ -538,7 +568,8 @@ def _retry_execution_rows(runs, jobs, branch):
                 continue
         if (bound and began is not None and finished is not None
                 and finished >= began and job.get("status") == "completed"
-                and (started is None or began >= started)):
+                and (started is None or began >= started)
+                and complete_alias_evidence(job)):
             originals[fingerprint(job)].append({
                 "id": job["id"], "attempt": attempt, "scope": scope,
             })

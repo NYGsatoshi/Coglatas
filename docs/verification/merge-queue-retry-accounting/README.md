@@ -37,3 +37,19 @@ runner-minutes-per-landing metric may be inferred from this package.
 
 The fixtures are retained in Git, not fetched again during ordinary CI.
 Earlier analysis revisions and historical captures remain unchanged.
+
+## Observed Security completion delta
+
+The original in-progress capture remains immutable. The later actual run
+resource and the completed Security job are retained separately in
+`run-47039876946-completed.json` (source run and exact attempt-2 job
+listing). All 16 other attempt-2 job rows matched the original capture
+exactly; the run-level changes were status, conclusion and updated_at only.
+The new job finished SUCCESS at 2026-12-03T09:26:45Z, 1,508 seconds after
+its original start. Overlaying only those two records in a disposable
+replay produces 11,908 completed seconds for the same selected Main scope,
+including 2,721 actual rerun seconds; the excluded inherited intervals
+remain 7,022 seconds and the incomplete-job count becomes zero.
+The original three-file historical sample is unchanged. The completed
+overlay uses cutoff 2026-12-03T09:26:47Z. No repository-wide capture or
+matched performance savings are claimed.

@@ -937,6 +937,55 @@ class MonitoringReplayTests(unittest.TestCase):
                                     for error in report["coverage"]["data_errors"]))
                 self.assertFalse(assess(snapshot)["candidate_execution"]["binding_complete"])
 
+    def test_matching_incomplete_retry_signatures_are_not_identity_proof(self):
+        for mutation in ("missing-name", "empty-name", "missing-labels", "empty-labels",
+                         "empty-label", "missing-steps", "empty-steps", "missing-number",
+                         "duplicate-number", "missing-step-name", "missing-step-result",
+                         "missing-step-start", "invalid-step-interval", "open-step"):
+            with self.subTest(mutation=mutation):
+                snapshot = fixture()
+                add_rerun(snapshot)
+                original = snapshot["jobs"][0]
+                if mutation == "missing-name":
+                    original.pop("name")
+                elif mutation == "empty-name":
+                    original["name"] = ""
+                elif mutation == "missing-labels":
+                    original.pop("labels")
+                elif mutation == "empty-labels":
+                    original["labels"] = []
+                elif mutation == "empty-label":
+                    original["labels"] = [""]
+                elif mutation == "missing-steps":
+                    original.pop("steps")
+                elif mutation == "empty-steps":
+                    original["steps"] = []
+                elif mutation == "missing-number":
+                    original["steps"][0].pop("number")
+                elif mutation == "duplicate-number":
+                    original["steps"].append(copy.deepcopy(original["steps"][0]))
+                elif mutation == "missing-step-name":
+                    original["steps"][0].pop("name")
+                elif mutation == "missing-step-result":
+                    original["steps"][0].pop("conclusion")
+                elif mutation == "missing-step-start":
+                    original["steps"][0].pop("started_at")
+                elif mutation == "invalid-step-interval":
+                    original["steps"][0]["completed_at"] = "2026-12-01T04:00:09Z"
+                else:
+                    original["steps"][0]["status"] = "in_progress"
+                alias = copy.deepcopy(original)
+                alias.update(id=1200, run_attempt=2)
+                snapshot["jobs"].append(alias)
+                report = analyze(snapshot)
+                self.assertFalse(report["coverage"]["complete"])
+                usage = report["runner_usage"]
+                self.assertEqual(usage["inherited_job_aliases"], [])
+                self.assertEqual(usage["unresolved_retry_job_ids"], [1200])
+                self.assertEqual(usage["inherited_minutes_excluded"], 0)
+                self.assertEqual(usage["rerun_minutes"], 0.5)
+                self.assertFalse(assess(snapshot)["candidate_execution"]["binding_complete"])
+
     def test_candidate_execution_cannot_attribute_wrong_sha_or_missing_attempt(self):
         for mutation in ("sha", "attempt"):
             with self.subTest(mutation=mutation):
@@ -1069,6 +1118,51 @@ class ObservedPartialRetryReplayTests(unittest.TestCase):
         self.assertIn("Inherited retry rows", render_markdown(report))
         snapshot["jobs"].reverse()
         self.assertEqual(analyze(snapshot)["runner_usage"], usage)
+
+    def test_observed_security_retry_completion_preserves_prior_capture_and_aliases(self):
+        cases = [self.read_case(run_id) for run_id in self.CASES]
+        original = copy.deepcopy(cases)
+        security = next(case for case in cases if case["source_run_id"] == 47039876946)
+        delta = json.loads((self.DIRECTORY / "run-47039876946-completed.json").read_text(encoding="utf-8"))
+        self.assertEqual(delta["schema_version"], 1)
+        self.assertEqual(delta["scope"], "COMPLETION_DELTA_FOR_SELECTED_PR_CI_ATTEMPT")
+        self.assertEqual(delta["source_run_id"], 47039876946)
+        self.assertEqual(delta["base_fixture_blob"], "2e2222832f8af97654ed1e63ea70231cadf84682")
+        self.assertEqual(delta["unchanged_attempt2_jobs"], 16)
+        self.assertEqual(delta["expected"], {
+            "actual_rerun_seconds": 1508, "completed_seconds": 6297, "duplicate_seconds": 3700,
+        })
+        before_run = security["runs"][1]
+        after_run = delta["run"]
+        self.assertEqual(before_run["status"], "in_progress")
+        self.assertEqual((after_run["status"], after_run["conclusion"]), ("completed", "success"))
+        stable_run_fields = set(before_run) - {"status", "conclusion", "updated_at"}
+        self.assertEqual({key: before_run[key] for key in stable_run_fields},
+                         {key: after_run[key] for key in stable_run_fields})
+        before_job = next(job for job in security["jobs"] if job["id"] == 144133335733)
+        after_job = delta["job"]
+        self.assertEqual((before_job["status"], before_job["completed_at"]), ("in_progress", None))
+        self.assertEqual((after_job["status"], after_job["conclusion"]), ("completed", "success"))
+        for key in ("id", "run_id", "run_attempt", "name", "head_sha", "started_at", "labels",
+                    "html_url", "check_run_url"):
+            self.assertEqual(before_job[key], after_job[key])
+        snapshot = self.selected_snapshot(cases, "main")
+        snapshot["window"]["to"] = "2026-12-03T09:26:47Z"
+        snapshot["runs"] = [after_run if run["id"] == 47039876946 and run["run_attempt"] == 2
+                            else run for run in snapshot["runs"]]
+        snapshot["jobs"] = [after_job if job["id"] == before_job["id"] else job
+                            for job in snapshot["jobs"]]
+        report = analyze(snapshot)
+        usage = report["runner_usage"]
+        self.assertTrue(report["coverage"]["complete"], report["coverage"]["data_errors"])
+        self.assertAlmostEqual(usage["total_minutes"], 11908 / 60, places=6)
+        self.assertAlmostEqual(usage["rerun_minutes"], 2721 / 60, places=6)
+        self.assertAlmostEqual(usage["inherited_minutes_excluded"], 7022 / 60, places=6)
+        self.assertEqual(len(usage["inherited_job_aliases"]), 32)
+        self.assertEqual(usage["counted_jobs"], 36)
+        self.assertEqual(usage["incomplete_jobs"], 0)
+        self.assertEqual(usage["unresolved_retry_job_ids"], [])
+        self.assertEqual(cases, original)
 
     def test_observed_alias_with_changed_step_is_not_silently_excluded_as_verified(self):
         case = self.read_case(46874193900)

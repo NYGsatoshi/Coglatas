@@ -1,0 +1,327 @@
+{
+  "schema_version": 1,
+  "scope": "COMPLETION_DELTA_FOR_SELECTED_PR_CI_ATTEMPT",
+  "source_run_id": 47039876946,
+  "base_fixture_blob": "2e2222832f8af97654ed1e63ea70231cadf84682",
+  "source_endpoints": [
+    "https://api.github.com/repos/Coglatate/Coglatas/actions/runs/47039876946",
+    "https://api.github.com/repos/Coglatate/Coglatas/actions/runs/47039876946/attempts/2/jobs?per_page=100"
+  ],
+  "unchanged_attempt2_jobs": 16,
+  "run": {
+    "id": 47039876946,
+    "run_attempt": 2,
+    "check_suite_id": 127220432417,
+    "workflow_id": 290753477,
+    "path": ".github/workflows/ci.yml",
+    "name": "PR CI",
+    "event": "pull_request",
+    "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+    "head_branch": "ci/mq06-security-build-reuse",
+    "created_at": "2026-12-03T05:04:20Z",
+    "run_started_at": "2026-12-03T09:01:30Z",
+    "updated_at": "2026-12-03T09:26:46Z",
+    "status": "completed",
+    "conclusion": "success",
+    "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946",
+    "pull_requests": [
+      {
+        "number": 2504,
+        "base": {
+          "ref": "main",
+          "sha": "5231da4626402ca1d241397ae82baa1b00c3078d"
+        },
+        "head": {
+          "sha": "09e87f039a3dd55183e67d0c835c0af890d30a87"
+        }
+      }
+    ]
+  },
+  "job": {
+    "id": 144133335733,
+    "run_id": 47039876946,
+    "run_attempt": 2,
+    "name": "security-scan",
+    "head_sha": "09e87f039a3dd55183e67d0c835c0af890d30a87",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-12-03T09:01:37Z",
+    "completed_at": "2026-12-03T09:26:45Z",
+    "labels": [
+      "ubuntu-24.04"
+    ],
+    "html_url": "https://github.com/Coglatate/Coglatas/actions/runs/47039876946/job/144133335733",
+    "check_run_url": "https://api.github.com/repos/Coglatate/Coglatas/check-runs/144133335733",
+    "steps": [
+      {
+        "number": 1,
+        "name": "Set up job",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:01:39Z",
+        "completed_at": "2026-12-03T09:01:40Z"
+      },
+      {
+        "number": 2,
+        "name": "Require successful build producer",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:01:40Z",
+        "completed_at": "2026-12-03T09:01:40Z"
+      },
+      {
+        "number": 3,
+        "name": "Checkout complete history",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:01:40Z",
+        "completed_at": "2026-12-03T09:01:45Z"
+      },
+      {
+        "number": 4,
+        "name": "Bind exact same-run Security build producer",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:01:45Z",
+        "completed_at": "2026-12-03T09:01:47Z"
+      },
+      {
+        "number": 5,
+        "name": "Download exact same-run Security build",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:01:47Z",
+        "completed_at": "2026-12-03T09:01:59Z"
+      },
+      {
+        "number": 6,
+        "name": "Admit Security build and prepare prebuilt image context",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:01:59Z",
+        "completed_at": "2026-12-03T09:02:00Z"
+      },
+      {
+        "number": 7,
+        "name": "Download redistributed .NET build for security contract",
+        "status": "completed",
+        "conclusion": "skipped",
+        "started_at": "2026-12-03T09:02:00Z",
+        "completed_at": "2026-12-03T09:02:00Z"
+      },
+      {
+        "number": 8,
+        "name": "Restore redistributed .NET build for security contract",
+        "status": "completed",
+        "conclusion": "skipped",
+        "started_at": "2026-12-03T09:02:00Z",
+        "completed_at": "2026-12-03T09:02:00Z"
+      },
+      {
+        "number": 9,
+        "name": "Download redistributed security OpenAPI build",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:02:00Z",
+        "completed_at": "2026-12-03T09:02:02Z"
+      },
+      {
+        "number": 10,
+        "name": "Restore redistributed security OpenAPI build",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:02:02Z",
+        "completed_at": "2026-12-03T09:02:02Z"
+      },
+      {
+        "number": 11,
+        "name": "Create masked SEC-03 synthetic credential",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:02:02Z",
+        "completed_at": "2026-12-03T09:02:02Z"
+      },
+      {
+        "number": 12,
+        "name": "Set up .NET SDK",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:02:02Z",
+        "completed_at": "2026-12-03T09:02:02Z"
+      },
+      {
+        "number": 13,
+        "name": "Restore",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:02:02Z",
+        "completed_at": "2026-12-03T09:02:16Z"
+      },
+      {
+        "number": 14,
+        "name": "Reject vulnerable NuGet packages",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:02:16Z",
+        "completed_at": "2026-12-03T09:02:28Z"
+      },
+      {
+        "number": 15,
+        "name": "Generate and verify SEC-01 / AV-MIG contract",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:02:28Z",
+        "completed_at": "2026-12-03T09:06:10Z"
+      },
+      {
+        "number": 16,
+        "name": "Upload OpenAPI 3.1 contract",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:06:10Z",
+        "completed_at": "2026-12-03T09:06:12Z"
+      },
+      {
+        "number": 17,
+        "name": "Validate Compose files",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:06:12Z",
+        "completed_at": "2026-12-03T09:06:15Z"
+      },
+      {
+        "number": 18,
+        "name": "Validate SEC-02 security Compose invariants",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:06:15Z",
+        "completed_at": "2026-12-03T09:06:15Z"
+      },
+      {
+        "number": 19,
+        "name": "Test SEC-03 scanner harness contract",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:06:15Z",
+        "completed_at": "2026-12-03T09:06:16Z"
+      },
+      {
+        "number": 20,
+        "name": "Test security runtime state contract",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:06:16Z",
+        "completed_at": "2026-12-03T09:06:16Z"
+      },
+      {
+        "number": 21,
+        "name": "Test SEC-04 Schemathesis contract",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:06:16Z",
+        "completed_at": "2026-12-03T09:06:17Z"
+      },
+      {
+        "number": 22,
+        "name": "Test SEC-06 ZAP contract",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:06:17Z",
+        "completed_at": "2026-12-03T09:06:29Z"
+      },
+      {
+        "number": 23,
+        "name": "Test AUD-02 lifecycle contract",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:06:29Z",
+        "completed_at": "2026-12-03T09:06:29Z"
+      },
+      {
+        "number": 24,
+        "name": "Report security validation mode",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:06:29Z",
+        "completed_at": "2026-12-03T09:06:29Z"
+      },
+      {
+        "number": 25,
+        "name": "Build reusable security runtime image",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:06:29Z",
+        "completed_at": "2026-12-03T09:07:00Z"
+      },
+      {
+        "number": 26,
+        "name": "Run isolated security runtime lanes in parallel",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:07:00Z",
+        "completed_at": "2026-12-03T09:26:28Z"
+      },
+      {
+        "number": 27,
+        "name": "Scan repository filesystem with Trivy",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:26:28Z",
+        "completed_at": "2026-12-03T09:26:36Z"
+      },
+      {
+        "number": 28,
+        "name": "Scan PR diff or current ref history with Gitleaks",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:26:36Z",
+        "completed_at": "2026-12-03T09:26:38Z"
+      },
+      {
+        "number": 29,
+        "name": "Upload SEC-06 sanitized ZAP evidence",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:26:38Z",
+        "completed_at": "2026-12-03T09:26:42Z"
+      },
+      {
+        "number": 30,
+        "name": "Upload security reports on failure",
+        "status": "completed",
+        "conclusion": "skipped",
+        "started_at": "2026-12-03T09:26:42Z",
+        "completed_at": "2026-12-03T09:26:42Z"
+      },
+      {
+        "number": 59,
+        "name": "Post Set up .NET SDK",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:26:42Z",
+        "completed_at": "2026-12-03T09:26:42Z"
+      },
+      {
+        "number": 60,
+        "name": "Post Checkout complete history",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:26:42Z",
+        "completed_at": "2026-12-03T09:26:42Z"
+      },
+      {
+        "number": 61,
+        "name": "Complete job",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-03T09:26:42Z",
+        "completed_at": "2026-12-03T09:26:42Z"
+      }
+    ]
+  },
+  "expected": {
+    "actual_rerun_seconds": 1508,
+    "completed_seconds": 6297,
+    "duplicate_seconds": 3700
+  }
+}
