@@ -1,0 +1,257 @@
+{
+  "schema_version": 1,
+  "repository": "example/merge-queue",
+  "branch": "main",
+  "window": {
+    "from": "2026-12-01T04:00:00Z",
+    "to": "2026-12-01T05:00:00Z"
+  },
+  "collector_revision": "fixture-v1",
+  "collected_at": "2026-12-01T05:01:00Z",
+  "registry": {
+    "$schema": "./required-checks.schema.json",
+    "version": 1,
+    "policy_control_id": "GOV-CHECKS-001",
+    "ruleset": {
+      "name": "Public Main Protection - Strict External Review",
+      "enforcement": "active",
+      "strict_required_status_checks_policy": true
+    },
+    "checks": [
+      {
+        "gate_id": "GOV-GATE-BUILD-001",
+        "kind": "workflow-job",
+        "workflow": ".github/workflows/ci.yml",
+        "job": "build-test",
+        "context": "build-test",
+        "scope": "all-pr",
+        "trigger": {
+          "mode": "unfiltered-pull-request",
+          "event": "pull_request"
+        },
+        "producer": {
+          "type": "github-actions-check",
+          "integration_id": 15368,
+          "app_slug": "github-actions"
+        },
+        "ruleset_integration_id": 15368,
+        "allowed_conclusions": [
+          "success"
+        ],
+        "timeout_minutes": 120,
+        "staleness_policy": "exact-head-and-timeout",
+        "rename": {
+          "state": "stable",
+          "previous_context": null,
+          "previous_workflow": null,
+          "previous_job": null,
+          "migration_issue": null
+        },
+        "prerequisites": [
+          "dotnet-build"
+        ]
+      },
+      {
+        "gate_id": "GOV-GATE-FRONTEND-001",
+        "kind": "workflow-job",
+        "workflow": ".github/workflows/ci.yml",
+        "job": "frontend-test",
+        "context": "frontend-test",
+        "scope": "all-pr",
+        "trigger": {
+          "mode": "unfiltered-pull-request",
+          "event": "pull_request"
+        },
+        "producer": {
+          "type": "github-actions-check",
+          "integration_id": 15368,
+          "app_slug": "github-actions"
+        },
+        "ruleset_integration_id": 15368,
+        "allowed_conclusions": [
+          "success"
+        ],
+        "timeout_minutes": 120,
+        "staleness_policy": "exact-head-and-timeout",
+        "rename": {
+          "state": "stable",
+          "previous_context": null,
+          "previous_workflow": null,
+          "previous_job": null,
+          "migration_issue": null
+        },
+        "prerequisites": [
+          "frontend-build"
+        ]
+      },
+      {
+        "gate_id": "GOV-GATE-SECURITY-001",
+        "kind": "workflow-job",
+        "workflow": ".github/workflows/ci.yml",
+        "job": "security-scan",
+        "context": "security-scan",
+        "scope": "all-pr",
+        "trigger": {
+          "mode": "unfiltered-pull-request",
+          "event": "pull_request"
+        },
+        "producer": {
+          "type": "github-actions-check",
+          "integration_id": 15368,
+          "app_slug": "github-actions"
+        },
+        "ruleset_integration_id": 15368,
+        "allowed_conclusions": [
+          "success"
+        ],
+        "timeout_minutes": 90,
+        "staleness_policy": "exact-head-and-timeout",
+        "rename": {
+          "state": "stable",
+          "previous_context": null,
+          "previous_workflow": null,
+          "previous_job": null,
+          "migration_issue": null
+        },
+        "prerequisites": [
+          "dotnet-build"
+        ]
+      },
+      {
+        "gate_id": "GOV-GATE-PUBLICATION-001",
+        "kind": "workflow-job",
+        "workflow": ".github/workflows/publication-readiness.yml",
+        "job": "publication-readiness",
+        "context": "publication-readiness",
+        "scope": "all-pr",
+        "trigger": {
+          "mode": "unfiltered-pull-request",
+          "event": "pull_request"
+        },
+        "producer": {
+          "type": "github-actions-check",
+          "integration_id": 15368,
+          "app_slug": "github-actions"
+        },
+        "ruleset_integration_id": 15368,
+        "allowed_conclusions": [
+          "success"
+        ],
+        "timeout_minutes": 20,
+        "staleness_policy": "exact-head-and-timeout",
+        "rename": {
+          "state": "stable",
+          "previous_context": null,
+          "previous_workflow": null,
+          "previous_job": null,
+          "migration_issue": null
+        },
+        "prerequisites": []
+      },
+      {
+        "gate_id": "GOV-GATE-FUNCTIONAL-001",
+        "kind": "workflow-job",
+        "workflow": ".github/workflows/ci.yml",
+        "job": "functional-fast",
+        "context": "functional-fast",
+        "scope": "all-pr",
+        "trigger": {
+          "mode": "unfiltered-pull-request",
+          "event": "pull_request"
+        },
+        "producer": {
+          "type": "github-actions-check",
+          "integration_id": 15368,
+          "app_slug": "github-actions"
+        },
+        "ruleset_integration_id": 15368,
+        "allowed_conclusions": [
+          "success"
+        ],
+        "timeout_minutes": 5,
+        "staleness_policy": "exact-head-and-timeout",
+        "prerequisites": [
+          "changes",
+          "functional-runtime",
+          "functional-run"
+        ],
+        "conditional_prerequisites": {
+          "functional-runtime": "needs.changes.outputs.functional == 'true'",
+          "functional-run": "needs.changes.outputs.functional == 'true'"
+        },
+        "rename": {
+          "state": "stable",
+          "previous_context": null,
+          "previous_workflow": null,
+          "previous_job": null,
+          "migration_issue": null
+        }
+      },
+      {
+        "gate_id": "GOV-GATE-PERFORMANCE-001",
+        "kind": "workflow-job",
+        "workflow": ".github/workflows/performance-api.yml",
+        "job": "gate",
+        "context": "performance-fast",
+        "scope": "all-pr",
+        "trigger": {
+          "mode": "unfiltered-pull-request",
+          "event": "pull_request"
+        },
+        "producer": {
+          "type": "github-actions-check",
+          "integration_id": 15368,
+          "app_slug": "github-actions"
+        },
+        "ruleset_integration_id": 15368,
+        "allowed_conclusions": [
+          "success"
+        ],
+        "timeout_minutes": 5,
+        "staleness_policy": "exact-head-and-timeout",
+        "prerequisites": [
+          "route",
+          "benchmark"
+        ],
+        "conditional_prerequisites": {
+          "benchmark": "needs.route.outputs.required == 'true'"
+        },
+        "rename": {
+          "state": "stable",
+          "previous_context": null,
+          "previous_workflow": null,
+          "previous_job": null,
+          "migration_issue": null
+        }
+      }
+    ]
+  },
+  "coverage": {
+    "complete": true,
+    "errors": [],
+    "scan_from": "2026-12-01T04:00:00Z",
+    "boundary_note": "Synthetic fixture contains all execution intervals."
+  },
+  "runs": [],
+  "jobs": [],
+  "check_runs": [],
+  "pull_requests": [],
+  "timeline": [],
+  "commit_pulls": [],
+  "workflow_jobs": {
+    "cccccccccccccccccccccccccccccccccccccccc": {
+      ".github/workflows/ci.yml": {
+        "build-test": "build-test",
+        "frontend-test": "frontend-test",
+        "security-scan": "security-scan",
+        "functional-fast": "functional-fast"
+      },
+      ".github/workflows/publication-readiness.yml": {
+        "publication-readiness": "publication-readiness"
+      },
+      ".github/workflows/performance-api.yml": {
+        "gate": "performance-fast"
+      }
+    }
+  }
+}

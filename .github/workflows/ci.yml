@@ -6,7 +6,7 @@ on:
     types: [checks_requested]
 
 concurrency:
-  group: pr-ci-${{ github.event.pull_request.number || github.ref }}
+  group: pr-ci-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -441,7 +441,18 @@ jobs:
       - name: Require successful build producer
         env:
           PRODUCER_RESULT: ${{ needs.dotnet-build.result }}
-        run: test "$PRODUCER_RESULT" = success
+          ROUTE_BACKEND: ${{ needs.dotnet-build.outputs.backend }}
+          ROUTE_BACKEND_EF: ${{ needs.dotnet-build.outputs.backend_ef }}
+          ROUTE_BACKEND_TESTS: ${{ needs.dotnet-build.outputs.backend_tests }}
+        run: |
+          set -euo pipefail
+          test "$PRODUCER_RESULT" = success
+          for route_key in ROUTE_BACKEND ROUTE_BACKEND_EF ROUTE_BACKEND_TESTS; do
+            case "${!route_key}" in
+              true|false) ;;
+              *) echo "::error::Missing or invalid boolean route output: $route_key"; exit 1 ;;
+            esac
+          done
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -450,7 +461,7 @@ jobs:
           persist-credentials: false
 
       - name: Skip backend checks for unrelated PR
-        if: needs.dotnet-build.outputs.backend != 'true'
+        if: needs.dotnet-build.outputs.backend == 'false'
         run: echo "No backend-relevant changes detected; build-test passes without running the backend suite."
 
       - name: Set up .NET SDK
@@ -757,7 +768,24 @@ jobs:
       - name: Require successful frontend producer
         env:
           PRODUCER_RESULT: ${{ needs.frontend-build.result }}
-        run: test "$PRODUCER_RESULT" = success
+          ROUTE_FRONTEND: ${{ needs.frontend-build.outputs.frontend }}
+          ROUTE_FRONTEND_BUILD: ${{ needs.frontend-build.outputs.frontend_build }}
+          ROUTE_FRONTEND_UNIT: ${{ needs.frontend-build.outputs.frontend_unit }}
+          ROUTE_FRONTEND_ARCHITECTURE: ${{ needs.frontend-build.outputs.frontend_architecture }}
+          ROUTE_FRONTEND_LICENSE_GUARD: ${{ needs.frontend-build.outputs.frontend_license_guard }}
+          ROUTE_FRONTEND_STORYBOOK: ${{ needs.frontend-build.outputs.frontend_storybook }}
+          ROUTE_FRONTEND_PLAYWRIGHT: ${{ needs.frontend-build.outputs.frontend_playwright }}
+        run: |
+          set -euo pipefail
+          test "$PRODUCER_RESULT" = success
+          for route_key in ROUTE_FRONTEND ROUTE_FRONTEND_BUILD ROUTE_FRONTEND_UNIT \
+            ROUTE_FRONTEND_ARCHITECTURE ROUTE_FRONTEND_LICENSE_GUARD \
+            ROUTE_FRONTEND_STORYBOOK ROUTE_FRONTEND_PLAYWRIGHT; do
+            case "${!route_key}" in
+              true|false) ;;
+              *) echo "::error::Missing or invalid boolean route output: $route_key"; exit 1 ;;
+            esac
+          done
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -797,7 +825,7 @@ jobs:
           fi
 
       - name: Skip frontend checks for unrelated changes
-        if: needs.frontend-build.outputs.frontend != 'true'
+        if: needs.frontend-build.outputs.frontend == 'false'
         run: echo "No frontend-relevant changes detected; frontend-test passes without running the frontend suite."
 
       - name: Set up Node.js
@@ -844,7 +872,17 @@ jobs:
         if: needs.frontend-build.outputs.frontend == 'true'
         run: bash scripts/ci/npm-ci-retry.sh frontend
 
+      - name: Test frontend execution evidence contracts
+        if: needs.frontend-build.outputs.frontend == 'true'
+        shell: bash
+        run: |
+          python3 -B scripts/ci/test-frontend-lane-evidence.py
+          python3 -B scripts/ci/test-frontend-execution-workflow.py
+          python3 -B scripts/ci/test-mvp-a-required-a11y-tests.py
+          node --test tests/ui/frontend-execution-evidence.node-test.mjs tests/ui/frontend-execution-reporter.node-test.mjs tests/ui/frontend-execution-collection.node-test.mjs
+
       - name: Run frontend checks in parallel
+        id: frontend-checks
         if: needs.frontend-build.outputs.frontend == 'true'
         shell: bash
         env:
@@ -855,7 +893,29 @@ jobs:
           FRONTEND_STORYBOOK: "false"
           FRONTEND_PLAYWRIGHT: ${{ needs.frontend-build.outputs.frontend_playwright }}
           COGLATAS_PLAYWRIGHT_REUSE_HOST_BUILD: "true"
+          COGLATAS_FRONTEND_EXECUTION_EVIDENCE: "1"
         run: bash scripts/ci/run-frontend-parallel.sh
+
+      - name: Validate frontend execution observations
+        id: collect-frontend-execution
+        if: always() && needs.frontend-build.outputs.frontend == 'true' && steps.frontend-checks.outcome != 'skipped'
+        env:
+          FRONTEND_BUILD: "false"
+          FRONTEND_UNIT: ${{ needs.frontend-build.outputs.frontend_unit }}
+          FRONTEND_ARCHITECTURE: ${{ needs.frontend-build.outputs.frontend_architecture }}
+          FRONTEND_LICENSE_GUARD: ${{ needs.frontend-build.outputs.frontend_license_guard }}
+          FRONTEND_STORYBOOK: "false"
+          FRONTEND_PLAYWRIGHT: ${{ needs.frontend-build.outputs.frontend_playwright }}
+        run: node scripts/ci/collect-frontend-execution.mjs
+
+      - name: Upload validated frontend execution observations
+        if: always() && steps.collect-frontend-execution.outcome == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: frontend-execution-observations
+          path: artifacts/frontend-execution-validated/*.json
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload browser artifacts on failure
         if: failure() && needs.frontend-build.outputs.frontend_playwright == 'true'
@@ -915,7 +975,22 @@ jobs:
       - name: Require successful build producer
         env:
           PRODUCER_RESULT: ${{ needs.dotnet-build.result }}
-        run: test "$PRODUCER_RESULT" = success
+          ROUTE_SECURITY: ${{ needs.dotnet-build.outputs.security }}
+          ROUTE_SECURITY_DOTNET: ${{ needs.dotnet-build.outputs.security_dotnet }}
+          ROUTE_SECURITY_COMPOSE: ${{ needs.dotnet-build.outputs.security_compose }}
+          ROUTE_SECURITY_IMAGE: ${{ needs.dotnet-build.outputs.security_image }}
+          ROUTE_AVMIG_CONTRACT: ${{ needs.dotnet-build.outputs.avmig_contract }}
+          ROUTE_AVMIG_SELFTESTS: ${{ needs.dotnet-build.outputs.avmig_selftests }}
+        run: |
+          set -euo pipefail
+          test "$PRODUCER_RESULT" = success
+          for route_key in ROUTE_SECURITY ROUTE_SECURITY_DOTNET ROUTE_SECURITY_COMPOSE \
+            ROUTE_SECURITY_IMAGE ROUTE_AVMIG_CONTRACT ROUTE_AVMIG_SELFTESTS; do
+            case "${!route_key}" in
+              true|false) ;;
+              *) echo "::error::Missing or invalid boolean route output: $route_key"; exit 1 ;;
+            esac
+          done
 
       - name: Checkout complete history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
