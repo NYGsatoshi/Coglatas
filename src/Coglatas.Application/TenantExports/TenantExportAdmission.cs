@@ -40,11 +40,11 @@ internal static class TenantExportAdmission
 
     internal sealed class Lease(Guid tenantId) : IDisposable
     {
-        private int released;
+        private int _released;
 
         public void Dispose()
         {
-            if (Interlocked.Exchange(ref released, 1) != 0)
+            if (Interlocked.Exchange(ref _released, 1) != 0)
             {
                 return;
             }
