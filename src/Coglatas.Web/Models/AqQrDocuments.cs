@@ -29,7 +29,7 @@ public static class AqQrDocuments
                 AppendCard(contents, cards[index].Title, cards[index].SurveyUrl, index, layout);
             pages.Add(contents.ToString());
         }
-        return A4PdfDocument.Create(pages);
+        return A4PdfDocument.Create(pages, includeMonospaceFont: layout == AqQrPrintLayout.Compact);
     }
 
     private static void AppendCard(StringBuilder drawing, string title, string url, int index, AqQrPrintLayout layout)
@@ -76,6 +76,16 @@ public static class AqQrDocuments
                 var text = string.Concat(line.Select(rune => rune.ToString()));
                 A4PdfDocument.AppendText(drawing, text, urlFontSize, urlLeft, urlBaseline);
                 urlBaseline -= urlLineHeight;
+            }
+        }
+        else
+        {
+            // Courier advances 4.2 points at 7 pt. Sixty characters fit in each compact column.
+            var urlBaseline = y - 15;
+            foreach (var line in url.Chunk(60))
+            {
+                A4PdfDocument.AppendMonospaceAsciiText(drawing, new string(line), 7, x, urlBaseline);
+                urlBaseline -= 9;
             }
         }
     }
