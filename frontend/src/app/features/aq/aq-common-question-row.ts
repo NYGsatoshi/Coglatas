@@ -1,4 +1,5 @@
 import { Component, input, output } from '@angular/core';
+import type { AppLocale } from '../../core/i18n/i18n.service';
 import { SurveyField } from './aq-api';
 import { AqQuestionSettingChange, AqQuestionSettings } from './aq-question-settings';
 
@@ -11,7 +12,7 @@ import { AqQuestionSettingChange, AqQuestionSettings } from './aq-question-setti
         (input)="labelChanged.emit($any($event.target).value)">
     </label>
     <ng-content />
-    <app-aq-question-settings [attr.lang]="settingsLanguage()" [field]="field()" [busy]="busy()"
+    <app-aq-question-settings [attr.lang]="settingsLanguage()" [language]="settingsLanguage()" [field]="field()" [busy]="busy()"
       (changed)="settingChanged.emit($event)" />
   `,
   styles: `
@@ -35,7 +36,7 @@ export class AqCommonQuestionRow {
   readonly label = input.required<string>();
   readonly field = input.required<SurveyField>();
   readonly busy = input(false);
-  readonly settingsLanguage = input<string | null>(null);
+  readonly settingsLanguage = input<AppLocale>('ja');
   readonly labelChanged = output<string>();
   readonly settingChanged = output<AqQuestionSettingChange>();
 }

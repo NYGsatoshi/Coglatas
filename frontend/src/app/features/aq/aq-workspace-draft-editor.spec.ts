@@ -1,4 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -9,11 +10,11 @@ describe('Workspace survey draft editor', () => {
   const path = 'forms/survey/question-draft';
   const field: SurveyField = { fieldKey: 'question', label: 'Published question', type: 'text', required: false };
 
-  function render(read: ReturnType<typeof vi.fn>, command: ReturnType<typeof vi.fn>, canPublish = false) {
+  function render(read: ReturnType<typeof vi.fn>, command: ReturnType<typeof vi.fn>, canPublish = false, locale = signal<'en' | 'ja'>('en')) {
     TestBed.configureTestingModule({
       providers: [
         { provide: AqApi, useValue: { read, command } },
-        { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en' } },
+        { provide: I18nService, useValue: { locale, localeTag: locale } },
       ],
     });
     const fixture = TestBed.createComponent(AqWorkspaceDraftEditor);
@@ -49,6 +50,27 @@ describe('Workspace survey draft editor', () => {
     expect(read).toHaveBeenCalledExactlyOnceWith(path);
     expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, { expectedVersionNo: 3, fields: [updated] });
     expect(root.textContent).toContain('Draft saved.');
+  });
+
+  it('switches question settings language without losing unsaved constraints', () => {
+    const locale = signal<'en' | 'ja'>('en');
+    const command = vi.fn();
+    const fixture = render(vi.fn().mockReturnValue(of(draft(3, field))), command, false, locale);
+    const root: HTMLElement = fixture.nativeElement;
+    const settings = root.querySelector('app-aq-question-settings')!;
+    const minimum = settings.querySelector<HTMLInputElement>('[data-setting=minLength]')!;
+    expect(settings.getAttribute('lang')).toBe('en');
+    expect(settings.textContent).toContain('Minimum length');
+
+    minimum.value = '5';
+    minimum.dispatchEvent(new Event('input'));
+    locale.set('ja');
+    fixture.detectChanges();
+
+    expect(settings.getAttribute('lang')).toBe('ja');
+    expect(settings.textContent).toContain('最小文字数');
+    expect(minimum.value).toBe('5');
+    expect(command).not.toHaveBeenCalled();
   });
 
   it('keeps local edits on conflict until the editor explicitly reloads', () => {

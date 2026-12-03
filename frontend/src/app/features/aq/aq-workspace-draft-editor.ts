@@ -79,7 +79,7 @@ const labels = {
             @for (field of fields(); track field.fieldKey; let index = $index) {
               <section class="aq-management-section">
                 <app-aq-common-question-row [label]="copy().question + ' ' + (index + 1)"
-                  [field]="field" [busy]="busy()" settingsLanguage="ja"
+                  [field]="field" [busy]="busy()" [settingsLanguage]="i18n.locale()"
                   (labelChanged)="rename(field.fieldKey, $event)" (settingChanged)="setQuestionSetting(field.fieldKey, $event)" />
               </section>
             } @empty { <p>{{ copy().empty }}</p> }
