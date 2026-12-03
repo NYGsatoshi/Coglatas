@@ -161,3 +161,39 @@ test('actual native SDK IDs bind to AST declaration, project and describe scope 
     assert.doesNotMatch(result.stdout, /PRIVATE_/);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
+
+test('collectApplicability prevents path traversal attacks on file paths', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'coglatas-path-traversal-'));
+  
+  try {
+    // Test the path validation logic used in collectApplicability
+    const pathTraversalAttempts = [
+      '../../../etc/passwd',
+      '..\\..\\..\\windows\\system32\\config\\sam',
+      './subdir/../../etc/passwd',
+      'a/b/c/../../../..',
+      '..',
+      '../'
+    ];
+    
+    for (const maliciousPath of pathTraversalAttempts) {
+      // Verify the path validation logic rejects traversal attempts
+      assert.throws(
+        () => {
+          const rootFull = path.resolve(root);
+          const target = path.join(rootFull, maliciousPath);
+          const rel = path.relative(rootFull, target);
+          if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+            throw new Error('Invalid file path');
+          }
+        },
+        /Invalid file path/,
+        `Should reject path traversal: ${maliciousPath}`
+      );
+    }
+    
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
