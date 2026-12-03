@@ -213,17 +213,20 @@ ci_parallel_wait
         self.assertEqual((self.root / "cleanup.txt").read_text(), "cleaned")
         self.assertEqual(self.receipt()["lanes"][0]["exitCode"], 143)
         self.assertGreaterEqual(self.receipt()["lanes"][0]["durationMs"], 100)
+        self.assertTrue((self.root / "temp/logs/frontend-unit.seconds").is_file())
 
     def test_duplicate_lane_start_is_rejected_before_replacing_its_log(self):
         result = self.run_library("""
-ci_parallel_start frontend-unit true
-if ci_parallel_start frontend-unit true; then duplicate=0; else duplicate=$?; fi
+ci_parallel_start frontend-unit printf 'original lane output'
+if ci_parallel_start frontend-unit printf 'replacement output'; then duplicate=0; else duplicate=$?; fi
 ci_parallel_wait
 exit "$duplicate"
 """)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Duplicate frontend evidence lane", result.stderr)
+        self.assertIn("Duplicate parallel lane name", result.stderr)
         self.assertEqual(len(self.receipt()["lanes"]), 1)
+        self.assertEqual((self.root / "temp/logs/frontend-unit.log").read_text(), "original lane output")
+        self.assertEqual(self.receipt()["lanes"][0]["exitCode"], 0)
 
     def test_unknown_lane_name_is_rejected(self):
         result = self.run_library("ci_parallel_start unexpected true\nci_parallel_wait\n")
