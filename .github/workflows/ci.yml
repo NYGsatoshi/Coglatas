@@ -445,15 +445,23 @@ jobs:
           ROUTE_BACKEND: ${{ needs.dotnet-build.outputs.backend }}
           ROUTE_BACKEND_EF: ${{ needs.dotnet-build.outputs.backend_ef }}
           ROUTE_BACKEND_TESTS: ${{ needs.dotnet-build.outputs.backend_tests }}
+          ROUTE_BACKEND_PR07B: ${{ needs.dotnet-build.outputs.backend_pr07b }}
+          ROUTE_BACKEND_PR07C: ${{ needs.dotnet-build.outputs.backend_pr07c }}
+          ROUTE_BACKEND_PR07D: ${{ needs.dotnet-build.outputs.backend_pr07d }}
         run: |
           set -euo pipefail
           test "$PRODUCER_RESULT" = success
-          for route_key in ROUTE_BACKEND ROUTE_BACKEND_EF ROUTE_BACKEND_TESTS; do
+          for route_key in ROUTE_BACKEND ROUTE_BACKEND_EF ROUTE_BACKEND_TESTS \
+            ROUTE_BACKEND_PR07B ROUTE_BACKEND_PR07C ROUTE_BACKEND_PR07D; do
             case "${!route_key}" in
               true|false) ;;
               *) echo "::error::Missing or invalid boolean route output: $route_key"; exit 1 ;;
             esac
           done
+          if [[ "$ROUTE_BACKEND_PR07B" == "true" || "$ROUTE_BACKEND_PR07C" == "true" || "$ROUTE_BACKEND_PR07D" == "true" ]]; then
+            test "$ROUTE_BACKEND" = true
+            test "$ROUTE_BACKEND_TESTS" = true
+          fi
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
