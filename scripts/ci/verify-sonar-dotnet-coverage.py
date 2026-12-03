@@ -8,6 +8,7 @@ import json
 import re
 import subprocess
 import xml.etree.ElementTree as ET
+from ci_safe_xml import parse_xml_file
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,7 +42,7 @@ def _production_file_ids(module: ET.Element, root: Path) -> dict[str, str]:
 
 def verify_report(report: Path, root: Path) -> dict:
     """Check actual sequence points, not the report's claimed summary totals."""
-    document = ET.parse(report).getroot()
+    document = parse_xml_file(report)
     if document.tag != "CoverageSession":
         raise ValueError("Expected OpenCover CoverageSession")
     production_files: set[str] = set()

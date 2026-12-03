@@ -10,6 +10,7 @@ import json
 import re
 import sys
 import xml.etree.ElementTree as ET
+from ci_safe_xml import parse_xml_file
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -152,7 +153,7 @@ def _dependency_errors(
 def _inspect_project(project: Path, root: Path) -> tuple[bool, list[str]]:
     rel = project.relative_to(root).as_posix()
     try:
-        xml = ET.parse(project).getroot()
+        xml = parse_xml_file(project)
     except (OSError, ET.ParseError) as exc:
         return False, [f"{rel}: invalid project XML: {exc}"]
 
