@@ -743,13 +743,24 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
             var original = await GetDataAsync(guest, publicRoute);
             var originalDigest = original.GetProperty("schemaDigest").GetString();
-            await host.LoginAsync();
             await GrantAuthoringAsync(database, host, project, editOnly: true);
+            await using (var membershipDb = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var membership = await membershipDb.ProjectMembers.SingleAsync(member =>
+                    member.ProjectId == project.Id && member.UserId == host.Actor.Id);
+                membership.Role = ProjectRole.Contributor;
+                await membershipDb.SaveChangesAsync();
+            }
+            await host.LoginAsync();
 
             var fields = new[]
             {
                 new { fieldKey = "target-comment", label = "Presentation comment", type = "text", required = false }
             };
+            var commonDraftRoute = $"{Core}/forms/{survey.Definition.Id:D}/question-draft";
+            using (var commonSave = await SendAsync(host.Client, HttpMethod.Put, commonDraftRoute, new { expectedVersionNo = 0, fields }))
+                Assert.Equal(HttpStatusCode.NotFound, commonSave.StatusCode);
+
             using var save = await SendAsync(host.Client, HttpMethod.Put, draftRoute, new { expectedVersionNo = 0, fields });
             var draft = (await ReadAsync(save, HttpStatusCode.OK)).GetProperty("data");
             var reviewedRevision = draft.GetProperty("revision").GetInt64();
