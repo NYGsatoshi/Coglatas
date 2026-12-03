@@ -398,6 +398,25 @@ public sealed class ProjectKanbanServiceTests
         Assert.Empty(fixture.Invalidations.ProjectChanges);
     }
 
+    [Fact]
+    public async Task ViewerWhoCreatedOrIsAssignedTaskCannotMoveIt()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var todo = fixture.Stage(TaskStageCategory.Todo);
+        var active = fixture.Stage(TaskStageCategory.InProgress);
+        var task = await fixture.AddTaskAsync("Viewer owned", todo, 1000, assignee: fixture.Actor, creator: fixture.Actor);
+        fixture.Authorization.ManageAllowed = false;
+        fixture.Authorization.UpdateAllowed = false;
+        var board = await fixture.DefinitionAsync();
+
+        var result = await fixture.Service.MoveAsync(task.Id, new(active.Id, null, null, task.VersionNo, board.VersionNo));
+
+        Assert.StartsWith("KANBAN_FORBIDDEN|", result.Error);
+        Assert.Empty(fixture.Audit.Entries);
+        Assert.Empty(fixture.Invalidations.TaskChanges);
+        Assert.Equal(todo.Id, (await fixture.Context.TaskItems.SingleAsync(item => item.Id == task.Id)).WorkflowStageId);
+    }
+
     [Theory]
     [InlineData(TaskCommandSaveResult.ConcurrencyConflict)]
     [InlineData(TaskCommandSaveResult.UniqueConflict)]
@@ -489,6 +508,7 @@ public sealed class ProjectKanbanServiceTests
                 projectRepository,
                 kanbanRepository,
                 authorization,
+                authorization,
                 new FakeCurrentUser(actor.Id),
                 clock,
                 new UtcTimeZoneResolver(),
@@ -505,6 +525,7 @@ public sealed class ProjectKanbanServiceTests
         public ProjectKanbanService ServiceWith(ITaskCommandUnitOfWork unitOfWork) => new(
             new ProjectRepository(Context),
             new ProjectKanbanRepository(Context),
+            Authorization,
             Authorization,
             new FakeCurrentUser(Actor),
             Clock,
@@ -556,13 +577,20 @@ public sealed class ProjectKanbanServiceTests
         public ValueTask DisposeAsync() => Context.DisposeAsync();
     }
 
-    private sealed class FakeAuthorization : IProjectAuthorizationService
+    private sealed class FakeAuthorization : IProjectAuthorizationService, ITaskAuthorizationService
     {
         public bool ViewAllowed { get; set; } = true;
         public bool ManageAllowed { get; set; } = true;
+        public bool UpdateAllowed { get; set; } = true;
         public Task<bool> CanViewProject(Guid userId, Guid projectId, CancellationToken cancellationToken = default) => Task.FromResult(ViewAllowed);
         public Task<bool> CanManageProject(Guid userId, Guid projectId, CancellationToken cancellationToken = default) => Task.FromResult(ManageAllowed);
         public Task<bool> CanCreateProject(Guid userId, Guid workspaceId, Guid groupId, CancellationToken cancellationToken = default) => Task.FromResult(ManageAllowed);
+        public Task<bool> CanCreateTask(Guid userId, Guid projectId, CancellationToken cancellationToken = default) => Task.FromResult(UpdateAllowed);
+        public Task<bool> CanUpdateTask(Guid userId, Guid taskItemId, CancellationToken cancellationToken = default) => Task.FromResult(UpdateAllowed);
+        public Task<bool> CanAssignTask(Guid userId, Guid taskItemId, CancellationToken cancellationToken = default) => Task.FromResult(ManageAllowed);
+        public Task<bool> CanDeleteTask(Guid userId, Guid taskItemId, CancellationToken cancellationToken = default) => Task.FromResult(ManageAllowed);
+        public Task<bool> CanReviewTask(Guid userId, Guid taskItemId, CancellationToken cancellationToken = default) => Task.FromResult(UpdateAllowed);
+        public Task<bool> CanOverrideTaskReview(Guid userId, Guid taskItemId, CancellationToken cancellationToken = default) => Task.FromResult(ManageAllowed);
     }
     private sealed class FakeCurrentUser(Guid id) : ICurrentUser
     {
