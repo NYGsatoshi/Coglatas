@@ -418,7 +418,7 @@ class CaptureInvocationProcessTests(unittest.TestCase):
         source = Path(__file__).resolve().parent
         scripts = root / "scripts/ci"
         scripts.mkdir(parents=True)
-        for name in ("sec_arch_evidence.py", "sec_arch_assembly_binding.py", "sec_arch_http_theory_cases.py"):
+        for name in ("sec_arch_evidence.py", "sec_arch_assembly_binding.py", "sec_arch_http_theory_cases.py", "ci_safe_xml.py"):
             shutil.copyfile(source / name, scripts / name)
         (root / ".gitignore").write_text("artifacts/\n**/bin/\n", encoding="utf-8")
         for arguments in (("init",), ("config", "user.email", "capture@example.invalid"),
