@@ -109,6 +109,14 @@ public sealed class FieldAccessPolicySnapshot
                _allowedRestrictedFields.Contains(NormalizeFieldName(fieldName));
     }
 
+    /// <summary>
+    /// Reports whether the caller explicitly delegated a named field or capability
+    /// to this snapshot. Absence means the field must not cross the boundary.
+    /// </summary>
+    public bool IsExplicitlyGranted(string fieldName) =>
+        !string.IsNullOrWhiteSpace(fieldName) &&
+        _allowedRestrictedFields.Contains(NormalizeFieldName(fieldName));
+
     private static string NormalizeFieldName(string name) =>
         name.Replace("_", string.Empty, StringComparison.Ordinal)
             .Replace("-", string.Empty, StringComparison.Ordinal)
