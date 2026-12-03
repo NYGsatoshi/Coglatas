@@ -10,6 +10,7 @@ import re
 import stat
 import sys
 import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as DefusedET
 
 MAX_BYTES = 4 * 1024 * 1024
 NAMESPACE = '{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}'
@@ -59,7 +60,7 @@ def verify(raw: bytes, source_sha: str, run_id: str, attempt: int) -> dict:
         raise ArchitectureEvidenceError('TRX_ENCODING') from exc
     require(b'<!DOCTYPE' not in raw.upper() and b'<!ENTITY' not in raw.upper(), 'TRX_DTD')
     try:
-        root = ET.fromstring(raw)
+        root = DefusedET.fromstring(raw)
     except (ET.ParseError, RecursionError) as exc:
         raise ArchitectureEvidenceError('TRX_XML') from exc
     require(root.tag == NAMESPACE + 'TestRun', 'TRX_ROOT')
