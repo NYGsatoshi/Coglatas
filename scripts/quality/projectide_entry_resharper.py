@@ -12,6 +12,7 @@ import sys
 from typing import Collection
 from urllib.parse import unquote
 import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as DefusedET
 
 ROOT = Path(__file__).resolve().parents[2]
 ENTRY_SOURCE_PREFIX = "tests/Coglatas.ProjectIde.Entry.Tests/"
@@ -65,7 +66,7 @@ def validate_report(path: Path, root: Path, revision: str) -> dict:
 
 def has_integrated_entry(root: Path) -> bool:
     return any(element.get("Path") == PROJECT
-               for element in ET.parse(root / "Coglatas.slnx").iter("Project"))
+               for element in DefusedET.parse(root / "Coglatas.slnx").iter("Project"))
 
 
 def entry_source_witnesses(changed: Collection[str]) -> list[str]:
@@ -129,8 +130,8 @@ def prepare(args) -> None:
     for path in (".editorconfig", "global.json", "Coglatas.slnx.DotSettings"):
         if git(ROOT, "ls-tree", "HEAD", "--", path) != git(target, "ls-tree", "HEAD", "--", path):
             raise ValueError("Composition changed shared inspection settings")
-    baseline = ET.parse(ROOT / "Coglatas.slnx")
-    solution = ET.parse(target / "Coglatas.slnx")
+    baseline = DefusedET.parse(ROOT / "Coglatas.slnx")
+    solution = DefusedET.parse(target / "Coglatas.slnx")
     if not {p.get("Path") for p in baseline.iter("Project")} <= {p.get("Path") for p in solution.iter("Project")}:
         raise ValueError("Composition lost ordinary solution projects")
     receipt = dict(productHead=PRODUCT, testHead=head, reusedTestHead=REUSED_HEAD,

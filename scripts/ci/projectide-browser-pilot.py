@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as DefusedET
 from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
@@ -342,7 +343,7 @@ def reconcile(root):
         actual = attempts_for_shard(selected, inventory(raw))
         if receipt["cases"] != actual or raw["errors"]:
             raise ValueError(f"Raw Playwright report differs from the receipt or has runner errors: {name}")
-        verify_junit_coverage(ET.fromstring(reports["junit"]), selected)
+        verify_junit_coverage(DefusedET.fromstring(reports["junit"]), selected)
         rows.extend(actual)
         shard_evidence[name] = {kind: sha256(data) for kind, data in reports.items()}
     verify_partition(set(canonical), shared, shard_ids)
