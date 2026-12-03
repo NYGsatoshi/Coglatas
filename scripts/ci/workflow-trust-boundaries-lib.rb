@@ -152,6 +152,55 @@ class WorkflowTrustValidator
   end
 
   def load_policy
+    joined = File.expand_path(File.join(root, 'governance/policy.json'))
+    if !joined.start_with?(File.expand_path(root) + File::SEPARATOR)
+      raise "Invalid path: path traversal detected in governance/policy.json"
+    end
+    JSON.parse(Pathname.new(joined).read(encoding: 'UTF-8'))
+  end
+  UNTRUSTED_EVENTS = Set['pull_request', 'pull_request_review'].freeze
+  PRIVILEGED_EVENTS = Set['workflow_run', 'workflow_dispatch', 'push', 'release'].freeze
+  SECRET_EXPR = /\$\{\{[^}]*\bsecrets\./i
+  PR_HEAD_EXPR = /\$\{\{[^}]*\b(?:github\.event\.pull_request\.head|github\.head_ref)\b/i
+  WORKFLOW_RUN_HEAD_EXPR = /\$\{\{[^}]*\bgithub\.event\.workflow_run\.(?:head_sha|head_branch)\b/i
+  DYNAMIC_EXPR = /\$\{\{/
+  ARTIFACT_DOWNLOAD_ACTION = %r{(?:^|/)(?:download-artifact|action-download-artifact)@}i
+
+  attr_reader :root, :findings
+
+  def initialize(root)
+    @root = Pathname.new(root)
+    @findings = []
+    @documents = {}
+    @allowlist = []
+  end
+
+  def validate
+    policy = load_policy
+    load_allowlist(policy)
+    paths = Dir[root.join(WORKFLOW_GLOB).to_s].sort.map { |p| Pathname.new(p) }
+    if paths.empty?
+      add(CONTROL_TRUST, '.github/workflows', 1, 'no workflow YAML files found; validation is fail-closed')
+      return findings
+    end
+
+    paths.each { |path| load_document(path) }
+    @untrusted_workflows = untrusted_workflow_paths(local_reusable_callees)
+    @documents.each { |relative, document| validate_workflow(relative, document) }
+    validate_allowlist_usage
+    findings.sort_by! { |f| [f.path, f.line, f.control_id, f.message] }
+  rescue Errno::ENOENT, JSON::ParserError => e
+    add(CONTROL_TRUST, 'governance/policy.json', 1, "cannot load governance policy: #{e.message}")
+    findings
+  end
+
+  private
+
+  def add(control_id, path, line, message)
+    findings << Finding.new(control_id: control_id, path: path.to_s, line: line || 1, message: message)
+  end
+
+  def load_policy
     JSON.parse(root.join('governance/policy.json').read(encoding: 'UTF-8'))
   end
 
