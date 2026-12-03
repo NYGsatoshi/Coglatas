@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { analyzeSpec, buildApplicability, verifySourceAnchors, collectApplicability, verifyCleanCheckout } from '../../scripts/ci/playwright-source-applicability.mjs';
+import { analyzeSpec, buildApplicability, verifySourceAnchors, collectApplicability, verifyCleanCheckout, BASELINE } from '../../scripts/ci/playwright-source-applicability.mjs';
+
+import { extractStaticSpecFiles } from '../../scripts/ci/qualify-playwright-full-source-list.mjs';
 
 const sourceSha = 'a'.repeat(40), configuredProjects = ['chromium-desktop', 'chromium-mobile'];
 const source = `import { test } from '@playwright/test';
@@ -162,38 +164,32 @@ test('actual native SDK IDs bind to AST declaration, project and describe scope 
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-test('collectApplicability prevents path traversal attacks on file paths', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'coglatas-path-traversal-'));
-  
-  try {
-    // Test the path validation logic used in collectApplicability
-    const pathTraversalAttempts = [
-      '../../../etc/passwd',
-      '..\\..\\..\\windows\\system32\\config\\sam',
-      './subdir/../../etc/passwd',
-      'a/b/c/../../../..',
-      '..',
-      '../'
-    ];
-    
-    for (const maliciousPath of pathTraversalAttempts) {
-      // Verify the path validation logic rejects traversal attempts
-      assert.throws(
-        () => {
-          const rootFull = path.resolve(root);
-          const target = path.join(rootFull, maliciousPath);
-          const rel = path.relative(rootFull, target);
-          if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-            throw new Error('Invalid file path');
-          }
-        },
-        /Invalid file path/,
-        `Should reject path traversal: ${maliciousPath}`
-      );
-    }
-    
-  } finally {
-    rmSync(root, { recursive: true, force: true });
+test('static source selection rejects malformed paths before collecting files', () => {
+  // This immutable runner is the source applicability verifier's canonical
+  // anchor. Exercise the actual selection parser, not a copied path predicate.
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const result = spawnSync('git', ['show', BASELINE + ':tests/ui/run-angular-playwright.mjs'], {
+    cwd: root, encoding: 'utf8', timeout: 15000, maxBuffer: 65536
+  });
+  assert.equal(result.status, 0, 'Canonical source anchor could not be read');
+  const selected = extractStaticSpecFiles(result.stdout);
+  assert.equal(selected.length, 24);
+  assert.equal(new Set(selected).size, 24);
+  const literal = "'" + selected[0] + "'";
+  assert.ok(result.stdout.includes(literal));
+  for (const invalid of [
+    '../../outside-fixture.spec.ts',
+    '..\\..\\outside-fixture.spec.ts',
+    './subdir/../../outside-fixture.spec.ts',
+    'a/b/c/../../../..',
+    '..',
+    '../'
+  ]) {
+    const candidate = result.stdout.replace(literal, "'" + invalid + "'");
+    assert.notEqual(candidate, result.stdout);
+    assert.throws(
+      () => extractStaticSpecFiles(candidate),
+      /DISCOVERY_REFUSED:INVALID_STATIC_SELECTION/
+    );
   }
 });
-
