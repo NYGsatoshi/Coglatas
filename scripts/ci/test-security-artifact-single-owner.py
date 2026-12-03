@@ -14,6 +14,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/ci.yml"
 UPLOAD = "        uses: actions/upload-artifact@"
+SECURITY_RUNTIME_CONDITION = "needs.dotnet-build.outputs.security_compose == 'true'"
+CANONICAL_CONDITION = "always() && " + SECURITY_RUNTIME_CONDITION
 
 
 def security_uploads(document: str) -> dict[str, tuple[str, tuple[str, ...], str]]:
@@ -107,13 +109,16 @@ def validate(document: str) -> None:
     if set(evidence).intersection(diagnostics):
         raise ValueError("Overlapping canonical evidence and failure report uploads")
     # An always() substring is insufficient: always() && false is not evidence.
-    # Preserve the existing PR scope route and non-PR behavior exactly.
-    canonical_condition = (
-        "always() && (github.event_name != 'pull_request' || "
-        "needs.dotnet-build.outputs.security_compose == 'true')"
+    # Both PR and merge-group validation route runtime work through the same
+    # producer flag. Evidence stays mandatory whenever that lane is selected.
+    runtime_steps = re.findall(
+        r"(?m)^      - name: Run isolated security runtime lanes in parallel\n"
+        r"(?:(?:        [^\n]+)\n)*?        if: ([^\n]+)$", document
     )
+    if runtime_steps != [SECURITY_RUNTIME_CONDITION]:
+        raise ValueError("Security runtime selection must match the canonical evidence route")
     missing_policy = re.findall(r"(?m)^          if-no-files-found: ([^\r\n]+)$", sec_step)
-    if step_condition(sec_step) != canonical_condition or missing_policy != ["error"]:
+    if step_condition(sec_step) != CANONICAL_CONDITION or missing_policy != ["error"]:
         raise ValueError("Canonical Security evidence must remain mandatory and fail closed")
     advisory_continue = re.findall(r"(?m)^        continue-on-error: ([^\r\n]+)$", report_step)
     if step_condition(report_step) != "failure()" or advisory_continue != ["true"]:
@@ -167,10 +172,11 @@ class SecurityArtifactOwnershipTests(unittest.TestCase):
     def test_disabled_canonical_publication_fails_closed(self):
         original = (
             "      - name: Upload SEC-06 sanitized ZAP evidence\n"
-            "        if: always() && (github.event_name != 'pull_request' || "
-            "needs.dotnet-build.outputs.security_compose == 'true')"
+            "        if: " + CANONICAL_CONDITION
         )
-        for invalid in ("always() && false", "always()", "success()"):
+        for invalid in ("always() && false", "always()", "success()",
+                        "always() && (github.event_name != 'pull_request' || "
+                        + SECURITY_RUNTIME_CONDITION + ")"):
             with self.subTest(condition=invalid):
                 mutated = self.source.replace(
                     original, "      - name: Upload SEC-06 sanitized ZAP evidence\n"
@@ -179,6 +185,20 @@ class SecurityArtifactOwnershipTests(unittest.TestCase):
                 self.assertNotEqual(mutated, self.source)
                 with self.assertRaisesRegex(ValueError, "fail closed"):
                     validate(mutated)
+
+    def test_runtime_and_upload_must_use_the_same_selection(self):
+        original = (
+            "      - name: Run isolated security runtime lanes in parallel\n"
+            "        id: security-runtime-lanes\n"
+            "        if: " + SECURITY_RUNTIME_CONDITION
+        )
+        for invalid in ("always()", "false", "success()"):
+            with self.subTest(condition=invalid):
+                changed = self.source.replace(original, original.replace(
+                    SECURITY_RUNTIME_CONDITION, invalid), 1)
+                self.assertNotEqual(changed, self.source)
+                with self.assertRaisesRegex(ValueError, "runtime selection"):
+                    validate(changed)
 
     def test_disabled_failure_diagnostic_publication_fails_closed(self):
         original = "      - name: Upload security reports on failure\n        if: failure()"
@@ -195,8 +215,7 @@ class SecurityArtifactOwnershipTests(unittest.TestCase):
     def test_canonical_missing_condition_fails_closed(self):
         original = (
             "      - name: Upload SEC-06 sanitized ZAP evidence\n"
-            "        if: always() && (github.event_name != 'pull_request' || "
-            "needs.dotnet-build.outputs.security_compose == 'true')"
+            "        if: " + CANONICAL_CONDITION
         )
         mutated = self.source.replace(original, "      - name: Upload SEC-06 sanitized ZAP evidence", 1)
         self.assertNotEqual(mutated, self.source)
