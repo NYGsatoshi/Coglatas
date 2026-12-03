@@ -179,6 +179,8 @@ def audit(document: dict[str, Any]) -> dict[str, Any]:
 
 def command(args: argparse.Namespace) -> None:
     report = audit(read_sbom(Path(args.sbom).resolve()))
+    if ".." in args.out:
+        raise Exception("Invalid file path")
     output = Path(args.out).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
