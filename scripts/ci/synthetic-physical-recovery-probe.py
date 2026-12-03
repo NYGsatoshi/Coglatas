@@ -55,8 +55,8 @@ DOCKER = ["docker", "--host=unix:///var/run/docker.sock"]
 # mount namespace, then drop every capability and set no_new_privs before executing the command.
 APPLICATION_ISOLATION = [
     "unshare", "--user", "--map-root-user", "--mount", "--", "sh", "-c",
-    'mount --bind /dev/null /run/docker.sock && exec setpriv --no-new-privs '
-    '--bounding-set=-all --inh-caps=-all "$@"', "sh",
+    ('mount --bind /dev/null /run/docker.sock && exec setpriv --no-new-privs '
+     + '--bounding-set=-all --inh-caps=-all "$@"'), "sh",
 ]
 
 
