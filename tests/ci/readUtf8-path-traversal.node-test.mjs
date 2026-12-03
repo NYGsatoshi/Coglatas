@@ -5,144 +5,76 @@ import path from 'node:path';
 import test from 'node:test';
 
 import {
+  loadOsPortabilityContract,
   verifyRepositoryOsPortability
 } from '../../scripts/ci/os-portability-contract.mjs';
 
-// Helper to create a base contract for testing
-function createBaseContract(workflowPath) {
-  return {
-    schemaVersion: 1,
-    name: 'os-portability',
-    issue: 590,
-    workflow: workflowPath,
-    matrix: ['ubuntu-latest', 'windows-latest', 'macos-latest'],
-    toolchain: {
-      dotnetGlobalJson: 'global.json',
-      nodeMajor: 22,
-      npmVersion: '10.9.2',
-      packageManagerManifests: []
-    },
-    dependencyRoots: ['.', 'coglatas-frontend'],
-    dotnet: {
-      solution: 'Coglatas.slnx',
-      configuration: 'Release',
-      testFilter: 'Portability=CrossPlatform',
-      minimumTests: 25,
-      trait: { name: 'Portability', value: 'CrossPlatform' },
-      testClasses: []
-    },
-    frontend: {
-      workspace: 'coglatas-frontend',
-      buildScript: 'build',
-      helperScripts: ['lint']
-    },
-    compatCritical: {
-      contract: 'contract.json',
-      profile: 'os-portability',
-      executeBrowserInMatrix: false
-    },
-    boundaries: {
-      realBrowser: { matrixMode: 'excluded', ownerIssue: 587 },
-      databaseIntegration: { matrixMode: 'excluded', ownerWorkflow: '.github/workflows/ci.yml' },
-      docker: { matrixMode: 'excluded', ownerWorkflow: '.github/workflows/ci.yml' }
-    },
-    assumptions: [
-      { id: 'shell', matrixHandling: 'portable', enforcement: 'test' }
-    ]
-  };
-}
-
-test('readUtf8 prevents path traversal attacks with various exploit patterns', async () => {
-  const testDir = await mkdtemp(path.join(os.homedir(), 'coglatas-path-traversal-'));
-  const maliciousContract = path.join(testDir, 'malicious.contract.json');
-  
+// Use the real contract to ensure each rejection is caused by its selected
+// path field, not by unrelated missing or outdated contract fields.
+test('OS portability rejects malformed workflow paths at the repository boundary', async () => {
+  const original = await loadOsPortabilityContract();
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'coglatas-path-fixture-'));
   try {
-    // Test various path traversal exploit patterns
-    const exploitPatterns = [
-      { path: '../../../etc/passwd', desc: 'Unix parent directory traversal' },
-      { path: '/etc/passwd', desc: 'absolute Unix path' },
-      { path: '..\\..\\..\\windows\\system32\\config\\sam', desc: 'Windows parent directory traversal' },
-      { path: '../.\\/../etc/passwd', desc: 'mixed path separators' },
-      { path: './subdir/../../etc/passwd', desc: 'relative then parent traversal' },
-      { path: 'a/b/c/../../../..', desc: 'multiple parent traversals' },
-      { path: '..', desc: 'bare parent directory' },
-      { path: '../', desc: 'parent directory with trailing slash' }
+    const contractPath = path.join(directory, 'candidate.json');
+    const invalidPaths = [
+      '../../outside-fixture.yml',
+      path.resolve(directory, 'outside-fixture.yml'),
+      '..\\..\\outside-fixture.yml',
+      '../.\\/../outside-fixture.yml',
+      './subdir/../../outside-fixture.yml',
+      'a/b/c/../../../..',
+      '..',
+      '../'
     ];
-    
-    for (const { path: exploitPath, desc } of exploitPatterns) {
-      const contract = createBaseContract(exploitPath);
-      await writeFile(maliciousContract, JSON.stringify(contract), 'utf8');
-      
+    for (const workflow of invalidPaths) {
+      const candidate = { ...original, workflow };
+      await writeFile(contractPath, JSON.stringify(candidate), 'utf8');
       await assert.rejects(
-        () => verifyRepositoryOsPortability(testDir, { contractPath: maliciousContract }),
-        /Invalid file path|normalized repository-relative path/u,
-        `Should reject ${desc}: ${exploitPath}`
+        () => verifyRepositoryOsPortability(process.cwd(), { contractPath }),
+        /workflow must be a normalized repository-relative path/u
       );
     }
-    
   } finally {
-    await rm(testDir, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true });
   }
 });
 
-test('readUtf8 rejects path traversal in different contract fields', async () => {
-  const testDir = await mkdtemp(path.join(os.homedir(), 'coglatas-field-traversal-'));
-  const maliciousContract = path.join(testDir, 'field.contract.json');
-  
+test('OS portability rejects invalid nested contract paths', async () => {
+  const original = await loadOsPortabilityContract();
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'coglatas-field-fixture-'));
   try {
-    // Test path traversal in different contract fields
-    const fieldTests = [
-      { field: 'toolchain.dotnetGlobalJson', value: '../global.json', desc: 'toolchain path' },
-      { field: 'dotnet.solution', value: '../../solution.slnx', desc: 'solution path' }
-    ];
-    
-    for (const { field, value, desc } of fieldTests) {
-      const contract = createBaseContract('.github/workflows/valid.yml');
-      const parts = field.split('.');
-      if (parts.length === 2) {
-        contract[parts[0]][parts[1]] = value;
-      }
-      
-      await writeFile(maliciousContract, JSON.stringify(contract), 'utf8');
-      
+    const contractPath = path.join(directory, 'candidate.json');
+    for (const [section, field, value] of [
+      ['toolchain', 'dotnetGlobalJson', '../global.json'],
+      ['dotnet', 'solution', '../../outside-fixture.slnx']
+    ]) {
+      const candidate = structuredClone(original);
+      candidate[section][field] = value;
+      await writeFile(contractPath, JSON.stringify(candidate), 'utf8');
       await assert.rejects(
-        () => verifyRepositoryOsPortability(testDir, { contractPath: maliciousContract }),
-        /Invalid file path|normalized repository-relative path/u,
-        `Should reject path traversal in ${desc}`
+        () => verifyRepositoryOsPortability(process.cwd(), { contractPath }),
+        error => error instanceof Error &&
+          error.message.startsWith(section + '.' + field + ' must be a normalized repository-relative path:')
       );
     }
-    
   } finally {
-    await rm(testDir, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true });
   }
 });
 
-test('readUtf8 allows valid relative paths within repository', async () => {
-  const testDir = await mkdtemp(path.join(os.homedir(), 'coglatas-valid-paths-'));
-  
+test('OS portability accepts the real source-resolvable relative paths', async () => {
+  const original = await loadOsPortabilityContract();
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'coglatas-valid-fixture-'));
   try {
-    // Create minimal valid structure
-    await writeFile(path.join(testDir, 'global.json'), JSON.stringify({
-      sdk: { version: '9.0.101', rollForward: 'disable', allowPrerelease: false }
-    }), 'utf8');
-    
-    await writeFile(path.join(testDir, 'Coglatas.slnx'), '<Solution />', 'utf8');
-    
-    const validContract = createBaseContract('.github/workflows/os-portability.yml');
-    const contractPath = path.join(testDir, 'test.contract.json');
-    await writeFile(contractPath, JSON.stringify(validContract), 'utf8');
-    
-    // This should NOT throw with "Invalid file path" - valid relative paths should be allowed
-    // Note: Will fail for other reasons (missing files) but NOT for path traversal
-    try {
-      await verifyRepositoryOsPortability(testDir, { contractPath });
-    } catch (error) {
-      // Ensure the error is NOT about invalid file path (path traversal)
-      assert.doesNotMatch(error.message, /Invalid file path/u, 
-        'Valid relative paths should not trigger path traversal protection');
-    }
-    
+    const contractPath = path.join(directory, 'candidate.json');
+    await writeFile(contractPath, JSON.stringify(original), 'utf8');
+    const result = await verifyRepositoryOsPortability(process.cwd(), { contractPath });
+    assert.deepEqual(result.matrix, original.matrix);
+    assert.equal(result.portableTestClasses, original.dotnet.testClasses.length);
+    assert.equal(result.minimumDotnetTests, original.dotnet.minimumTests);
+    assert.ok(result.trackedPaths > 0);
+    assert.equal(result.runtimeValidated, false);
   } finally {
-    await rm(testDir, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true });
   }
 });
