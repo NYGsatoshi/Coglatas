@@ -17,9 +17,9 @@ public sealed class LoginSourceThrottle
 {
     private const int MaxTrackedKeys = 20_000;
 
-    private readonly AuthSecurityOptions options;
-    private readonly TimeProvider timeProvider;
-    private readonly ConcurrentDictionary<string, Entry> entries = new(StringComparer.Ordinal);
+    private readonly AuthSecurityOptions _options;
+    private readonly TimeProvider _timeProvider;
+    private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
 
     public LoginSourceThrottle(AuthSecurityOptions options)
         : this(options, TimeProvider.System)
@@ -28,28 +28,28 @@ public sealed class LoginSourceThrottle
 
     internal LoginSourceThrottle(AuthSecurityOptions options, TimeProvider timeProvider)
     {
-        this.options = options;
-        this.timeProvider = timeProvider;
+        _options = options;
+        _timeProvider = timeProvider;
     }
 
     public bool IsBlocked(string source, string? email)
     {
-        if (!options.LoginLockoutEnabled || !TryCreateKey(source, email, out var key))
+        if (!_options.LoginLockoutEnabled || !TryCreateKey(source, email, out var key))
         {
             return false;
         }
 
-        if (!entries.TryGetValue(key, out var entry))
+        if (!_entries.TryGetValue(key, out var entry))
         {
             return false;
         }
 
-        var now = timeProvider.GetUtcNow();
+        var now = _timeProvider.GetUtcNow();
         lock (entry)
         {
             if (entry.ExpiresAt <= now)
             {
-                entries.TryRemove(new KeyValuePair<string, Entry>(key, entry));
+                _entries.TryRemove(new KeyValuePair<string, Entry>(key, entry));
                 return false;
             }
 
@@ -59,19 +59,19 @@ public sealed class LoginSourceThrottle
 
     public void RecordFailure(string source, string? email)
     {
-        if (!options.LoginLockoutEnabled || !TryCreateKey(source, email, out var key))
+        if (!_options.LoginLockoutEnabled || !TryCreateKey(source, email, out var key))
         {
             return;
         }
 
-        var now = timeProvider.GetUtcNow();
-        var maxAttempts = Math.Max(1, options.MaxFailedLoginAttempts);
-        var duration = TimeSpan.FromMinutes(Math.Max(1, options.LoginLockoutDurationMinutes));
+        var now = _timeProvider.GetUtcNow();
+        var maxAttempts = Math.Max(1, _options.MaxFailedLoginAttempts);
+        var duration = TimeSpan.FromMinutes(Math.Max(1, _options.LoginLockoutDurationMinutes));
 
-        if (entries.Count >= MaxTrackedKeys)
+        if (_entries.Count >= MaxTrackedKeys)
         {
             PurgeExpired(now);
-            if (entries.Count >= MaxTrackedKeys && !entries.ContainsKey(key))
+            if (_entries.Count >= MaxTrackedKeys && !_entries.ContainsKey(key))
             {
                 // Fail open on table exhaustion; the per-source rate limiter still applies.
                 return;
@@ -80,10 +80,10 @@ public sealed class LoginSourceThrottle
 
         while (true)
         {
-            var entry = entries.GetOrAdd(key, _ => new Entry(now + duration));
+            var entry = _entries.GetOrAdd(key, _ => new Entry(now + duration));
             lock (entry)
             {
-                if (!entries.TryGetValue(key, out var current) || !ReferenceEquals(current, entry))
+                if (!_entries.TryGetValue(key, out var current) || !ReferenceEquals(current, entry))
                 {
                     continue;
                 }
@@ -111,17 +111,17 @@ public sealed class LoginSourceThrottle
     {
         if (TryCreateKey(source, email, out var key))
         {
-            entries.TryRemove(key, out _);
+            _entries.TryRemove(key, out _);
         }
     }
 
     private void PurgeExpired(DateTimeOffset now)
     {
-        foreach (var pair in entries)
+        foreach (var pair in _entries)
         {
             if (pair.Value.ExpiresAt <= now)
             {
-                entries.TryRemove(pair);
+                _entries.TryRemove(pair);
             }
         }
     }
