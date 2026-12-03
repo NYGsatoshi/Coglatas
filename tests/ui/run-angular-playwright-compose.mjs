@@ -36,11 +36,29 @@ const requestedProjectName =
   ].join('-');
 
 const projectName = sanitizeProjectName(requestedProjectName);
-const npmCacheVolume = sanitizeProjectName(
-  process.env.PLAYWRIGHT_NPM_CACHE_VOLUME || 'coglatas-playwright-npm-cache-node24-v1',
+
+// Match the host checkout owner on POSIX; Docker Desktop uses the image
+// default when the host does not expose POSIX IDs.
+const uid = typeof process.getuid === 'function' ? process.getuid() : 1000;
+const gid = typeof process.getgid === 'function' ? process.getgid() : 1000;
+if (!Number.isSafeInteger(uid) || !Number.isSafeInteger(gid) || uid <= 0 || gid <= 0) {
+  console.error('The Playwright runner requires a non-root UID and GID.');
+  process.exit(1);
+}
+process.env.COGLATAS_PLAYWRIGHT_UID = String(uid);
+process.env.COGLATAS_PLAYWRIGHT_GID = String(gid);
+
+// Never reuse a legacy root-owned cache volume as a non-root user. Preserve
+// existing volumes and share only caches with the same numeric ownership.
+const cacheName = value => {
+  const suffix = '-nonroot-' + uid + '-' + gid + '-v2';
+  return sanitizeProjectName(value).slice(0, 63 - suffix.length).replace(/-+$/, '') + suffix;
+};
+const npmCacheVolume = cacheName(
+  process.env.PLAYWRIGHT_NPM_CACHE_VOLUME || 'coglatas-playwright-npm-cache-node24',
 );
-const angularCacheVolume = sanitizeProjectName(
-  process.env.PLAYWRIGHT_ANGULAR_CACHE_VOLUME || 'coglatas-playwright-angular-cache-node24-v1',
+const angularCacheVolume = cacheName(
+  process.env.PLAYWRIGHT_ANGULAR_CACHE_VOLUME || 'coglatas-playwright-angular-cache-node24',
 );
 
 process.env.PLAYWRIGHT_NPM_CACHE_VOLUME = npmCacheVolume;
