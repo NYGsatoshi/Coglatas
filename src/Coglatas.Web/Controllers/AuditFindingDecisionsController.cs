@@ -51,7 +51,6 @@ public sealed class AuditFindingDecisionsController(IAuditFindingDecisionService
             "AuthenticationRequired" => StatusCodes.Status401Unauthorized,
             "CapabilityDenied" or "TenantMembershipRequired" => StatusCodes.Status403Forbidden,
             "FindingNotFound" => StatusCodes.Status404NotFound,
-            "ReasonRequired" or "ValidationFailed" => StatusCodes.Status400BadRequest,
             _ => StatusCodes.Status400BadRequest
         };
 
