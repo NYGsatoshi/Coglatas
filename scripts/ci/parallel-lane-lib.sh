@@ -61,6 +61,11 @@ ci_parallel_run_timed() {
   # Worker-owned EXIT/TERM traps remain in the actual command process.
   (
     trap - EXIT HUP INT TERM
+    # Preserve a terminating signal as a nonzero worker exit. The worker may
+    # replace these traps with its own cleanup handler.
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     set -Eeuo pipefail
     "$@"
   ) &
@@ -70,7 +75,9 @@ ci_parallel_run_timed() {
   fi
   while true; do
     if wait "$command_pid"; then status=0; else status=$?; fi
-    # A trapped signal interrupts wait before command-owned cleanup finishes.
+    # A normal wait result is authoritative, including signal exit statuses.
+    # Only a signal trapped by this supervisor can interrupt an active wait.
+    if (( interrupted == 0 )); then break; fi
     if ! kill -0 "$command_pid" 2>/dev/null; then break; fi
   done
   if (( interrupted != 0 )); then status="$interrupted"; fi
