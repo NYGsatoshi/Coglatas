@@ -155,13 +155,11 @@ public sealed class OutboxDispatcher(
                     continue;
                 }
 
-                if (subscriptions.RevocationGeneration != generation)
+                if (subscriptions.RevocationGeneration != generation &&
+                    (!await authorizer.CanReceiveAsync(subscription, target.SubscriptionType, target.ResourceId, envelope, cancellationToken) ||
+                     !subscriptions.IsRegistered(subscription)))
                 {
-                    if (!await authorizer.CanReceiveAsync(subscription, target.SubscriptionType, target.ResourceId, envelope, cancellationToken) ||
-                        !subscriptions.IsRegistered(subscription))
-                    {
-                        continue;
-                    }
+                    continue;
                 }
 
                 deliveredConnectionIds.Add(subscription.ConnectionId);
