@@ -76,8 +76,22 @@ jobs:
       - name: Test packet evidence verifier
         run: python3 -m unittest discover -s scripts/ci/qodana-packets -p 'test_*.py' -v
 
-      - name: Run selected packet verification
-        run: python3 scripts/ci/qodana-packets/dispatch.py
+      # The dispatcher and verifier decide whether the packet proof succeeds, so
+      # they must not be loaded from the pull-request head. Export them from the
+      # base revision and execute that copy; only selection and payload data are
+      # read from the checked-out PR workspace.
+      - name: Run selected packet verification from trusted base revision
+        run: |
+          set -euo pipefail
+          trusted="${RUNNER_TEMP}/trusted-qodana-verifier"
+          mkdir "${trusted}"
+          git archive "${PACKET_BASE_SHA}" \
+            scripts/ci/ci_safe_xml.py \
+            scripts/ci/qodana-packets/dispatch.py \
+            scripts/ci/qodana-packets/verify.py \
+            scripts/ci/qodana-packets/r2_verify.py \
+            | tar -x -C "${trusted}"
+          python3 "${trusted}/scripts/ci/qodana-packets/dispatch.py"
 
       - name: Preserve baseline and candidate evidence
         if: always()
