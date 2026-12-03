@@ -1,3 +1,4 @@
+import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
 import { DatePipe } from '@angular/common';
 import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, linkedSignal, signal, viewChild } from '@angular/core';
@@ -5,7 +6,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
 import { catchError, distinctUntilChanged, firstValueFrom, forkJoin, map, Observable, of, switchMap } from 'rxjs';
-import { AqApi, ManageableEventCandidate, Page, SurveyField, SurveyLabelTranslations, aqSegment } from './aq-api';
+import { AqApi, ManageableEventCandidate, Page, SurveyField, SurveyLabelTranslations, aqSegment, surveyFormCreateBody } from './aq-api';
 import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { createCryptographicUuid, createLocalOpaqueId } from '../../core/security/client-id';
@@ -15,6 +16,8 @@ import { AQ_PARTICIPANT_COPY } from './aq-participant-copy';
 import { AQ_PRESENTATION_COPY } from './aq-presentation-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqDesignPreview } from './aq-design-preview';
+import { AqWorkspaceSurveyLink } from './aq-workspace-survey-link';
+import { aqBuiltInThemes, AqSurveyThemeStyle, type AqBuiltInTheme } from './aq-survey-theme';
 import { AqDescriptionView } from './aq-description-view';
 import { maximumAqDescriptionLength } from './aq-description';
 import { currentSurveyOrderAlgorithmVersion } from './aq-attempt-order';
@@ -23,7 +26,7 @@ import { AqQrShare } from './aq-qr-share';
 import { AqReceptionCountdown } from './aq-reception-countdown';
 import { AqTargetReportCount } from './aq-target-report-count';
 import { formatReceptionTime, receptionInstant } from './aq-reception-time';
-import { AqQuestionSettingChange, AqQuestionSettings, validQuestionSettings } from './aq-question-settings';
+import { AqQuestionSettingChange, AqQuestionSettings, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
 
 type PresentationFeedback = 'presentationCreated' | 'presentationSaved' | 'presentationDuplicated'
   | 'presentationReloaded' | 'presentationInvalid' | 'presentationFailed';
@@ -103,7 +106,7 @@ interface FormSummary { id: string; title: string; versionNo: number }
 interface QuestionVersion { id: string; versionNo: number; state: string }
 interface DraftQuestion { field: SurveyField; versionNo: number }
 interface QuestionDraft { revision: number; questions: DraftQuestion[]; archiveEnabled?: boolean }
-interface QuestionComparisonSource { versionNo: number; fields: SurveyField[] }
+interface QuestionComparisonSource { id: string; versionNo: number; fields: SurveyField[] }
 interface Approval {
   invitation: { id: string; versionNo: number };
   presentationLabel: string;
@@ -233,7 +236,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AqDescriptionView, AqDesignPreview, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, RouterLink],
+  imports: [AqDescriptionView, AqDesignPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, RouterLink],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })
@@ -306,6 +309,22 @@ export class AqManagement {
   protected readonly selectedFormTitle = computed(() => this.forms.items().find(form => form.id === this.formId())?.title ?? '');
   protected readonly targetPresentation = signal('');
   protected readonly commonVersion = signal('');
+  protected readonly targetTheme = linkedSignal<AqBuiltInTheme | ''>(() => {
+    this.campaignId();
+    this.targetPresentation();
+    this.commonVersion();
+    return '';
+  });
+  protected readonly targetThemeOptions = Object.keys(aqBuiltInThemes) as AqBuiltInTheme[];
+  protected readonly targetThemePreview = computed(() => {
+    const preset = this.targetTheme();
+    return preset ? aqBuiltInThemes[preset] : null;
+  });
+  protected get targetThemeCopy() {
+    return this.i18n.locale() === 'ja'
+      ? { theme: '公開テーマ', inherit: '標準表示のまま', standard: '標準', school: '学校', event: 'イベント', business: 'ビジネス', sample: '送信' }
+      : { theme: 'Public theme', inherit: 'Keep current appearance', standard: 'Standard', school: 'School', event: 'Event', business: 'Business', sample: 'Submit' };
+  }
   protected readonly targetDescription = linkedSignal({
     source: () => [this.campaignId(), this.targetPresentation(), this.commonVersion()],
     computation: () => '',
@@ -320,7 +339,7 @@ export class AqManagement {
   protected readonly targetVersions = new ManagementList<QuestionVersion>(item => item.id, () => this.editQuestions('common'));
   protected readonly restorationVersionId = signal('');
   protected readonly draftArchiveRevision = signal<number | null>(null);
-  protected readonly restorationVersions = computed(() =>
+  protected readonly questionVersions = computed(() =>
     this.editingKind() === 'common' ? this.versions : this.targetVersions);
   protected readonly fields = signal<SurveyField[]>([]);
   protected readonly questionComparisonSource = signal<QuestionComparisonSource | null>(null);
@@ -1033,10 +1052,7 @@ export class AqManagement {
     const scopeId = this.projectId();
     const template = this.standardTemplateVersion();
     if (!title || !scopeId) return;
-    this.act(this.api.command<{ id: string; versionNo: number }>('POST', 'forms', {
-      owner: { scopeType: 'project', scopeId }, purpose: 'survey', title,
-      ...(template ? { standardTemplateVersion: template } : {}),
-    }), '共通フォームを追加しました。', created => {
+    this.act(this.api.command<{ id: string; versionNo: number }>('POST', 'forms', surveyFormCreateBody('project', scopeId, title, template)), '共通フォームを追加しました。', created => {
       this.formTitle.set('');
       this.standardTemplateVersion.set('');
       if (template) {
@@ -1095,7 +1111,7 @@ export class AqManagement {
         this.resetQuestionHistory(version.fields);
         this.previousFields.set(version.fields);
         const summary = this.versions.items().find(item => item.id === id);
-        if (summary) this.questionComparisonSource.set({ versionNo: summary.versionNo, fields: version.fields });
+        if (summary) this.questionComparisonSource.set({ id: summary.id, versionNo: summary.versionNo, fields: version.fields });
         this.compatibleCorrection.set(false);
         if (this.questionDraftRevision > 0) this.markDraftEdited(false);
       }, false);
@@ -1148,13 +1164,7 @@ export class AqManagement {
 
   protected setQuestionSetting(fieldKey: string, change: AqQuestionSettingChange): void {
     if (this.busy()) return;
-    this.updateQuestions(fields => fields.map(field => {
-      if (field.fieldKey !== fieldKey) return field;
-      if (change.key === 'required') return { ...field, required: change.value };
-
-      const constraints = { ...field.constraints, [change.key]: change.value };
-      return { ...field, constraints: Object.values(constraints).some(value => value !== undefined) ? constraints : undefined };
-    }));
+    this.updateQuestions(fields => fields.map(field => field.fieldKey === fieldKey ? applyQuestionSetting(field, change) : field));
   }
 
   protected translateField(key: string, locale: AppLocale, label: string): void {
@@ -1227,11 +1237,13 @@ export class AqManagement {
       ? options.filter(option => option.optionKey !== optionKey) : options);
   }
 
-  protected moveOption(fieldKey: string, optionKey: string, offset: -1 | 1): void {
+  protected moveOption(fieldKey: string, optionKey: string, offset: -1 | 1,
+                       trigger: HTMLButtonElement, opposite: HTMLButtonElement): void {
     this.updateOptions(fieldKey, options => {
       const index = options.findIndex(option => option.optionKey === optionKey);
       return reordered(options, index, index + offset);
     });
+    this.restoreReorderFocus(trigger, opposite);
   }
 
   protected dropOption(fieldKey: string,
@@ -1257,11 +1269,24 @@ export class AqManagement {
     this.updateQuestions(items => items.filter(item => item.fieldKey !== key));
   }
 
-  protected moveField(key: string, offset: -1 | 1): void {
+  protected moveField(key: string, offset: -1 | 1, trigger: HTMLButtonElement, opposite: HTMLButtonElement): void {
     this.updateQuestions(items => {
       const index = items.findIndex(item => item.fieldKey === key);
       return reordered(items, index, index + offset);
     });
+    this.restoreReorderFocus(trigger, opposite);
+  }
+
+  private restoreReorderFocus(trigger: HTMLButtonElement, opposite: HTMLButtonElement): void {
+    const document = trigger.ownerDocument;
+    if (document.activeElement !== trigger) return;
+    afterNextRender(() => {
+      const destination = trigger.disabled ? opposite : trigger;
+      if (destination.isConnected && !destination.disabled &&
+          (document.activeElement === trigger || document.activeElement === document.body)) {
+        destination.focus();
+      }
+    }, { injector: this.injector });
   }
 
   protected dropField(event: CdkDragDrop<SurveyField[], SurveyField[], string>): void {
@@ -1359,7 +1384,7 @@ export class AqManagement {
             if (this.editingKind() === 'target' && this.targetId() === target) {
               this.resetQuestionHistory(version.fields);
               this.previousFields.set(version.fields);
-              this.questionComparisonSource.set({ versionNo: latest.versionNo, fields: version.fields });
+              this.questionComparisonSource.set({ id: latest.id, versionNo: latest.versionNo, fields: version.fields });
               this.compatibleCorrection.set(false);
             }
           }, false);
@@ -1374,14 +1399,23 @@ export class AqManagement {
       return;
     }
 
-    const formId = this.formId();
-    const summary = this.versions.items().find(version => version.id === versionId);
-    if (this.busy() || !formId || !summary) return;
-    const generation = this.formGeneration;
-    this.act(this.api.read<{ fields: SurveyField[] }>(this.versionsPath(formId) + '/' + aqSegment(versionId)),
+    const kind = this.editingKind();
+    const ownerId = kind === 'common' ? this.formId() : this.targetId();
+    const summary = this.questionVersions().items().find(version =>
+      version.id === versionId && version.state === 'published');
+    if (this.busy() || !ownerId || !summary) return;
+
+    const formGeneration = this.formGeneration;
+    const targetGeneration = this.targetGeneration;
+    const path = kind === 'common' ? this.versionsPath(ownerId)
+      : 'survey-targets/' + aqSegment(ownerId) + '/question-set-versions';
+    const currentScope = () => this.editingKind() === kind &&
+      (kind === 'common' ? this.formGeneration === formGeneration : this.targetGeneration === targetGeneration);
+    this.questionComparisonSource.set(null);
+    this.act(this.api.read<{ fields: SurveyField[] }>(path + '/' + aqSegment(versionId)),
       this.copy.comparisonLoaded, version => {
-        if (generation === this.formGeneration && this.editingKind() === 'common') {
-          this.questionComparisonSource.set({ versionNo: summary.versionNo, fields: version.fields });
+        if (currentScope()) {
+          this.questionComparisonSource.set({ id: summary.id, versionNo: summary.versionNo, fields: version.fields });
         }
       }, false);
   }
@@ -1422,7 +1456,7 @@ export class AqManagement {
     const path = this.currentQuestionDraftPath();
     const versionId = this.restorationVersionId();
     if (!path || this.busy() || this.questionDraftStatus() === 'unsaved' ||
-        !this.restorationVersions().items().some(version => version.id === versionId && version.state === 'published')) return;
+        !this.questionVersions().items().some(version => version.id === versionId && version.state === 'published')) return;
 
     const operation = this.api.command<QuestionDraft>('PUT', path, {
       expectedVersionNo: 0, restoreFromVersionId: versionId,
@@ -1694,9 +1728,11 @@ export class AqManagement {
     this.act(this.api.command<Target>('POST', 'survey-campaigns/' + aqSegment(this.campaignId()) + '/targets', {
       presentationId: this.targetPresentation(), commonVersionId: this.commonVersion(),
       settings: { enabled: true, resultsStopped: false },
+      ...(this.targetTheme() ? { publicThemePreset: this.targetTheme() } : {}),
       ...(this.targetDescription().trim() ? { publicDescriptionMarkdown: this.targetDescription() } : {}),
     }), '発表にアンケートを割り当てました。', result => {
       this.targetDescription.set('');
+      this.targetTheme.set('');
       this.selectTarget(result.id);
     }, true, error => {
       if (normalizeApiError(error).target === 'publicDescriptionMarkdown')
@@ -1772,12 +1808,15 @@ export class AqManagement {
 
 
 @Component({
-  imports: [RouterLink, DatePipe],
+  imports: [RouterLink, DatePipe, AqWorkspaceSurveyLink],
   styleUrl: './aq-page.css',
   template: `
     <section class="aq-page" lang="ja">
       <a routerLink="/aq/feedback">発表一覧へ</a>
       <h1>運営する発表イベント</h1>
+      @if (workspaceSelection().workspaceId; as workspaceId) {
+        <app-aq-workspace-survey-link [workspaceId]="workspaceId" />
+      }
       @if (busy()) { <p role="status">読み込み中…</p> }
       @if (failed()) {
         <p role="alert">イベント一覧を読み込めませんでした。</p>
@@ -1803,6 +1842,7 @@ export class AqManagement {
   `,
 })
 export class AqManagementIndex {
+  protected readonly workspaceSelection = inject(WorkspaceSelectionFacade).selection;
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly items = signal<ManageableEventCandidate[]>([]);

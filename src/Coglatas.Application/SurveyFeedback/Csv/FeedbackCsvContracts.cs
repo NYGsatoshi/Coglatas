@@ -28,7 +28,8 @@ public enum FeedbackExportFormat
 {
     Csv,
     Json,
-    Xlsx
+    Xlsx,
+    Pdf
 }
 
 internal readonly record struct FeedbackExportCell(string Value, JsonValueKind Kind);
