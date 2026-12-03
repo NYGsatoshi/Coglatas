@@ -233,7 +233,7 @@ public sealed class AuthSecurityHttpTests
     }
 
     [Fact]
-    public async Task PasswordChangeKeepsOnlyTheSessionThatChangedIt()
+    public async Task PasswordChangeRevokesOtherSessionsAndReissuesTheSubmittingSession()
     {
         await using var app = await AuthSecurityTestApp.CreateAsync();
         await app.LoginAndReadAsync();
