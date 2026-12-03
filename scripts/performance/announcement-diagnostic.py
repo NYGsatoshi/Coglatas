@@ -52,17 +52,12 @@ def host_snapshot():
     return result
 
 def main():
-    if os.environ['GITHUB_RUN_ATTEMPT'] != '1':
-        raise AssertionError
-    if os.environ['COGLATAS_PERFORMANCE_PROFILE'] != 'medium':
-        raise AssertionError
-    if os.environ['COGLATAS_PERFORMANCE_DB_CAPTURE_ENABLED'] != 'true':
-        raise AssertionError
-    if os.environ['COGLATAS_PERFORMANCE_API_DIAGNOSTICS_ENABLED'] != 'true':
-        raise AssertionError
+    assert os.environ['GITHUB_RUN_ATTEMPT'] == '1'
+    assert os.environ['COGLATAS_PERFORMANCE_PROFILE'] == 'medium'
+    assert os.environ['COGLATAS_PERFORMANCE_DB_CAPTURE_ENABLED'] == 'true'
+    assert os.environ['COGLATAS_PERFORMANCE_API_DIAGNOSTICS_ENABLED'] == 'true'
     OUT.mkdir(parents=True, exist_ok=True)
-    if (OUT / 'prospective-manifest.json').exists():
-        raise AssertionError
+    assert not (OUT / 'prospective-manifest.json').exists()
     fixture = load_json(Path(os.environ['COGLATAS_PERFORMANCE_FIXTURE_EVIDENCE']))
     manifest = {'purpose': 'DIAGNOSTIC_ONLY_NOT_ACCEPTANCE_NOT_BASELINE',
         'sourceSha': os.environ['GITHUB_SHA'], 'productSourceSha': '40d0f55df7930a169ee7f80e4ebf2ee5ca06cd7d',
@@ -85,8 +80,7 @@ def main():
     save('prospective-manifest.json', manifest)
     project = os.environ['COGLATAS_PERFORMANCE_COMPOSE_PROJECT']
     ids = {service: subprocess.check_output(['docker', 'ps', '-q', '--filter', f'label=com.docker.compose.project={project}', '--filter', f'label=com.docker.compose.service={service}'], text=True).strip() for service in ['app', 'postgres']}
-    if not all(ids.values()):
-        raise AssertionError
+    assert all(ids.values())
     pids = {service: int(subprocess.check_output(['docker', 'inspect', '--format', '{{.State.Pid}}', cid], text=True)) for service, cid in ids.items()}
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     base = os.environ['COGLATAS_PERFORMANCE_BASE_URL']
@@ -133,12 +127,9 @@ def main():
     save('postgres-durations.json', durations)
     save('completion.json', {'attemptedRequests': len(samples), 'serverSamples': len(load_json(sidecar, list)) if sidecar.exists() else 0,
         'postgresDurationRecords': len(durations), 'retries': 0, 'acceptanceEvidence': False, 'baselineEvidence': False})
-    if not (len(samples) == 100 and sidecar.exists() and len(load_json(sidecar, list)) == 100):
-        raise AssertionError()
-    if not all(s['status'] == 200 and s['returnedCount'] == 5 for s in samples):
-        raise AssertionError()
-    if not durations:
-        raise AssertionError('PostgreSQL scalar duration records unavailable')
+    assert len(samples) == 100 and sidecar.exists() and len(load_json(sidecar, list)) == 100
+    assert all(s['status'] == 200 and s['returnedCount'] == 5 for s in samples)
+    assert durations, 'PostgreSQL scalar duration records unavailable'
 
 if __name__ == '__main__':
     main()
