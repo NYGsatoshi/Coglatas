@@ -8,6 +8,9 @@ permissions:
 
 jobs:
   public-https-production-gate:
+    # Evaluated before the environment is entered, so protected values are never
+    # released to a job running a revision selected from any other ref.
+    if: github.ref == 'refs/heads/main'
     # The protected environment owns all fixture values. It must be approved
     # after deployment and configured with the dedicated synthetic account.
     environment: public-https-gate
