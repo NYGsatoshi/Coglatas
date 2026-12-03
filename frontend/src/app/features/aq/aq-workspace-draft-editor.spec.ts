@@ -176,6 +176,65 @@ describe('Workspace survey draft editor', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('autosaves optional question and choice translations using the loaded revision and stable keys', () => {
+    vi.useFakeTimers();
+    const locale = signal<'en' | 'ja'>('en');
+    const choice: SurveyField = {
+      fieldKey: 'weather',
+      required: true,
+      label: 'Default question',
+      type: 'multipleChoice',
+      constraints: { minChoices: 1, labelTranslations: { en: 'Old question' } },
+      options: [{ optionKey: 'sky', label: 'Default option', labelTranslations: { ja: '以前の選択肢' } }],
+    };
+    let revision = 3;
+    const command = vi.fn().mockImplementation((_verb, _path, body: { fields: SurveyField[] }) =>
+      of(draft(++revision, ...body.fields)));
+    const fixture = render(vi.fn().mockReturnValue(of(draft(revision, choice))), command, false, locale);
+    const root: HTMLElement = fixture.nativeElement;
+    const details = root.querySelector('details')!;
+    details.open = true;
+    expect(details.querySelector('summary')?.textContent).toBe('Optional translations');
+
+    function setTranslation(kind: 'question' | 'option', language: 'ja' | 'en', text: string) {
+      const input = details.querySelector<HTMLInputElement>(`[data-${kind}-translation=${language}]`)!;
+      expect(input.lang).toBe(language);
+      expect(input.maxLength).toBe(1000);
+      input.value = text;
+      input.dispatchEvent(new Event('input'));
+    }
+
+    setTranslation('question', 'ja', '新しい設問');
+    setTranslation('question', 'en', 'New question');
+    setTranslation('option', 'ja', '新しい選択肢');
+    setTranslation('option', 'en', 'New option');
+    locale.set('ja');
+    fixture.detectChanges();
+    expect(details.querySelector('summary')?.textContent).toBe('翻訳（任意）');
+    expect(details.querySelector<HTMLInputElement>('[data-question-translation=en]')?.value).toBe('New question');
+    expect(command).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(650);
+    const translated: SurveyField = {
+      ...choice,
+      constraints: { minChoices: 1, labelTranslations: { ja: '新しい設問', en: 'New question' } },
+      options: [{ optionKey: 'sky', label: 'Default option', labelTranslations: { ja: '新しい選択肢', en: 'New option' } }],
+    };
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, { expectedVersionNo: 3, fields: [translated] });
+
+    setTranslation('question', 'en', '  ');
+    setTranslation('option', 'ja', '');
+    setTranslation('option', 'en', '');
+    vi.advanceTimersByTime(650);
+    const [, , savedBody] = command.mock.calls[1];
+    expect(command.mock.calls[1].slice(0, 2)).toEqual(['PUT', path]);
+    expect(JSON.parse(JSON.stringify(savedBody))).toEqual({ expectedVersionNo: 4, fields: [{
+      ...choice,
+      constraints: { minChoices: 1, labelTranslations: { ja: '新しい設問' } },
+      options: [{ optionKey: 'sky', label: 'Default option' }],
+    }] });
+  });
+
   it('saves every supported question type with stable option keys', () => {
     const command = vi.fn().mockImplementation((_verb, _path, body: { fields: SurveyField[] }) =>
       of(draft(4, ...body.fields)));

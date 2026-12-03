@@ -16,6 +16,7 @@ import { AQ_PARTICIPANT_COPY } from './aq-participant-copy';
 import { AQ_PRESENTATION_COPY } from './aq-presentation-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqCommonQuestionRow } from './aq-common-question-row';
+import { updateLabelTranslation, updateQuestionLabelTranslation } from './aq-label-translations';
 import { AqDesignPreview } from './aq-design-preview';
 import { AqWorkspaceSurveyLink } from './aq-workspace-survey-link';
 import { aqBuiltInThemes, AqSurveyThemeStyle, type AqBuiltInTheme } from './aq-survey-theme';
@@ -163,13 +164,6 @@ function reordered<T>(items: T[], from: number, destination: number): T[] {
   const updated = [...items];
   moveItemInArray(updated, from, destination);
   return updated;
-}
-
-function updateLabelTranslation(translations: SurveyLabelTranslations | undefined, locale: AppLocale, label: string): SurveyLabelTranslations | undefined {
-  const updated = { ...translations };
-  if (label.trim()) updated[locale] = label;
-  else delete updated[locale];
-  return updated.ja == null && updated.en == null ? undefined : updated;
 }
 
 function utcDateTime(value: string): string {
@@ -1171,14 +1165,8 @@ export class AqManagement {
 
   protected translateField(key: string, locale: AppLocale, label: string): void {
     if (this.busy()) return;
-    this.updateQuestions(fields => fields.map(field => {
-      if (field.fieldKey !== key) return field;
-      const constraints = { ...field.constraints };
-      const translated = updateLabelTranslation(constraints.labelTranslations, locale, label);
-      if (translated) constraints.labelTranslations = translated;
-      else delete constraints.labelTranslations;
-      return { ...field, constraints: Object.keys(constraints).length ? constraints : undefined };
-    }));
+    this.updateQuestions(fields => fields.map(field =>
+      field.fieldKey === key ? updateQuestionLabelTranslation(field, locale, label) : field));
   }
 
   protected setChoiceOrder(key: string, enabled: boolean): void {

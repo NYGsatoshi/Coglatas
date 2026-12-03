@@ -1,9 +1,10 @@
 import { Component, DestroyRef, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { I18nService } from '../../core/i18n/i18n.service';
+import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import { createLocalOpaqueId } from '../../core/security/client-id';
 import { AqCommonQuestionRow } from './aq-common-question-row';
+import { updateLabelTranslation, updateQuestionLabelTranslation } from './aq-label-translations';
 import { AqApi, Page, SurveyField, aqSegment } from './aq-api';
 import { AqQuestionSettingChange, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
 
@@ -16,6 +17,7 @@ const labels = {
   en: {
     question: 'Question', addText: 'Add text question', addQuestion: 'Add question',
     questionType: 'Question type', option: 'Option', addOption: 'Add option', removeOption: 'Remove option',
+    translations: 'Optional translations', languages: { ja: 'Japanese', en: 'English' },
     types: { text: 'Text', number: 'Number', scale: 'Scale', date: 'Date', boolean: 'Yes or no',
       singleChoice: 'Single choice', multipleChoice: 'Multiple choice' }, save: 'Save draft', saved: 'Draft saved.',
     saving: 'Saving draft…', unsaved: 'Unsaved changes.',
@@ -32,6 +34,7 @@ const labels = {
   ja: {
     question: '設問', addText: '自由記述の設問を追加', addQuestion: '設問を追加',
     questionType: '設問の種類', option: '選択肢', addOption: '選択肢を追加', removeOption: '選択肢を削除',
+    translations: '翻訳（任意）', languages: { ja: '日本語', en: '英語' },
     types: { text: '自由記述', number: '数値', scale: '評価', date: '日付', boolean: 'はい・いいえ',
       singleChoice: '単一選択', multipleChoice: '複数選択' }, save: '下書きを保存', saved: '下書きを保存しました。',
     saving: '下書きを保存中…', unsaved: '未保存の変更があります。',
@@ -106,6 +109,25 @@ const labels = {
                   <button type="button" [disabled]="(field.options?.length ?? 0) >= 100"
                     (click)="addOption(field.fieldKey)">{{ copy().addOption }}</button>
                 }
+                <details>
+                  <summary>{{ copy().translations }}</summary>
+                  @for (language of translationLanguages; track language) {
+                    <label>{{ copy().question }} {{ index + 1 }} ({{ copy().languages[language] }})
+                      <input type="text" [attr.lang]="language" maxlength="1000"
+                        [attr.data-question-translation]="language" [value]="field.constraints?.labelTranslations?.[language] ?? ''"
+                        (input)="translateQuestion(field.fieldKey, language, $any($event.target).value)">
+                    </label>
+                  }
+                  @for (option of field.options; track option.optionKey; let optionIndex = $index) {
+                    @for (language of translationLanguages; track language) {
+                      <label>{{ copy().option }} {{ optionIndex + 1 }} ({{ copy().languages[language] }})
+                        <input type="text" [attr.lang]="language" maxlength="1000"
+                          [attr.data-option-translation]="language" [value]="option.labelTranslations?.[language] ?? ''"
+                          (input)="translateOption(field.fieldKey, option.optionKey, language, $any($event.target).value)">
+                      </label>
+                    }
+                  }
+                </details>
               </section>
             } @empty { <p>{{ copy().empty }}</p> }
             <div class="aq-actions">
@@ -156,6 +178,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected readonly fields = signal<SurveyField[]>([]);
   protected readonly questionType = signal<SurveyField['type']>('text');
   protected readonly questionTypes = Object.keys(labels.en.types) as SurveyField['type'][];
+  protected readonly translationLanguages = ['ja', 'en'] as const;
   protected readonly revision = signal<number | null>(null);
   protected readonly versions = signal<Page<SurveyVersion>>({ items: [] });
   private readonly historyLoaded = signal(false);
@@ -250,6 +273,17 @@ export class AqWorkspaceDraftEditor implements OnInit {
 
   protected rename(fieldKey: string, label: string): void {
     this.update(fields => fields.map(field => field.fieldKey === fieldKey ? { ...field, label } : field));
+  }
+
+  protected translateQuestion(fieldKey: string, locale: AppLocale, label: string): void {
+    this.update(fields => fields.map(field =>
+      field.fieldKey === fieldKey ? updateQuestionLabelTranslation(field, locale, label) : field));
+  }
+
+  protected translateOption(fieldKey: string, optionKey: string, locale: AppLocale, label: string): void {
+    this.updateOptions(fieldKey, options => options.map(option => option.optionKey === optionKey ? {
+      ...option, labelTranslations: updateLabelTranslation(option.labelTranslations, locale, label),
+    } : option));
   }
 
   protected setQuestionSetting(fieldKey: string, change: AqQuestionSettingChange): void {
