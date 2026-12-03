@@ -192,7 +192,7 @@ describe('Workspace survey draft editor', () => {
       of(draft(++revision, ...body.fields)));
     const fixture = render(vi.fn().mockReturnValue(of(draft(revision, choice))), command, false, locale);
     const root: HTMLElement = fixture.nativeElement;
-    const details = root.querySelector('details')!;
+    const details = root.querySelector<HTMLInputElement>('[data-question-translation=ja]')!.closest('details')!;
     details.open = true;
     expect(details.querySelector('summary')?.textContent).toBe('Optional translations');
 
