@@ -28,6 +28,7 @@ RUN ConnectionStrings__DefaultConnection='Host=localhost;Database=design_time' \
     && find src -type d -name obj -prune -exec chown -R app:app {} +
 
 # EF writes project metadata to obj when it resolves the migration and startup projects.
-USER app
+RUN chown -R 1000:1000 /src /home/app /app
+USER 1000
 
 CMD ["dotnet", "src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll"]

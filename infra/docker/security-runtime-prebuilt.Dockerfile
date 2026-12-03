@@ -9,7 +9,7 @@ ENV HOME=/home/app \
 COPY . .
 
 RUN mkdir -p src/Coglatas.Web/wwwroot \
-    && install -d -o app -g app /app/storage/uploads /app/data/protection-keys \
+    && install -d -o 1000 -g 1000 /app/storage/uploads /app/data/protection-keys \
     && dotnet tool restore \
     && dotnet restore src/Coglatas.Web/Coglatas.Web.csproj \
       --disable-parallel \
@@ -22,10 +22,10 @@ RUN ConnectionStrings__DefaultConnection='Host=localhost;Database=design_time' \
       --project src/Coglatas.Infrastructure \
       --startup-project src/Coglatas.Web \
       --configuration Release --no-build \
-    && chown -R app:app /home/app \
-    && find src -type d -name obj -prune -exec chown -R app:app {} +
+    && chown -R 1000:1000 /home/app \
+    && find src -type d -name obj -prune -exec chown -R 1000:1000 {} +
 
-USER app
+USER 1000
 
 # Fail the image build if the actual non-root runtime cannot resolve the tool,
 # load the prebuilt assemblies or write its required EF project metadata.

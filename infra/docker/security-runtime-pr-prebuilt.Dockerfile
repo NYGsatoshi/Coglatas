@@ -17,4 +17,7 @@ RUN test -s src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll \
     && dotnet restore src/Coglatas.Web/Coglatas.Web.csproj --disable-parallel /p:RestoreFallbackFolders= \
     && test -s src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll
 
+RUN chown -R 1000:1000 /src /app
+USER 1000
+
 CMD ["dotnet", "src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll"]
