@@ -10,6 +10,7 @@ namespace Coglatas.Web.Controllers;
 
 [ApiController]
 [Route("api/auth")]
+[Authorize]
 public sealed class AuthController(IAuthService authService) : ControllerBase
 {
     [HttpPost("login")]
