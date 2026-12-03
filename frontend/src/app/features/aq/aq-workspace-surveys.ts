@@ -44,10 +44,10 @@ const copy = {
             <input type="text" required maxlength="200" [value]="title()" (input)="title.set($any($event.target).value)">
           </label>
           <label>{{ labels().template }}
-            <select [disabled]="busy()" (change)="templateVersion.set($any($event.target).value)">
-              <option value="" [selected]="!templateVersion()">{{ labels().blank }}</option>
+            <select [value]="templateVersion()" [disabled]="busy()" (change)="templateVersion.set($any($event.target).value)">
+              <option value="">{{ labels().blank }}</option>
               <optgroup [label]="labels().standard">
-                <option [value]="presentationFeedbackTemplate" [selected]="templateVersion() === presentationFeedbackTemplate">
+                <option [value]="presentationFeedbackTemplate">
                   {{ labels().presentationFeedback }}
                 </option>
               </optgroup>

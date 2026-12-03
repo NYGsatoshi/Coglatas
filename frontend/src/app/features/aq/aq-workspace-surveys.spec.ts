@@ -33,6 +33,7 @@ describe('AQ workspace survey forms', () => {
     const select: HTMLSelectElement = fixture.nativeElement.querySelector('select');
     select.value = template;
     select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
     fixture.nativeElement.querySelector('form').dispatchEvent(new Event('submit'));
     fixture.detectChanges();
 
