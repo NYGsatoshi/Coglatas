@@ -17,6 +17,7 @@ import { AQ_PRESENTATION_COPY } from './aq-presentation-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqDesignPreview } from './aq-design-preview';
 import { AqWorkspaceSurveyLink } from './aq-workspace-survey-link';
+import { aqBuiltInThemes, AqSurveyThemeStyle, type AqBuiltInTheme } from './aq-survey-theme';
 import { AqDescriptionView } from './aq-description-view';
 import { maximumAqDescriptionLength } from './aq-description';
 import { currentSurveyOrderAlgorithmVersion } from './aq-attempt-order';
@@ -235,7 +236,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AqDescriptionView, AqDesignPreview, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, RouterLink],
+  imports: [AqDescriptionView, AqDesignPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, RouterLink],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })
@@ -308,6 +309,22 @@ export class AqManagement {
   protected readonly selectedFormTitle = computed(() => this.forms.items().find(form => form.id === this.formId())?.title ?? '');
   protected readonly targetPresentation = signal('');
   protected readonly commonVersion = signal('');
+  protected readonly targetTheme = linkedSignal<AqBuiltInTheme | ''>(() => {
+    this.campaignId();
+    this.targetPresentation();
+    this.commonVersion();
+    return '';
+  });
+  protected readonly targetThemeOptions = Object.keys(aqBuiltInThemes) as AqBuiltInTheme[];
+  protected readonly targetThemePreview = computed(() => {
+    const preset = this.targetTheme();
+    return preset ? aqBuiltInThemes[preset] : null;
+  });
+  protected get targetThemeCopy() {
+    return this.i18n.locale() === 'ja'
+      ? { theme: '公開テーマ', inherit: '標準表示のまま', standard: '標準', school: '学校', event: 'イベント', business: 'ビジネス', sample: '送信' }
+      : { theme: 'Public theme', inherit: 'Keep current appearance', standard: 'Standard', school: 'School', event: 'Event', business: 'Business', sample: 'Submit' };
+  }
   protected readonly targetDescription = linkedSignal({
     source: () => [this.campaignId(), this.targetPresentation(), this.commonVersion()],
     computation: () => '',
@@ -1693,9 +1710,11 @@ export class AqManagement {
     this.act(this.api.command<Target>('POST', 'survey-campaigns/' + aqSegment(this.campaignId()) + '/targets', {
       presentationId: this.targetPresentation(), commonVersionId: this.commonVersion(),
       settings: { enabled: true, resultsStopped: false },
+      ...(this.targetTheme() ? { publicThemePreset: this.targetTheme() } : {}),
       ...(this.targetDescription().trim() ? { publicDescriptionMarkdown: this.targetDescription() } : {}),
     }), '発表にアンケートを割り当てました。', result => {
       this.targetDescription.set('');
+      this.targetTheme.set('');
       this.selectTarget(result.id);
     }, true, error => {
       if (normalizeApiError(error).target === 'publicDescriptionMarkdown')

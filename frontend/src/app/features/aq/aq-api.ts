@@ -1,3 +1,4 @@
+import type { AqSurveyTheme } from './aq-survey-theme';
 import { HttpBackend, HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable, catchError, map, switchMap, throwError } from 'rxjs';
@@ -41,6 +42,7 @@ export interface PublicSurvey {
   localMarkerKey: string;
   notice: string;
   descriptionMarkdown?: string;
+  theme?: AqSurveyTheme;
 }
 export interface ProgramEntry {
   surveyEntryRef: string;

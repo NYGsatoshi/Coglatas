@@ -255,11 +255,21 @@ public sealed class AqOperatorHostedPostgreSqlTests
             }))
                 Assert.Equal(HttpStatusCode.BadRequest, oversized.StatusCode);
 
+            using (var invalidTheme = await SendAsync(host.Client, HttpMethod.Post, campaignRoute + "/targets", new
+            {
+                presentationId,
+                commonVersionId = common.GetProperty("id").GetGuid(),
+                settings = new { enabled = true, resultsStopped = false },
+                publicThemePreset = "custom"
+            }))
+                Assert.Equal(HttpStatusCode.BadRequest, invalidTheme.StatusCode);
+
             var target = await WriteAsync(host.Client, HttpMethod.Post, campaignRoute + "/targets", new
             {
                 presentationId,
                 commonVersionId = common.GetProperty("id").GetGuid(),
                 settings = new { enabled = true, resultsStopped = false },
+                publicThemePreset = "school",
                 publicDescriptionMarkdown = publishedDescription.Replace("\n", "\r\n", StringComparison.Ordinal)
             }, HttpStatusCode.Created);
             var targetId = target.GetProperty("id").GetGuid();
@@ -511,6 +521,10 @@ public sealed class AqOperatorHostedPostgreSqlTests
 
             var previousForm = await GetAsync(guest, "/api/v1/public/surveys/" + code);
             Assert.Equal(publishedDescription, previousForm.GetProperty("descriptionMarkdown").GetString());
+            var pinnedTheme = previousForm.GetProperty("theme");
+            Assert.Equal("#087B65", pinnedTheme.GetProperty("actionBackground").GetString());
+            Assert.Equal("spacious", pinnedTheme.GetProperty("spacing").GetString());
+            Assert.False(otherForm.TryGetProperty("theme", out _));
             Assert.DoesNotContain("Protected form catalogue detail", previousForm.GetRawText());
             Assert.False(otherForm.TryGetProperty("descriptionMarkdown", out _));
             var targetRoute = $"{core}/survey-targets/{targetId:D}";
@@ -591,6 +605,7 @@ public sealed class AqOperatorHostedPostgreSqlTests
             var republished = await GetAsync(guest, "/api/v1/public/surveys/" + newCode);
             Assert.NotEqual(currentForm.GetProperty("versionRef").GetString(), republished.GetProperty("versionRef").GetString());
             Assert.Equal(publishedDescription, republished.GetProperty("descriptionMarkdown").GetString());
+            Assert.Equal(pinnedTheme.GetRawText(), republished.GetProperty("theme").GetRawText());
             var republishedTarget = await GetAsync(host.Client, targetRoute);
             await WriteAsync(host.Client, HttpMethod.Post, targetRoute + "/public-code/revoke", new
             {
