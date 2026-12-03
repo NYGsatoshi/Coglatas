@@ -200,6 +200,29 @@ def require_security_contract(document: dict[str, object]) -> None:
         if not isinstance(content, dict) or "application/problem+json" not in content:
             fail(f"invite validation {status} must document application/problem+json")
 
+    # POST is the body-only successor. Keep the legacy GET contract above.
+    body_validation = require_operation(paths, "/api/invites/validate", "post", "Invite body validation")
+    parameters = body_validation.get("parameters", [])
+    if any(isinstance(parameter, dict) and parameter.get("name", "").lower() == "token"
+           for parameter in parameters):
+        fail("POST invite validation must not advertise a URL token parameter")
+    request_body = body_validation.get("requestBody")
+    media = request_body.get("content", {}).get("application/json") if isinstance(request_body, dict) else None
+    schema = media.get("schema") if isinstance(media, dict) else None
+    if (not isinstance(request_body, dict) or request_body.get("required") is not True
+            or not isinstance(schema, dict) or schema.get("$ref") != "#/components/schemas/ValidateInviteRequest"):
+        fail("POST invite validation must require its JSON request body")
+    request_schema = components.get("schemas", {}).get("ValidateInviteRequest") if isinstance(components, dict) else None
+    token_schema = request_schema.get("properties", {}).get("token") if isinstance(request_schema, dict) else None
+    if (not isinstance(request_schema, dict) or "token" not in request_schema.get("required", [])
+            or not isinstance(token_schema, dict) or token_schema.get("pattern") != "^[a-f0-9]{64}$"):
+        fail("POST invite validation must require the generated invite-token format")
+    for status in ("400", "404"):
+        response = body_validation["responses"].get(status)
+        content = response.get("content") if isinstance(response, dict) else None
+        if not isinstance(content, dict) or "application/problem+json" not in content:
+            fail(f"POST invite validation {status} must document application/problem+json")
+
     for schema_name, token_property in (
         ("AcceptInviteRequest", "token"),
         ("RegisterByInviteRequest", "inviteToken"),

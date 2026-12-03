@@ -28,9 +28,10 @@ public sealed class InvitesController(IAuthService authService) : ControllerBase
     // recorded in URLs, browser history, or URL-based request logs.
     [HttpPost("validate")]
     [AllowAnonymous]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> ValidateByBody(
-        ValidateInviteRequest request,
+        [FromBody] ValidateInviteRequest request,
         CancellationToken cancellationToken)
     {
         var result = await authService.ValidateInviteAsync(request.Token, cancellationToken);
