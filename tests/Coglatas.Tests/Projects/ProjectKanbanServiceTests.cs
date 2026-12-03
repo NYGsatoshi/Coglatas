@@ -136,11 +136,11 @@ public sealed class ProjectKanbanServiceTests
         Assert.True(column.HasWipWarning);
         Assert.Equal(3, column.CurrentAuthorizedCardCount);
         Assert.Contains(snapshot.Board.Warnings, warning => warning.Code == "KANBAN_WIP_LIMIT_EXCEEDED");
-        Assert.All(snapshot.Cards.Where(card => card.ParentTaskId == parent.Id), card =>
+        foreach (var card in snapshot.Cards.Where(card => card.ParentTaskId == parent.Id))
         {
             Assert.Equal(parent.Id.ToString("D"), card.SwimlaneKey);
             Assert.Equal("Parent", card.SwimlaneLabel);
-        });
+        }
         var parentCard = Assert.Single(snapshot.Cards, card => card.TaskId == parent.Id);
         Assert.True(parentCard.IsParentSummary);
         Assert.False(parentCard.IsLeaf);
