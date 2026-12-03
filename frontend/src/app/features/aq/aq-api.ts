@@ -79,6 +79,8 @@ export function aqSegment(value: string): string {
   return encodeURIComponent(value);
 }
 
+export const AQ_PRESENTATION_FEEDBACK_TEMPLATE = 'presentation-feedback-v1';
+
 export function surveyFormCreateBody(scopeType: 'workspace' | 'project', scopeId: string, title: string,
   standardTemplateVersion?: string) {
   return { owner: { scopeType, scopeId }, purpose: 'survey', title,

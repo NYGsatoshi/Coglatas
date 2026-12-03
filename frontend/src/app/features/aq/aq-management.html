@@ -307,7 +307,7 @@
               (change)="standardTemplateVersion.set($any($event.target).value)">
               <option value="" [selected]="!standardTemplateVersion()">{{ copy.blankForm }}</option>
               <optgroup [label]="copy.standardTemplates">
-                <option value="presentation-feedback-v1" [selected]="standardTemplateVersion() === 'presentation-feedback-v1'">
+                <option [value]="presentationFeedbackTemplate" [selected]="standardTemplateVersion() === presentationFeedbackTemplate">
                   {{ copy.presentationFeedbackTemplate }}
                 </option>
               </optgroup>

@@ -203,3 +203,45 @@ test('authors and publishes all seven Workspace survey question types', async ({
       ? { options: [{ label: 'First choice' }, { label: 'Second choice' }] } : {}),
   })));
 });
+
+test('creates independent Workspace drafts from the standard template version', async ({ page }) => {
+  test.setTimeout(75_000);
+  const workspaceId = encodeURIComponent(fixture('WORKSPACE_ID'));
+  const suffix = randomUUID();
+  const firstTitle = `Synthetic template first ${suffix}`;
+  const secondTitle = `Synthetic template second ${suffix}`;
+  const original = '発表で印象に残ったことは何ですか？';
+  await loginViaApi(page.request, credentials('SYNTHETIC'));
+  await page.goto(`/app/workspaces/${workspaceId}/survey-forms`);
+
+  async function createDraft(title: string) {
+    await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
+    await page.getByRole('combobox', { name: 'フォームのテンプレート', exact: true })
+      .selectOption('presentation-feedback-v1');
+    const creating = observe(page, 'POST', formPath);
+    await page.getByRole('button', { name: '下書きを作成', exact: true }).click();
+    const response = await creating;
+    expect(response.request().postDataJSON()).toMatchObject({
+      owner: { scopeType: 'workspace', scopeId: workspaceId },
+      standardTemplateVersion: 'presentation-feedback-v1',
+    });
+    return readData<{ id: string }>(response, 201);
+  }
+
+  const first = await createDraft(firstTitle);
+  const second = await createDraft(secondTitle);
+  expect(first.id).not.toBe(second.id);
+  const openEditor = (title: string) => page.getByRole('button', { name: `下書きを編集 · ${title}`, exact: true }).click();
+  await openEditor(firstTitle);
+  const firstQuestion = page.getByRole('textbox', { name: '設問 1', exact: true });
+  await expect(firstQuestion).toHaveValue(original);
+  await firstQuestion.fill('Synthetic customized question');
+  const saving = observe(page, 'PUT', `${formPath}/${first.id}/question-draft`);
+  await page.getByRole('button', { name: '下書きを保存', exact: true }).click();
+  expect((await saving).status()).toBe(200);
+
+  await page.getByRole('button', { name: 'アンケート一覧に戻る', exact: true }).click();
+  await openEditor(secondTitle);
+  await expect(firstQuestion).toHaveValue(original);
+  await expect(page.getByRole('textbox', { name: '設問 2', exact: true })).toHaveValue('発表への提案があればお書きください。');
+});
