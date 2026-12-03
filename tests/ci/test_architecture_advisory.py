@@ -12,7 +12,10 @@ import unittest
 from unittest import mock
 import xml.etree.ElementTree as ET
 
-spec = importlib.util.spec_from_file_location('architecture_advisory', Path(__file__).parents[2] / 'scripts/ci/architecture_advisory.py')
+# Load the canonical CI helpers from the same directory as the command entry point.
+CI_DIR = Path(__file__).resolve().parents[2] / 'scripts/ci'
+sys.path.insert(0, str(CI_DIR))
+spec = importlib.util.spec_from_file_location('architecture_advisory', CI_DIR / 'architecture_advisory.py')
 assert spec and spec.loader
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
