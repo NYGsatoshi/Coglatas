@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page, type Response } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page, type Response } from '@playwright/test';
 import { loginViaApi } from '../functional/helpers/auth';
 import { csrfAwareRequest } from '../functional/helpers/csrf';
 
@@ -23,6 +23,15 @@ function credentials(actor: 'SYNTHETIC' | 'FOREIGN') {
   const email = fixture(`${actor}_EMAIL`);
   if (!email.toLowerCase().endsWith('@example.test')) throw new Error('AQ authoring requires synthetic accounts.');
   return { email, password: fixture(`${actor}_PASSWORD`) };
+}
+
+async function readTenant(api: APIRequestContext, slug: string): Promise<string> {
+  const response = await api.get('/api/tenants/current');
+  expect(response.status()).toBe(200);
+  const tenant = await response.json() as { tenantId: string };
+  expect(tenant).toMatchObject({ tenantSlug: slug, isAvailable: true, isPlatformScope: false });
+  expect(tenant.tenantId).toMatch(/^[0-9a-f-]{36}$/i);
+  return tenant.tenantId;
 }
 
 function observe(page: Page, method: string, path: string): Promise<Response> {
@@ -56,10 +65,14 @@ test('authors and publishes a generic survey and Event common survey through the
   const workspaceId = encodeURIComponent(fixture('WORKSPACE_ID'));
   const eventId = encodeURIComponent(fixture('EVENT_ID'));
   const projectId = fixture('EVENT_PROJECT_ID');
+  const primaryTenantSlug = fixture('SYNTHETIC_TENANT_SLUG');
+  const foreignTenantSlug = fixture('FOREIGN_TENANT_SLUG');
+  expect(foreignTenantSlug).not.toBe(primaryTenantSlug);
   const suffix = randomUUID();
   const workspaceTitle = `Synthetic workspace survey ${suffix}`;
   const eventTitle = `Synthetic Event survey ${suffix}`;
   await loginViaApi(page.request, credentials('SYNTHETIC'));
+  const primaryTenant = await readTenant(page.request, primaryTenantSlug);
 
   await page.goto(`/app/workspaces/${workspaceId}/survey-forms`);
   await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(workspaceTitle);
@@ -111,6 +124,7 @@ test('authors and publishes a generic survey and Event common survey through the
   try {
     const foreignApi = foreign.request;
     await loginViaApi(foreignApi, credentials('FOREIGN'));
+    expect(await readTenant(foreignApi, foreignTenantSlug)).not.toBe(primaryTenant);
     const foreignPublication = await csrfAwareRequest(foreignApi, 'POST', `${formPath}/${eventForm.id}/versions`, {
       data: { action: 'publish', expectedVersionNo: 1, expectedDraftRevision: eventDraft.revision },
     });
