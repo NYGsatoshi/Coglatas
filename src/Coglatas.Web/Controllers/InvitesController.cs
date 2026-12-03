@@ -10,7 +10,23 @@ namespace Coglatas.Web.Controllers;
 [Route("api/invites")]
 public sealed class InvitesController(IAuthService authService) : ControllerBase
 {
-    // A recipient validates the invite token before creating an authenticated session.
+    // Preferred validation entry point: the bearer token travels in the request body so it is never
+    // written into a URL, query string, browser history entry, or request log.
+    [HttpPost("validate")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ValidateByBody(
+        ValidateInviteRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await authService.ValidateInviteAsync(request.Token, cancellationToken);
+        return result.IsSuccess
+            ? Ok(result.Value)
+            : InviteProblem(result.Error, "Invite validation failed.");
+    }
+
+    // Retained for existing callers only. The query-string form exposes the bearer token in URLs;
+    // new clients must use POST /api/invites/validate.
     [HttpGet("validate")]
     [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -48,4 +64,11 @@ public sealed class InvitesController(IAuthService authService) : ControllerBase
             detail: string.IsNullOrWhiteSpace(detail) ? "Invite is invalid." : detail,
             statusCode: StatusCodes.Status404NotFound);
     }
+}
+
+public sealed record ValidateInviteRequest
+{
+    [Required]
+    [RegularExpression("^[a-f0-9]{64}$")]
+    public string Token { get; init; } = string.Empty;
 }

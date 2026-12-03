@@ -107,6 +107,7 @@ public sealed class SecurityArchitectureApiInventoryTests
             foreach (var (route, method) in new[]
             {
                 ("/api/invites/validate", "GET"),
+                ("/api/invites/validate", "POST"),
                 ("/api/invites/accept", "POST")
             })
             {

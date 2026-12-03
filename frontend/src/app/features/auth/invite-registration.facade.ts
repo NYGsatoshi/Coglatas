@@ -64,10 +64,11 @@ export class InviteRegistrationFacade {
     }
 
     return this.http
-      .get<InviteValidationDto>('/api/invites/validate', {
-        params: { token },
-        withCredentials: true
-      })
+      .post<InviteValidationDto>(
+        '/api/invites/validate',
+        { token },
+        { withCredentials: true }
+      )
       .pipe(
         map((response) => toValidState(response)),
         catchError((error: HttpErrorResponse) => of(toInvalidState(error)))
