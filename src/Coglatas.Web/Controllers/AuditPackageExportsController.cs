@@ -92,6 +92,7 @@ public sealed class AuditPackageExportsController(IAuditPackageExportService exp
             "CapabilityDenied" or "TenantMembershipRequired" or "AuthorizationChanged" => StatusCodes.Status403Forbidden,
             "ArtifactVersionNotFound" or "ExportJobNotFound" => StatusCodes.Status404NotFound,
             "ExportRetryNotAllowed" or "ExportJobNotReady" or "ExportPackageUnavailable" or "ExportPackageCleanupFailed" => StatusCodes.Status409Conflict,
+            "ExportQueueLimitExceeded" => StatusCodes.Status429TooManyRequests,
             "ArtifactVersionRequired" => StatusCodes.Status400BadRequest,
             _ => StatusCodes.Status400BadRequest
         };
