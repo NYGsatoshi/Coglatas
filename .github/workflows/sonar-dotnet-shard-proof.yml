@@ -31,6 +31,7 @@ on:
       - "tests/Coglatas.Tests/PostgreSql/TaskV1Pr06GanttPostgreSqlTests.cs"
       - "tests/Coglatas.Tests/PostgreSql/TaskV1Pr05KanbanHostedHttpTests.cs"
       - "tests/Coglatas.Tests/PostgreSql/TaskV1Pr06GanttHostedHttpTests.cs"
+      - "tests/Coglatas.Tests/PostgreSql/StartupSeedPostgreSqlTests.cs"
       - "tests/Coglatas.Tests/PostgreSql/Wpc02CCanonicalProjectCreatePostgreSqlTests.cs"
       - "tests/Coglatas.Tests/PostgreSql/TaskV1Pr07NotificationFoundationPostgreSqlTests.cs"
       - "tests/Coglatas.Tests/SecurityArchitecture/SecurityArchitectureSignalREventTests.cs"
