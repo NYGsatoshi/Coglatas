@@ -159,6 +159,8 @@ def reconcile(baseline: list[dict], head: list[dict], removed_indices: set[int],
 
 def diagnostic_identity_pairs(baseline: list[dict], head: list[dict], removed_indices: set[int],
                               evidence: Path) -> None:
+    if ".." in str(evidence):
+        raise ValueError("Invalid file path")
     old_results = [r for i, r in enumerate(baseline) if i not in removed_indices]
     before = collections.Counter(identity(r) for r in old_results)
     after = collections.Counter(identity(r) for r in head)
@@ -242,6 +244,8 @@ def raw_sarif_from_zip(data: bytes) -> bytes:
 
 
 def read_snapshot(revision: dict, token: str, evidence: Path, label: str) -> tuple[bytes, dict]:
+    if ".." in str(evidence):
+        raise ValueError("Invalid file path")
     run = api(f"actions/runs/{revision['run_id']}", token)
     artifact = api(f"actions/artifacts/{revision['artifact_id']}", token)
     expected_name = "Qodana Deep Analysis" if label == "identity-anchor" else "Qodana Cloud Full Analysis"

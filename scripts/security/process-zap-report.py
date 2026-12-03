@@ -468,6 +468,10 @@ def write_evidence(
     risk_counts: Counter[str],
     forbidden_values: list[str],
 ) -> None:
+    if ".." in str(args.output):
+        fail("Invalid file path")
+    if ".." in str(args.metadata):
+        fail("Invalid file path")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.metadata.parent.mkdir(parents=True, exist_ok=True)
     rendered = json.dumps(evidence, indent=2, sort_keys=True) + "\n"
@@ -491,8 +495,6 @@ def write_evidence(
         "lowAlerts": risk_counts.get("Low", 0),
         "informationalAlerts": risk_counts.get("Informational", 0),
     }
-    if ".." in str(args.metadata):
-        fail("Invalid file path")
     args.metadata.write_text(
         json.dumps(metadata, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",

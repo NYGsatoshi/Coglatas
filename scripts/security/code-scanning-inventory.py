@@ -280,6 +280,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.json_out:
+        if ".." in str(args.json_out):
+            raise Exception("Invalid file path")
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(
             json.dumps(inventory, indent=2, sort_keys=True) + "\n", encoding="utf-8"
