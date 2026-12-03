@@ -162,11 +162,9 @@ public sealed class FeedbackCsvFormatterTests
         var json = Format(request, source, FeedbackExportFormat.Json);
         var xlsx = Format(request, source, FeedbackExportFormat.Xlsx);
         var pdf = Format(request, source, FeedbackExportFormat.Pdf);
-        Assert.All(new[] { csv, json, xlsx, pdf }, export =>
-        {
-            Assert.True(export.IsSuccess);
-            Assert.Equal(csv.Value!.SourceDigest, export.Value!.SourceDigest);
-        });
+        var exports = new[] { csv, json, xlsx, pdf };
+        Assert.DoesNotContain(exports, result => !result.IsSuccess);
+        Assert.Single(exports.Select(result => result.Value!.SourceDigest).Distinct(StringComparer.Ordinal));
         using var document = JsonDocument.Parse(json.Value!.Content);
         var row = document.RootElement.GetProperty("rows")[0];
         Assert.Equal(9, row.GetProperty("eligibleDenominator").GetInt32());
