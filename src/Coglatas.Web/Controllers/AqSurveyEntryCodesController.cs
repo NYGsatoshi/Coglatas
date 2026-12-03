@@ -136,9 +136,9 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status413PayloadTooLarge, "application/json")]
     public async Task<IActionResult> ExportQr(Guid campaignId, string format, Guid? targetId, CancellationToken ct, string? layout = null)
     {
-        var exportFormat = ParseExportFormat(format);
-        if (exportFormat is null || (exportFormat != AqQrArtifactFormat.Pdf && !targetId.HasValue) ||
-            !SupportsLayout(exportFormat.Value, layout))
+        if (ParseExportFormat(format) is not { } exportFormat ||
+            (exportFormat != AqQrArtifactFormat.Pdf && !targetId.HasValue) ||
+            !SupportsLayout(exportFormat, layout))
             return Respond(Result<byte[]>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select a QR format, a supported PDF layout and any required target.")));
 
         var artifact = await service.GenerateSurveyQrArtifactAsync(campaignId, targetId, rows =>
@@ -147,7 +147,7 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
                 return InvalidQr("InvalidStateTransition", "A trusted public application origin is required.");
 
             var entries = rows.Select(row => (row.Title, SurveyUrl(origin, row.EntryRef))).ToArray();
-            return ExportArtifact(exportFormat.Value, entries, "survey-qr", layout);
+            return ExportArtifact(exportFormat, entries, "survey-qr", layout);
         }, ct);
         return RespondArtifact(artifact);
     }
