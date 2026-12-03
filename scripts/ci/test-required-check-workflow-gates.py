@@ -70,6 +70,9 @@ class WorkflowBashTests(unittest.TestCase):
             "GITHUB_STEP_SUMMARY": str(self.work / "summary"),
             "PYTHONDONTWRITEBYTECODE": "1",
         })
+        if "BASH_ENV" in step.get("env", {}):
+            self.assertEqual("/dev/null", step["env"]["BASH_ENV"])
+            environment["BASH_ENV"] = "/dev/null"
         for name, value in values.items():
             if value is None:
                 environment.pop(name, None)
@@ -158,10 +161,12 @@ class ProducerGateTests(WorkflowBashTests):
             with self.subTest(context=context):
                 job = workflow_jobs(CI)[context]
                 step = workflow_step(CI, context, name)
-                expected = {"PRODUCER_RESULT": f"${{{{ needs.{producer}.result }}}}"} | {
+                expected = {"BASH_ENV": "/dev/null", "PRODUCER_RESULT": f"${{{{ needs.{producer}.result }}}}"} | {
                     f"ROUTE_{flag.upper()}": f"${{{{ needs.{producer}.outputs.{flag} }}}}" for flag in flags
                 }
                 self.assertEqual(expected, step["env"])
+                self.assertEqual("bash", step.get("shell"))
+                self.assertTrue(contract._cancellable_consumer_guard(job, context))
                 self.assertNotIn("if", step)
                 self.assertNotIn("continue-on-error", step)
                 self.assertEqual(step, job["steps"][0])
@@ -444,7 +449,11 @@ class RequiredContextContractTests(unittest.TestCase):
                 self.assertEqual(item["context"], job["name"])
                 self.assertNotIn("continue-on-error", job)
                 if item["prerequisites"]:
-                    self.assertIn(job.get("if"), ("always()", "${{ always() }}"))
+                    if item["workflow"] == CI and item["job"] in contract.CANCELLABLE_PR_CONSUMERS:
+                        self.assertEqual("${{ !cancelled() }}", job.get("if"))
+                        self.assertTrue(contract._cancellable_consumer_guard(job, item["job"]))
+                    else:
+                        self.assertIn(job.get("if"), ("always()", "${{ always() }}"))
 
     def test_ci_router_uses_event_base_and_whole_group_head(self) -> None:
         step = workflow_step(CI, "changes", "Route changed files once")
