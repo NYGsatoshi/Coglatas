@@ -9,7 +9,7 @@ on:
     branches: ["main"]
 
 concurrency:
-  group: publication-readiness-${{ github.event.pull_request.number || github.ref }}
+  group: publication-readiness-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -40,11 +40,14 @@ jobs:
           ruby scripts/ci/test-workflow-trust-boundaries-upper-bound.rb
           python3 scripts/ci/test-required-pr-checks.py
           python3 -B scripts/ci/test-setup-main-merge-queue.py
+          python3 -B scripts/ci/test-merge-queue-metrics.py
           python3 scripts/ci/test-publication-readiness.py
           python3 scripts/ci/test-ubuntu-hosted-runner-pins.py
           python3 scripts/ci/test_github_action_pins.py
+          python3 -B scripts/ci/test-required-check-workflow-gates.py
           python3 scripts/ci/test-mvp-a-final-checks.py
           python3 scripts/ci/test-main-check-results.py
+          python3 -B scripts/ci/test-merge-queue-concurrency.py
 
       - name: Verify dependency update ownership and fast-lane safety
         run: ruby scripts/ci/test-dependency-update-policy.rb
