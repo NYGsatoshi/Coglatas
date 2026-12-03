@@ -45,6 +45,15 @@ async function readData<T>(response: Response, status: number): Promise<T> {
   return (await response.json() as { data: T }).data;
 }
 
+async function readSavedWorkspaceDraft(page: Page, formId: string) {
+  await expect(page.getByText('下書きを保存しました。', { exact: true })).toBeVisible();
+  const response = await page.request.get(`${formPath}/${formId}/question-draft`);
+  expect(response.status()).toBe(200);
+  const { data } = await response.json() as { data: { revision: number; questions: { field: { label: string } }[] } };
+  expect(data.revision).toBeGreaterThan(0);
+  return data;
+}
+
 async function editWithKeyboard(row: Locator, label: string) {
   const input = row.getByRole('textbox', { name: '設問 1', exact: true });
   await input.fill(label.slice(0, -1));
@@ -104,9 +113,7 @@ test('authors and publishes a generic survey and Event common survey through the
   await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
   const workspaceRow = page.locator('app-aq-workspace-draft-editor app-aq-common-question-row');
   await editWithKeyboard(workspaceRow, 'Workspace common review');
-  const workspaceSave = observe(page, 'PUT', `${formPath}/${workspaceForm.id}/question-draft`);
-  await page.getByRole('button', { name: '下書きを保存', exact: true }).click();
-  const workspaceDraft = await readData<{ revision: number }>(await workspaceSave, 200);
+  const workspaceDraft = await readSavedWorkspaceDraft(page, workspaceForm.id);
   await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
   await readPublication(page, workspaceForm.id, 'Workspace common review', workspaceDraft.revision, () =>
     page.getByRole('button', { name: '保存した設問を公開', exact: true }).click());
@@ -233,9 +240,7 @@ test('authors and publishes all seven Workspace survey question types', async ({
     }
   }
 
-  const saving = observe(page, 'PUT', `${formPath}/${id}/question-draft`);
-  await page.getByRole('button', { name: '下書きを保存', exact: true }).click();
-  const { revision } = await readData<{ revision: number }>(await saving, 200);
+  const { revision } = await readSavedWorkspaceDraft(page, id);
   await page.getByRole('button', { name: 'アンケート一覧に戻る', exact: true }).click();
   await openEditor();
   await expect(sections).toHaveCount(types.length);
@@ -294,9 +299,8 @@ test('creates independent Workspace drafts from the standard template version', 
   const firstQuestion = page.getByRole('textbox', { name: '設問 1', exact: true });
   await expect(firstQuestion).toHaveValue(original);
   await firstQuestion.fill('Synthetic customized question');
-  const saving = observe(page, 'PUT', `${formPath}/${first.id}/question-draft`);
-  await page.getByRole('button', { name: '下書きを保存', exact: true }).click();
-  expect((await saving).status()).toBe(200);
+  const saved = await readSavedWorkspaceDraft(page, first.id);
+  expect(saved.questions[0].field.label).toBe('Synthetic customized question');
 
   await page.getByRole('button', { name: 'アンケート一覧に戻る', exact: true }).click();
   await openEditor(secondTitle);

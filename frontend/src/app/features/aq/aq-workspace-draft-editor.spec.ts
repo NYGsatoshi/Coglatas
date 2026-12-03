@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqApi, SurveyField } from './aq-api';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
@@ -30,7 +30,109 @@ describe('Workspace survey draft editor', () => {
     return { revision, questions: fields.map(item => ({ field: item })) };
   }
 
+  function rename(root: HTMLElement, label: string): void {
+    const input = root.querySelector<HTMLInputElement>('app-aq-common-question-row input[type=text]')!;
+    input.value = label;
+    input.dispatchEvent(new Event('input'));
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('debounces rapid edits and saves the final draft without publishing', () => {
+    vi.useFakeTimers();
+    const latest = { ...field, label: 'Latest label' };
+    const command = vi.fn().mockReturnValue(of(draft(4, latest)));
+    const fixture = render(vi.fn().mockReturnValue(of(draft(3, field))), command, true);
+    const root: HTMLElement = fixture.nativeElement;
+    rename(root, 'First edit');
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Unsaved changes.');
+    expect(root.textContent).not.toContain('Review first publication');
+    vi.advanceTimersByTime(400);
+
+    rename(root, latest.label);
+    vi.advanceTimersByTime(649);
+    expect(command).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    fixture.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, { expectedVersionNo: 3, fields: [latest] });
+    expect(root.textContent).toContain('Draft saved.');
+    expect(root.textContent).toContain('Review first publication');
+  });
+
+  it('keeps edits made in flight and publishes only after saving their newer revision', () => {
+    vi.useFakeTimers();
+    const firstEdit = { ...field, label: 'First edit' };
+    const laterEdit = { ...field, label: 'Edit during save' };
+    const firstSave = new Subject<ReturnType<typeof draft>>();
+    const command = vi.fn().mockReturnValueOnce(firstSave)
+      .mockReturnValueOnce(of(draft(5, laterEdit)))
+      .mockReturnValueOnce(of({ id: 'published', versionNo: 1 }));
+    const fixture = render(vi.fn().mockReturnValue(of(draft(3, field))), command, true);
+    const root: HTMLElement = fixture.nativeElement;
+    rename(root, firstEdit.label);
+    vi.advanceTimersByTime(650);
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Saving draft…');
+    expect(root.querySelector('fieldset')?.disabled).toBe(false);
+    expect(root.querySelector('button[type=submit]')?.hasAttribute('disabled')).toBe(true);
+    expect(root.textContent).not.toContain('Review first publication');
+
+    rename(root, laterEdit.label);
+    vi.advanceTimersByTime(650);
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, { expectedVersionNo: 3, fields: [firstEdit] });
+    firstSave.next(draft(4, firstEdit));
+    firstSave.complete();
+    fixture.detectChanges();
+    expect(root.querySelector<HTMLInputElement>('input[type=text]')?.value).toBe(laterEdit.label);
+    expect(root.textContent).toContain('Unsaved changes.');
+
+    vi.advanceTimersByTime(650);
+    fixture.detectChanges();
+    expect(command).toHaveBeenNthCalledWith(2, 'PUT', path, { expectedVersionNo: 4, fields: [laterEdit] });
+    Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Review first publication')!.click();
+    fixture.detectChanges();
+    Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Publish saved questions')!.click();
+    expect(command).toHaveBeenNthCalledWith(3, 'POST', 'forms/survey/versions', {
+      action: 'publish', expectedVersionNo: 1, expectedDraftRevision: 5,
+    });
+  });
+
+  it('retains failed autosave values for an explicit retry and cancels the pending timer', () => {
+    vi.useFakeTimers();
+    const latest = { ...field, label: 'Still here' };
+    const command = vi.fn().mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValueOnce(of(draft(4, latest)));
+    const fixture = render(vi.fn().mockReturnValue(of(draft(3, field))), command, true);
+    const root: HTMLElement = fixture.nativeElement;
+    rename(root, latest.label);
+    vi.advanceTimersByTime(650);
+    fixture.detectChanges();
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('could not be loaded or saved');
+    expect(root.textContent).toContain('Unsaved changes.');
+    expect(root.querySelector<HTMLInputElement>('input[type=text]')?.value).toBe(latest.label);
+    expect(root.textContent).not.toContain('Review first publication');
+    vi.advanceTimersByTime(1_300);
+    expect(command).toHaveBeenCalledTimes(1);
+
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
+    vi.advanceTimersByTime(650);
+    fixture.detectChanges();
+    expect(command).toHaveBeenCalledTimes(2);
+    expect(command).toHaveBeenLastCalledWith('PUT', path, { expectedVersionNo: 3, fields: [latest] });
+    expect(root.textContent).toContain('Draft saved.');
+
+    rename(root, 'Discard me');
+    fixture.destroy();
+    vi.advanceTimersByTime(650);
+    expect(command).toHaveBeenCalledTimes(2);
+  });
+
   it('saves edited labels and shared constraints against the loaded revision', () => {
+    vi.useFakeTimers();
     const read = vi.fn().mockReturnValue(of(draft(3, field)));
     const updated = { ...field, label: 'New draft label', constraints: { minLength: 5 } };
     const command = vi.fn().mockReturnValue(of(draft(4, updated)));
@@ -45,6 +147,7 @@ describe('Workspace survey draft editor', () => {
     setting.value = '5';
     setting.dispatchEvent(new Event('input'));
     root.querySelector('form')!.dispatchEvent(new Event('submit'));
+    vi.advanceTimersByTime(650);
     fixture.detectChanges();
 
     expect(read).toHaveBeenCalledExactlyOnceWith(path);
@@ -118,6 +221,7 @@ describe('Workspace survey draft editor', () => {
   });
 
   it('keeps local edits on conflict until the editor explicitly reloads', () => {
+    vi.useFakeTimers();
     const server = { ...field, label: 'Another editor’s label' };
     const read = vi.fn().mockReturnValueOnce(of(draft(6, field))).mockReturnValueOnce(of(draft(7, server)));
     const command = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
@@ -126,7 +230,7 @@ describe('Workspace survey draft editor', () => {
     const label = root.querySelector<HTMLInputElement>('input[type=text]')!;
     label.value = 'My unsaved label';
     label.dispatchEvent(new Event('input'));
-    root.querySelector('form')!.dispatchEvent(new Event('submit'));
+    vi.advanceTimersByTime(650);
     fixture.detectChanges();
 
     expect(label.value).toBe('My unsaved label');

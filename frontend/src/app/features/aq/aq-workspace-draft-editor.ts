@@ -10,6 +10,7 @@ import { AqQuestionSettingChange, applyQuestionSetting, validQuestionSettings } 
 interface QuestionDraft { revision: number; questions: { field: SurveyField }[] }
 interface SurveyVersion { id: string; versionNo: number }
 type DraftStatus = 'loading' | 'ready' | 'saving' | 'publishing' | 'failed' | 'conflict' | 'unavailable';
+const DRAFT_AUTOSAVE_DELAY_MS = 650;
 
 const labels = {
   en: {
@@ -17,6 +18,7 @@ const labels = {
     questionType: 'Question type', option: 'Option', addOption: 'Add option', removeOption: 'Remove option',
     types: { text: 'Text', number: 'Number', scale: 'Scale', date: 'Date', boolean: 'Yes or no',
       singleChoice: 'Single choice', multipleChoice: 'Multiple choice' }, save: 'Save draft', saved: 'Draft saved.',
+    saving: 'Saving draft…', unsaved: 'Unsaved changes.',
     close: 'Back to survey forms', discard: 'Discard edits and go back', loading: 'Loading draft…',
     conflict: 'Another editor changed this draft. Your edits are still here.',
     reload: 'Discard edits and reload', retry: 'Reload draft',
@@ -32,6 +34,7 @@ const labels = {
     questionType: '設問の種類', option: '選択肢', addOption: '選択肢を追加', removeOption: '選択肢を削除',
     types: { text: '自由記述', number: '数値', scale: '評価', date: '日付', boolean: 'はい・いいえ',
       singleChoice: '単一選択', multipleChoice: '複数選択' }, save: '下書きを保存', saved: '下書きを保存しました。',
+    saving: '下書きを保存中…', unsaved: '未保存の変更があります。',
     close: 'アンケート一覧に戻る', discard: '変更を破棄して戻る', loading: '下書きを読み込み中…',
     conflict: '別の編集者が下書きを変更しました。入力内容は画面に残っています。',
     reload: '変更を破棄して再読み込み', retry: '下書きを再読み込み',
@@ -64,6 +67,8 @@ const labels = {
         @if (!readyToEdit() && !versions().items.length) { <button type="button" (click)="load()">{{ copy().retry }}</button> }
       }
       @if (status() === 'unavailable') { <p role="alert">{{ copy().unavailable }}</p> }
+      @if (status() === 'saving') { <p role="status">{{ copy().saving }}</p> }
+      @else if (changed() && status() !== 'conflict') { <p role="status">{{ copy().unsaved }}</p> }
       @if (saved()) { <p role="status">{{ copy().saved }}</p> }
       @if (revision() === 0 && versions().items.length) {
         <h3>{{ copy().history }}</h3>
@@ -81,11 +86,11 @@ const labels = {
         }
       } @else if (readyToEdit()) {
         <form (submit)="save($event)">
-          <fieldset [disabled]="busy() || status() === 'conflict'">
+          <fieldset [disabled]="editingBlocked()">
             @for (field of fields(); track field.fieldKey; let index = $index) {
               <section class="aq-management-section">
                 <app-aq-common-question-row [label]="copy().question + ' ' + (index + 1)"
-                  [field]="field" [busy]="busy()" [settingsLanguage]="i18n.locale()"
+                  [field]="field" [busy]="editingBlocked()" [settingsLanguage]="i18n.locale()"
                   (labelChanged)="rename(field.fieldKey, $event)" (settingChanged)="setQuestionSetting(field.fieldKey, $event)" />
                 <p class="aq-meta">{{ copy().types[field.type] }}</p>
                 @if (field.type === 'singleChoice' || field.type === 'multipleChoice') {
@@ -112,7 +117,7 @@ const labels = {
               <button type="button" [disabled]="fields().length >= 200" (click)="addQuestion()">
                 {{ questionType() === 'text' ? copy().addText : copy().addQuestion }}
               </button>
-              <button type="submit" [disabled]="!changed() || invalid()">{{ copy().save }}</button>
+              <button type="submit" [disabled]="busy() || !changed() || invalid()">{{ copy().save }}</button>
             </div>
             @if (invalid()) { <p role="status">{{ copy().invalid }}</p> }
           </fieldset>
@@ -146,6 +151,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
   private readonly path = computed(() => 'forms/' + aqSegment(this.formId()));
   protected readonly status = signal<DraftStatus>('loading');
   protected readonly busy = computed(() => ['loading', 'saving', 'publishing'].includes(this.status()));
+  protected readonly editingBlocked = computed(() => ['loading', 'publishing', 'conflict', 'unavailable'].includes(this.status()));
+  private autosaveTimer: ReturnType<typeof setTimeout> | undefined;
   protected readonly fields = signal<SurveyField[]>([]);
   protected readonly questionType = signal<SurveyField['type']>('text');
   protected readonly questionTypes = Object.keys(labels.en.types) as SurveyField['type'][];
@@ -165,10 +172,12 @@ export class AqWorkspaceDraftEditor implements OnInit {
       !field.options?.some(option => !option.label.trim())));
 
   ngOnInit(): void {
+    this.destroy.onDestroy(() => this.cancelAutosave());
     this.load();
   }
 
   protected load(): void {
+    this.cancelAutosave();
     this.status.set('loading');
     this.revision.set(null);
     this.versions.set({ items: [] });
@@ -249,6 +258,10 @@ export class AqWorkspaceDraftEditor implements OnInit {
 
   protected save(event: Event): void {
     event.preventDefault();
+    this.persistDraft();
+  }
+
+  private persistDraft(): void {
     const expectedVersionNo = this.revision();
     if (expectedVersionNo === null || !this.readyToEdit() || !this.changed() || this.invalid()) return;
     this.write({ expectedVersionNo, fields: this.fields() });
@@ -272,24 +285,49 @@ export class AqWorkspaceDraftEditor implements OnInit {
   }
 
   private update(change: (fields: SurveyField[]) => SurveyField[]): void {
-    if (this.busy() || this.status() === 'conflict' || !this.readyToEdit()) return;
+    if (this.editingBlocked() || !this.readyToEdit()) return;
     this.fields.update(change);
     this.confirmingPublish.set(false);
     this.changed.set(true);
     this.saved.set(false);
+    this.scheduleAutosave();
+  }
+
+  private scheduleAutosave(): void {
+    this.cancelAutosave();
+    this.autosaveTimer = setTimeout(() => {
+      this.autosaveTimer = undefined;
+      this.persistDraft();
+    }, DRAFT_AUTOSAVE_DELAY_MS);
+  }
+
+  private cancelAutosave(): void {
+    clearTimeout(this.autosaveTimer);
+    this.autosaveTimer = undefined;
   }
 
   private write(body: unknown): void {
     if (this.busy() || this.status() === 'conflict') return;
+    this.cancelAutosave();
+    const submittedFields = this.fields();
     this.status.set('saving');
     this.saved.set(false);
     this.api.command<QuestionDraft>('PUT', this.path() + '/question-draft', body)
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: draft => {
+          if (this.fields() !== submittedFields) {
+            this.revision.set(draft.revision);
+            this.status.set('ready');
+            this.scheduleAutosave();
+            return;
+          }
           this.receive(draft);
           this.saved.set(true);
         },
-        error: error => this.fail(error),
+        error: error => {
+          this.cancelAutosave();
+          this.fail(error);
+        },
       });
   }
 
