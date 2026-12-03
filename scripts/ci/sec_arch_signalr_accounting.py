@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import xml.etree.ElementTree as ET
-import defusedxml.ElementTree as DefusedET
+from ci_safe_xml import parse_xml_bytes
 
 from sec_arch_evidence import NS, digest, instant, observed_trx, reconcile_identity
 from sec_arch_http_accounting import read_bounded, read_json
@@ -164,7 +164,7 @@ def account(root: Path, inventory: dict, recordings: list[dict], trx: bytes, now
         raise ValueError("Missing, duplicate or unsupported transport verifier.")
     execution = observed_trx(trx, now, {method: 1 for method in methods})
     passed = {row["method"] for row in execution["cases"] if row["outcome"] == "PASS"}
-    xml = DefusedET.fromstring(trx)
+    xml = parse_xml_bytes(trx)
     definitions = {row.attrib["id"]: row.find("t:TestMethod", NS) for row in xml.findall("t:TestDefinitions/t:UnitTest", NS)}
     intervals = {}
     for result in xml.findall("t:Results/t:UnitTestResult", NS):
