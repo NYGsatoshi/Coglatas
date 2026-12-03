@@ -48,9 +48,35 @@ public sealed class AuditFindingDecisionServiceTests
     }
 
     [Fact]
-    public async Task DecisionChangesAppendReviewerRationaleTimestampAndPreviousState()
+    public async Task ReviewerIdentityIsRedactedWithoutSensitiveMetadataCapability()
     {
         await using var fixture = await Fixture.CreateAsync();
+        var finding = fixture.AddFinding();
+        await fixture.Context.SaveChangesAsync();
+
+        var saved = await fixture.Service.SaveAsync(
+            finding.Id,
+            new SaveAuditFindingDecisionRequest("NoIssue"));
+        var read = await fixture.Service.GetAsync(finding.Id);
+
+        foreach (var result in new[] { saved, read })
+        {
+            Assert.True(result.IsSuccess, result.Error ?? result.ErrorDetail?.Message);
+            Assert.Equal(Guid.Empty, result.Value!.CurrentDecision!.ReviewerUserId);
+            Assert.Equal("Redacted reviewer", result.Value.CurrentDecision.ReviewerDisplayName);
+            var entry = Assert.Single(result.Value.History);
+            Assert.Equal(Guid.Empty, entry.ReviewerUserId);
+            Assert.Equal("Redacted reviewer", entry.ReviewerDisplayName);
+            var payload = System.Text.Json.JsonSerializer.Serialize(result.Value);
+            Assert.DoesNotContain("Audit Reviewer", payload, StringComparison.Ordinal);
+            Assert.DoesNotContain(fixture.UserId.ToString(), payload, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public async Task DecisionChangesAppendReviewerRationaleTimestampAndPreviousState()
+    {
+        await using var fixture = await Fixture.CreateAsync(canViewSensitiveMetadata: true);
         var finding = fixture.AddFinding();
         await fixture.Context.SaveChangesAsync();
 
@@ -149,7 +175,7 @@ public sealed class AuditFindingDecisionServiceTests
         public StubAuditLogger Audit { get; }
         public DbAuditFindingDecisionService Service { get; }
 
-        public static async Task<Fixture> CreateAsync(bool canReview = true)
+        public static async Task<Fixture> CreateAsync(bool canReview = true, bool canViewSensitiveMetadata = false)
         {
             var tenantId = Guid.NewGuid();
             var userId = Guid.NewGuid();
@@ -193,7 +219,7 @@ public sealed class AuditFindingDecisionServiceTests
             await context.SaveChangesAsync();
 
             var claims = new StubClaimsEvidenceService(artifactVersionId);
-            var authorization = new StubAuditAuthorization(canReview);
+            var authorization = new StubAuditAuthorization(canReview, canViewSensitiveMetadata);
             var audit = new StubAuditLogger();
             var service = new DbAuditFindingDecisionService(
                 context,
@@ -281,12 +307,12 @@ public sealed class AuditFindingDecisionServiceTests
         }
     }
 
-    private sealed class StubAuditAuthorization(bool canReview) : IAuditAuthorizationService
+    private sealed class StubAuditAuthorization(bool canReview, bool canViewSensitiveMetadata = false) : IAuditAuthorizationService
     {
         public int AuthorizeCalls { get; private set; }
 
         public Task<AuditCapabilityResponse> GetCapabilitiesAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AuditCapabilityResponse(true, canReview, false, false, false));
+            Task.FromResult(new AuditCapabilityResponse(true, canReview, false, false, canViewSensitiveMetadata));
 
         public Task<Result> AuthorizeAsync(
             string capabilityKey,
