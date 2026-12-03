@@ -17,7 +17,7 @@ describe('AqQrShare', () => {
   let fixture: ComponentFixture<AqQrShare>;
   const read = vi.fn();
   const readLogo = vi.fn<(file: File) => Promise<string>>();
-  const createPoster = vi.fn<(title: string, qr: string, logo: string) => Promise<Blob>>();
+  const createPoster = vi.fn<(title: string, qr: string, logo: string, publicUrl: string) => Promise<Blob>>();
   let clipboardDescriptor: PropertyDescriptor | undefined;
   let shareDescriptor: PropertyDescriptor | undefined;
 
@@ -413,7 +413,7 @@ describe('AqQrShare', () => {
     expect(button(root, 'A4ポスター PDFを保存').disabled).toBe(false);
   });
 
-  it('saves the current title, QR and logo in a PDF download and revokes the temporary URL', async () => {
+  it('saves the current title, QR, logo and public URL in a PDF and revokes the temporary URL', async () => {
     read.mockReturnValue(of(share('a')));
     readLogo.mockResolvedValue(logoSrc);
     const pdf = new Blob(['%PDF-1.4'], { type: 'application/pdf' });
@@ -431,7 +431,8 @@ describe('AqQrShare', () => {
     button(root, 'A4ポスター PDFを保存').click();
     await Promise.resolve();
     fixture.detectChanges();
-    expect(createPoster).toHaveBeenCalledWith(share('a').title, 'data:image/png;base64,' + png, logoSrc);
+    const current = share('a');
+    expect(createPoster).toHaveBeenCalledWith(current.title, 'data:image/png;base64,' + png, logoSrc, current.surveyUrl);
     expect(createUrl).toHaveBeenCalledWith(pdf);
     expect(downloads).toEqual([{ url: 'blob:aq-poster', name: 'presentation-qr-poster-a4.pdf' }]);
     expect(root.textContent).toContain('印刷用A4ポスターを保存しました');

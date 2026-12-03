@@ -269,7 +269,7 @@ export class AqQrShare {
     this.clearMessages();
     this.printing.set(true);
     try {
-      const pdf = await this.artifacts.createPoster(share.title, this.qrSrc(), this.logo());
+      const pdf = await this.artifacts.createPoster(share.title, this.qrSrc(), this.logo(), share.surveyUrl);
       if (generation !== this.generation || logoGeneration !== this.logoGeneration) return;
       const url = URL.createObjectURL(pdf);
       const link = document.createElement('a');
