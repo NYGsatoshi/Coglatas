@@ -13,7 +13,10 @@ type DraftStatus = 'loading' | 'ready' | 'saving' | 'publishing' | 'failed' | 'c
 
 const labels = {
   en: {
-    question: 'Question', add: 'Add text question', save: 'Save draft', saved: 'Draft saved.',
+    question: 'Question', addText: 'Add text question', addQuestion: 'Add question',
+    questionType: 'Question type', option: 'Option', addOption: 'Add option', removeOption: 'Remove option',
+    types: { text: 'Text', number: 'Number', scale: 'Scale', date: 'Date', boolean: 'Yes or no',
+      singleChoice: 'Single choice', multipleChoice: 'Multiple choice' }, save: 'Save draft', saved: 'Draft saved.',
     close: 'Back to survey forms', discard: 'Discard edits and go back', loading: 'Loading draft…',
     conflict: 'Another editor changed this draft. Your edits are still here.',
     reload: 'Discard edits and reload', retry: 'Reload draft',
@@ -25,7 +28,10 @@ const labels = {
     cancelPublish: 'Cancel', publishConflict: 'This publication changed. Return to the survey list and reopen the form.',
   },
   ja: {
-    question: '設問', add: '自由記述の設問を追加', save: '下書きを保存', saved: '下書きを保存しました。',
+    question: '設問', addText: '自由記述の設問を追加', addQuestion: '設問を追加',
+    questionType: '設問の種類', option: '選択肢', addOption: '選択肢を追加', removeOption: '選択肢を削除',
+    types: { text: '自由記述', number: '数値', scale: '評価', date: '日付', boolean: 'はい・いいえ',
+      singleChoice: '単一選択', multipleChoice: '複数選択' }, save: '下書きを保存', saved: '下書きを保存しました。',
     close: 'アンケート一覧に戻る', discard: '変更を破棄して戻る', loading: '下書きを読み込み中…',
     conflict: '別の編集者が下書きを変更しました。入力内容は画面に残っています。',
     reload: '変更を破棄して再読み込み', retry: '下書きを再読み込み',
@@ -81,10 +87,31 @@ const labels = {
                 <app-aq-common-question-row [label]="copy().question + ' ' + (index + 1)"
                   [field]="field" [busy]="busy()" [settingsLanguage]="i18n.locale()"
                   (labelChanged)="rename(field.fieldKey, $event)" (settingChanged)="setQuestionSetting(field.fieldKey, $event)" />
+                <p class="aq-meta">{{ copy().types[field.type] }}</p>
+                @if (field.type === 'singleChoice' || field.type === 'multipleChoice') {
+                  @for (option of field.options; track option.optionKey; let optionIndex = $index) {
+                    <label>{{ copy().option }} {{ optionIndex + 1 }}
+                      <input type="text" maxlength="1000" [value]="option.label"
+                        (input)="renameOption(field.fieldKey, option.optionKey, $any($event.target).value)">
+                    </label>
+                    <button type="button" [disabled]="!canRemoveOption(field)"
+                      [attr.aria-label]="copy().removeOption + ' ' + (optionIndex + 1)"
+                      (click)="removeOption(field.fieldKey, option.optionKey)">{{ copy().removeOption }}</button>
+                  }
+                  <button type="button" [disabled]="(field.options?.length ?? 0) >= 100"
+                    (click)="addOption(field.fieldKey)">{{ copy().addOption }}</button>
+                }
               </section>
             } @empty { <p>{{ copy().empty }}</p> }
             <div class="aq-actions">
-              <button type="button" [disabled]="fields().length >= 200" (click)="addText()">{{ copy().add }}</button>
+              <label>{{ copy().questionType }}
+                <select [value]="questionType()" (change)="questionType.set($any($event.target).value)">
+                  @for (type of questionTypes; track type) { <option [value]="type">{{ copy().types[type] }}</option> }
+                </select>
+              </label>
+              <button type="button" [disabled]="fields().length >= 200" (click)="addQuestion()">
+                {{ questionType() === 'text' ? copy().addText : copy().addQuestion }}
+              </button>
               <button type="submit" [disabled]="!changed() || invalid()">{{ copy().save }}</button>
             </div>
             @if (invalid()) { <p role="status">{{ copy().invalid }}</p> }
@@ -120,6 +147,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected readonly status = signal<DraftStatus>('loading');
   protected readonly busy = computed(() => ['loading', 'saving', 'publishing'].includes(this.status()));
   protected readonly fields = signal<SurveyField[]>([]);
+  protected readonly questionType = signal<SurveyField['type']>('text');
+  protected readonly questionTypes = Object.keys(labels.en.types) as SurveyField['type'][];
   protected readonly revision = signal<number | null>(null);
   protected readonly versions = signal<Page<SurveyVersion>>({ items: [] });
   private readonly historyLoaded = signal(false);
@@ -175,9 +204,39 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.write({ expectedVersionNo: 0, restoreFromVersionId: versionId });
   }
 
-  protected addText(): void {
+  protected addQuestion(): void {
     if (this.fields().length >= 200) return;
-    this.update(fields => [...fields, { fieldKey: createLocalOpaqueId('question'), label: '', type: 'text', required: false }]);
+    const type = this.questionType();
+    const field: SurveyField = { fieldKey: createLocalOpaqueId('question'), label: '', type, required: false };
+    if (type === 'scale') field.constraints = { minimum: 1, maximum: 5, step: 1 };
+    if (type === 'singleChoice' || type === 'multipleChoice') {
+      field.options = [{ optionKey: createLocalOpaqueId('option'), label: '' }];
+    }
+    this.update(fields => [...fields, field]);
+  }
+
+  protected addOption(fieldKey: string): void {
+    this.updateOptions(fieldKey, options => options.length < 100
+      ? [...options, { optionKey: createLocalOpaqueId('option'), label: '' }] : options);
+  }
+
+  protected renameOption(fieldKey: string, optionKey: string, label: string): void {
+    this.updateOptions(fieldKey, options => options.map(option => option.optionKey === optionKey ? { ...option, label } : option));
+  }
+
+  protected canRemoveOption(field: SurveyField): boolean {
+    return (field.options?.length ?? 0) > Math.max(1, field.constraints?.minChoices ?? 0, field.constraints?.maxChoices ?? 0);
+  }
+
+  protected removeOption(fieldKey: string, optionKey: string): void {
+    this.updateOptions(fieldKey, (options, field) => this.canRemoveOption(field)
+      ? options.filter(option => option.optionKey !== optionKey) : options);
+  }
+
+  private updateOptions(fieldKey: string,
+                        update: (options: NonNullable<SurveyField['options']>, field: SurveyField) => SurveyField['options']): void {
+    this.update(fields => fields.map(field => field.fieldKey === fieldKey
+      ? { ...field, options: update(field.options ?? [], field) } : field));
   }
 
   protected rename(fieldKey: string, label: string): void {

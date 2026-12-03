@@ -73,6 +73,50 @@ describe('Workspace survey draft editor', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('saves every supported question type with stable option keys', () => {
+    const command = vi.fn().mockImplementation((_verb, _path, body: { fields: SurveyField[] }) =>
+      of(draft(4, ...body.fields)));
+    const fixture = render(vi.fn().mockReturnValue(of(draft(3, field))), command);
+    const root: HTMLElement = fixture.nativeElement;
+    const select = root.querySelector('select')!;
+    const types = ['number', 'scale', 'date', 'boolean', 'singleChoice', 'multipleChoice'];
+    for (const type of types) {
+      select.value = type;
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+      Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Add question')!.click();
+      fixture.detectChanges();
+      const label = Array.from(root.querySelectorAll<HTMLInputElement>('app-aq-common-question-row input[type=text]')).at(-1)!;
+      label.value = type;
+      label.dispatchEvent(new Event('input'));
+    }
+
+    const choiceRows = Array.from(root.querySelectorAll('section.aq-management-section')).slice(-2);
+    for (const row of choiceRows) {
+      const options = () => Array.from(row.querySelectorAll<HTMLInputElement>('input[type=text]')).slice(1);
+      const first = options()[0];
+      first.value = 'First option';
+      first.dispatchEvent(new Event('input'));
+      Array.from(row.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Add option')!.click();
+      fixture.detectChanges();
+      const second = options()[1];
+      second.value = 'Second option';
+      second.dispatchEvent(new Event('input'));
+    }
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    const sent = command.mock.calls[0][2] as { expectedVersionNo: number; fields: SurveyField[] };
+    expect(sent.expectedVersionNo).toBe(3);
+    expect(sent.fields.map(item => item.type)).toEqual(['text', ...types]);
+    expect(sent.fields[2].constraints).toEqual({ minimum: 1, maximum: 5, step: 1 });
+    const options = sent.fields.slice(-2).flatMap(item => item.options ?? []);
+    expect(options.map(option => option.label)).toEqual(['First option', 'Second option', 'First option', 'Second option']);
+    expect(new Set(options.map(option => option.optionKey)).size).toBe(4);
+    expect(root.querySelectorAll('app-aq-common-question-row')).toHaveLength(7);
+    expect(root.textContent).toContain('Draft saved.');
+  });
+
   it('keeps local edits on conflict until the editor explicitly reloads', () => {
     const server = { ...field, label: 'Another editor’s label' };
     const read = vi.fn().mockReturnValueOnce(of(draft(6, field))).mockReturnValueOnce(of(draft(7, server)));

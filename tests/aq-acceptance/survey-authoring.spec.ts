@@ -146,3 +146,60 @@ test('authors and publishes a generic survey and Event common survey through the
   const linked = await readData<{ eventId: string; formDefinitionId: string }>(await campaign, 201);
   expect(linked).toMatchObject({ eventId, formDefinitionId: eventForm.id });
 });
+
+test('authors and publishes all seven Workspace survey question types', async ({ page }) => {
+  test.setTimeout(75_000);
+  const workspaceId = encodeURIComponent(fixture('WORKSPACE_ID'));
+  const title = `Synthetic Workspace types ${randomUUID()}`;
+  await loginViaApi(page.request, credentials('SYNTHETIC'));
+  await page.goto(`/app/workspaces/${workspaceId}/survey-forms`);
+  await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
+  const creating = observe(page, 'POST', formPath);
+  await page.getByRole('button', { name: '下書きを作成', exact: true }).click();
+  const { id } = await readData<{ id: string }>(await creating, 201);
+  const openEditor = () => page.getByRole('button', { name: `下書きを編集 · ${title}`, exact: true }).click();
+  await openEditor();
+
+  const types = ['text', 'number', 'scale', 'date', 'boolean', 'singleChoice', 'multipleChoice'];
+  const sections = page.locator('app-aq-workspace-draft-editor section.aq-management-section');
+  for (const [index, type] of types.entries()) {
+    await page.getByRole('combobox', { name: '設問の種類', exact: true }).selectOption(type);
+    const addLabel = type === 'text' ? '自由記述の設問を追加' : '設問を追加';
+    await page.getByRole('button', { name: addLabel, exact: true }).click();
+    const row = sections.nth(index);
+    await row.getByRole('textbox', { name: `設問 ${index + 1}`, exact: true }).fill(`Synthetic ${type}`);
+    if (type === 'singleChoice' || type === 'multipleChoice') {
+      await row.getByRole('textbox', { name: '選択肢 1', exact: true }).fill('First choice');
+      await row.getByRole('button', { name: '選択肢を追加', exact: true }).click();
+      await row.getByRole('textbox', { name: '選択肢 2', exact: true }).fill('Second choice');
+    }
+  }
+
+  const saving = observe(page, 'PUT', `${formPath}/${id}/question-draft`);
+  await page.getByRole('button', { name: '下書きを保存', exact: true }).click();
+  const { revision } = await readData<{ revision: number }>(await saving, 200);
+  await page.getByRole('button', { name: 'アンケート一覧に戻る', exact: true }).click();
+  await openEditor();
+  await expect(sections).toHaveCount(types.length);
+  await expect(sections.last().getByRole('textbox', { name: '選択肢 2', exact: true })).toHaveValue('Second choice');
+
+  await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
+  const versionsPath = `${formPath}/${id}/versions`;
+  const publishing = observe(page, 'POST', versionsPath);
+  await page.getByRole('button', { name: '保存した設問を公開', exact: true }).click();
+  const publication = await publishing;
+  const version = await readData<{ id: string; versionNo: number }>(publication, 201);
+  expect(publication.request().postDataJSON()).toMatchObject({ expectedDraftRevision: revision });
+  expect(version.versionNo).toBe(1);
+
+  const saved = await page.request.get(`${versionsPath}/${version.id}`);
+  expect(saved.status()).toBe(200);
+  const { data } = await saved.json();
+  expect(data.fields).toMatchObject(types.map(type => ({
+    label: `Synthetic ${type}`,
+    type,
+    ...(type === 'scale' ? { constraints: { minimum: 1, maximum: 5, step: 1 } } : {}),
+    ...(type === 'singleChoice' || type === 'multipleChoice'
+      ? { options: [{ label: 'First choice' }, { label: 'Second choice' }] } : {}),
+  })));
+});
