@@ -1,6 +1,7 @@
 /// <reference types="node" />
 
 import { defineConfig, devices } from "@playwright/test";
+import { assertStaticEvidenceInvocation, readReporterContext } from './tests/ui/frontend-execution-evidence.mjs';
 
 const port = Number(process.env.PLAYWRIGHT_PORT ?? 4173);
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${port}`;
@@ -11,6 +12,13 @@ const snapshotPathTemplate = process.env.CI
   ? "{testDir}/__angular_snapshots__/linux/{testFilePath}/{arg}{ext}"
   : "{testDir}/__angular_snapshots__/{testFilePath}/{arg}{ext}";
 const compatCriticalRun = process.env.COGLATAS_COMPAT_CRITICAL === "1";
+const frontendExecutionEvidence = process.env.COGLATAS_FRONTEND_EXECUTION_EVIDENCE === '1';
+if (frontendExecutionEvidence) {
+  assertStaticEvidenceInvocation(process.env);
+  // The wrapper owns the fresh directory and rejects user selection arguments.
+  // A direct Playwright invocation cannot silently enable public observations.
+  readReporterContext();
+}
 const compatCriticalContext = compatCriticalRun
   ? ({
       locale: "en-US",
@@ -112,7 +120,8 @@ export default defineConfig({
     : [
         ["list"],
         ["html", { outputFolder: "playwright-report", open: "never" }],
-        ["junit", { outputFile: "test-results/playwright-results.xml" }]
+        ["junit", { outputFile: "test-results/playwright-results.xml" }],
+        ...(frontendExecutionEvidence ? [["./tests/ui/frontend-execution-reporter.mjs"] as [string]] : [])
       ],
   use: {
     baseURL,

@@ -1408,6 +1408,19 @@ After authorizing access to the attachment, `GET /api/attachments/{attachmentId}
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+## Workspace survey drafts
+
+The signed-in workspace catalogue reads `GET /api/v1/core/workspaces/{workspaceId}/survey-forms`.
+The route lists only survey forms owned directly by that workspace and supports the existing cursor and page-size conventions. It requires the same workspace form-creation authority and `survey.questions.edit` grant as the existing protected form command. The Angular page creates drafts with `POST /api/v1/core/forms` using a workspace owner and then reloads the catalogue.
+
+Each workspace catalogue row exposes `canPublishFirstVersion` for the current workspace publishing authority and initial form revision. The draft editor uses the existing question-draft route for revision-checked edits and restoration. The first publication sends both expected form and draft revisions to the existing versions POST. That endpoint reauthorizes the workspace capability, then publishes the reviewed saved questions as a new immutable version. Later publication choices remain on the existing AQ management surface.
+
+## Public AQ survey appearance
+
+The AQ target creation route `POST /api/v1/core/survey-campaigns/{id}/targets` accepts optional `publicDescriptionMarkdown` for the new target publication. The guest form shows the pinned value as `descriptionMarkdown` when present and renders it with the bounded safe Markdown subset. The protected form catalogue description is a separate field. Target question publication and common-version replacement retain the pinned description. The existing 4,000-character and 8,192-byte serialized snapshot limits apply.
+
+The same target creation route accepts optional `publicThemePreset` with `standard`, `school`, `event`, or `business`. The server validates and pins the resolved palette, font, radius, and spacing. The guest response includes the pinned values in optional `theme` and retains them on supported republication. An omitted preset keeps the existing appearance.
+
 ## CSRF And Browser Calls
 
 When cookie auth and `Security:EnableCsrfProtection` are enabled, unsafe browser requests must include the `X-CSRF-Token` header obtained from `GET /api/security/csrf-token`.
@@ -1426,10 +1439,12 @@ For API changes, update or add tests according to risk:
 
 ## Presentation feedback export attachments
 
-The protected download route `GET /api/v1/core/presentation-feedback-exports/{id}/download-grants/{grantId}/content` accepts the optional query parameter `format`. Omit it or use `csv` for the UTF-8 CSV attachment. Use `json` for `presentation-feedback.json` or `xlsx` for `presentation-feedback.xlsx`. All representations use the same export request, selected columns, snapshot fingerprint, requester-bound grant, expiry and current-access checks.
+The protected download route `GET /api/v1/core/presentation-feedback-exports/{id}/download-grants/{grantId}/content` accepts the optional query parameter `format`. Omit it or use `csv` for the UTF-8 CSV attachment. Use `json` for `presentation-feedback.json`, `xlsx` for `presentation-feedback.xlsx`, or `pdf` for `presentation-feedback.pdf`. The PDF lists the selected columns and authorized values in a paginated A4 attachment with UTC timestamps. All representations use the same export request, selected columns, snapshot fingerprint, requester-bound grant, expiry and current-access checks.
 
-Aggregate export requests can select `numericMedian`, `numericLowerQuartile`, `numericUpperQuartile`, and `numericPopulationStandardDeviation`. The optional `numericModes` and `numericFrequencies` columns use the same ordered arrays as the feedback summary. JSON exports write arrays directly. CSV and XLSX exports write compact JSON arrays as text in the selected cells. Frequencies contain `value` and `responses` entries. These cells use the same authorized numeric projection as the feedback summary. The cells are empty when a statistic is undefined or unsuitable for the question.
+Aggregate question and choice labels come from the visible answers’ pinned definitions. When compatible publications used different labels, the export joins the distinct labels with ` / ` in the same order as the protected results screen. Detail rows retain each answer’s original question label. The snapshot digest covers the selected output, so changing its rendered labels invalidates an earlier grant for those bytes.
 
-The JSON attachment contains `schemaVersion` with value `1`, `mode`, `timeZone` with value `UTC`, the ordered `columns` array and the `rows` array. Each row contains only the selected columns. Counts, means, and scalar numeric statistics are JSON numbers. Detail answer values retain their scalar or array type. An unavailable cell is JSON null. Labels come from the stored field definitions, with existing compatible-question grouping. Formula-like text remains literal JSON text. CSV keeps spreadsheet-safe text escaping.
+Aggregate feedback export requests can select `numericMean`, `numericMedian`, `numericLowerQuartile`, `numericUpperQuartile`, `populationStdDev`, `numericModes`, and `numericFrequencies`. These values come from the same authorized projection as the summary. `numericModes` is an ordered array of numbers and `numericFrequencies` contains entries with numeric `value` and `responses` fields. JSON includes the arrays directly. CSV, XLSX, and PDF render them as compact JSON text. Undefined statistics use an unavailable cell.
+
+The JSON attachment contains `schemaVersion` with value `1`, `mode`, `timeZone` with value `UTC`, the ordered `columns` array and the `rows` array. Each row contains only the selected columns. Counts and scalar numeric statistics are JSON numbers. Detail answer values retain their scalar or array type. An unavailable cell is JSON null. Formula-like text remains literal JSON text. CSV keeps spreadsheet-safe text escaping.
 
 The XLSX attachment contains a Feedback worksheet with a header and the selected rows. The workbook preserves text as literal cells, including formula-like strings. Values beyond spreadsheet numeric precision use text to preserve their digits. A cell may contain at most 32,767 characters.

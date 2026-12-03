@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Coglatas.Application.Common;
 using Coglatas.Application.Security.Redaction;
@@ -80,9 +82,52 @@ public sealed class FeedbackCsvFormatterTests
 
         Assert.True(aggregate.IsSuccess);
         Assert.True(detail.IsSuccess);
-        Assert.Contains("\"Original score\",\"2\",\"3\"\r\n", Encoding.UTF8.GetString(aggregate.Value!.Content));
+        Assert.Contains("\"Corrected score / Original score\",\"2\",\"3\"\r\n", Encoding.UTF8.GetString(aggregate.Value!.Content));
         Assert.Contains("\"Original score\",\"2\"\r\n", Encoding.UTF8.GetString(detail.Value!.Content));
         Assert.Contains("\"Corrected score\",\"4\"\r\n", Encoding.UTF8.GetString(detail.Value.Content));
+    }
+
+    [Fact]
+    public void AggregateExportUsesAllVisiblePinnedChoiceLabelsAcrossCompatibleVersions()
+    {
+        var first = Submission();
+        var second = Submission();
+        var original = new FeedbackCsvAnswer(Guid.NewGuid(), first.Id, Guid.NewGuid(), "reaction", "Reaction",
+            SurveyFieldType.SingleChoice, JsonSerializer.Serialize(new[] { new SurveyOption("like", "旧ラベル") }),
+            "\"like\"", 1, false);
+        var revised = original with
+        {
+            Id = Guid.NewGuid(), SubmissionId = second.Id, FieldId = Guid.NewGuid(),
+            CompatibilityRootFieldId = original.FieldId,
+            OptionsJson = JsonSerializer.Serialize(new[] { new SurveyOption("like", "=新ラベル") })
+        };
+        var hidden = revised with
+        {
+            Id = Guid.NewGuid(), IsHidden = true,
+            OptionsJson = JsonSerializer.Serialize(new[] { new SurveyOption("like", "Hidden label") })
+        };
+        var source = Snapshot([first, second], [revised, hidden, original]);
+        var request = new FeedbackCsvRequest("aggregate", ["choiceLabel", "choiceCount", "eligibleDenominator"]);
+
+        var csv = Format(request, source).Value!;
+        var json = Format(request, source, FeedbackExportFormat.Json).Value!;
+        var xlsx = Format(request, source, FeedbackExportFormat.Xlsx).Value!;
+
+        Assert.Contains("\"'=新ラベル / 旧ラベル\",\"2\",\"2\"\r\n", Encoding.UTF8.GetString(csv.Content));
+        Assert.Equal(csv.SourceDigest, json.SourceDigest);
+        Assert.Equal(csv.SourceDigest, xlsx.SourceDigest);
+        using var document = JsonDocument.Parse(json.Content);
+        var row = Assert.Single(document.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal("=新ラベル / 旧ラベル", row.GetProperty("choiceLabel").GetString());
+        using var workbookBytes = new MemoryStream(xlsx.Content);
+        using var workbook = new ZipArchive(workbookBytes);
+        using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        var worksheet = XDocument.Load(sheet);
+        XNamespace x = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var labelCell = Assert.Single(worksheet.Descendants(x + "c"), cell => cell.Attribute("r")?.Value == "A2");
+        Assert.Equal("inlineStr", labelCell.Attribute("t")?.Value);
+        Assert.Equal("=新ラベル / 旧ラベル", labelCell.Value);
+        Assert.Empty(worksheet.Descendants(x + "f"));
     }
 
     [Fact]
@@ -98,6 +143,86 @@ public sealed class FeedbackCsvFormatterTests
 
         Assert.True(result.IsSuccess);
         Assert.Equal("\uFEFF\"numericMean\"\r\n\"0.0000000000000000000000000002\"\r\n", Encoding.UTF8.GetString(result.Value!.Content));
+    }
+
+    [Fact]
+    public void NumericAggregateExportsSameStatisticsAcrossFormats()
+    {
+        var submissions = Enumerable.Range(0, 9).Select(_ => Submission()).ToArray();
+        var field = Guid.NewGuid();
+        var values = new[] { 1, 1, 1, 1, 3, 5, 5, 5, 5 };
+        var answers = submissions.Zip(values, (submission, value) => new FeedbackCsvAnswer(
+            Guid.NewGuid(), submission.Id, field, "score", "Score", SurveyFieldType.Number,
+            "[]", value.ToString(CultureInfo.InvariantCulture), 1, false)).ToArray();
+        var source = Snapshot(submissions, [.. answers, answers[0] with { Id = Guid.NewGuid(), ValueJson = "99", IsHidden = true }]);
+        var request = new FeedbackCsvRequest("aggregate", ["eligibleDenominator", "numericMean", "numericMedian", "numericModes",
+            "numericLowerQuartile", "numericUpperQuartile", "populationStdDev", "numericFrequencies"]);
+
+        var csv = Format(request, source);
+        var json = Format(request, source, FeedbackExportFormat.Json);
+        var xlsx = Format(request, source, FeedbackExportFormat.Xlsx);
+        var pdf = Format(request, source, FeedbackExportFormat.Pdf);
+        Assert.All(new[] { csv, json, xlsx, pdf }, export =>
+        {
+            Assert.True(export.IsSuccess);
+            Assert.Equal(csv.Value!.SourceDigest, export.Value!.SourceDigest);
+        });
+        using var document = JsonDocument.Parse(json.Value!.Content);
+        var row = document.RootElement.GetProperty("rows")[0];
+        Assert.Equal(9, row.GetProperty("eligibleDenominator").GetInt32());
+        Assert.Equal(3, row.GetProperty("numericMean").GetDecimal());
+        Assert.Equal(3, row.GetProperty("numericMedian").GetDecimal());
+        Assert.Equal(1, row.GetProperty("numericLowerQuartile").GetDecimal());
+        Assert.Equal(5, row.GetProperty("numericUpperQuartile").GetDecimal());
+        Assert.Equal(Math.Sqrt(32d / 9), row.GetProperty("populationStdDev").GetDouble(), 12);
+        var modes = row.GetProperty("numericModes");
+        var frequencies = row.GetProperty("numericFrequencies");
+        Assert.Equal([1, 5], modes.EnumerateArray().Select(value => value.GetInt32()));
+        Assert.Equal([(1, 4), (3, 1), (5, 4)], frequencies.EnumerateArray().Select(frequency =>
+            (frequency.GetProperty("value").GetInt32(), frequency.GetProperty("responses").GetInt32())));
+        var csvText = Encoding.UTF8.GetString(csv.Value!.Content);
+        Assert.Contains("\"9\",\"3\",\"3\",\"[1,5]\",\"1\",\"5\"", csvText);
+        Assert.Contains(frequencies.GetRawText().Replace("\"", "\"\""), csvText);
+        using var workbook = new ZipArchive(new MemoryStream(xlsx.Value!.Content));
+        using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        XNamespace x = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var cells = XDocument.Load(sheet).Descendants(x + "c").ToDictionary(cell => cell.Attribute("r")!.Value);
+        Assert.Equal("3", cells["C2"].Element(x + "v")?.Value);
+        Assert.Equal(modes.GetRawText(), cells["D2"].Value);
+        Assert.Equal(frequencies.GetRawText(), cells["H2"].Value);
+        var pdfText = PdfText(Encoding.ASCII.GetString(pdf.Value!.Content)).ToArray();
+        Assert.Contains(modes.GetRawText(), pdfText);
+        Assert.Contains(frequencies.GetRawText(), string.Concat(pdfText));
+    }
+
+    [Theory]
+    [InlineData("", null, null, null, null, null)]
+    [InlineData("9", "9", "9", "9", "[9]", 0d)]
+    [InlineData("2,2,2", "2", "2", "2", "[2]", 0d)]
+    [InlineData("1,2,3,4", "2.5", "1.75", "3.25", "[1,2,3,4]", 1.118033988749895)]
+    public void NumericAggregatePreservesUndefinedAndSmallSampleStatistics(
+        string inputs, string? median, string? lower, string? upper, string? modes, double? deviation)
+    {
+        var values = inputs.Split(',', StringSplitOptions.RemoveEmptyEntries);
+        var submissions = values.Select(_ => Submission()).ToArray();
+        var field = Guid.NewGuid();
+        var answers = submissions.Zip(values, (submission, value) => new FeedbackCsvAnswer(
+            Guid.NewGuid(), submission.Id, field, "score", "Score", SurveyFieldType.Scale, "[]", value, 1, false)).ToArray();
+        var request = new FeedbackCsvRequest("aggregate", ["numericMedian", "numericLowerQuartile",
+            "numericUpperQuartile", "numericModes", "populationStdDev"]);
+        var result = Format(request, Snapshot(submissions, answers), FeedbackExportFormat.Json);
+        Assert.True(result.IsSuccess);
+        using var document = JsonDocument.Parse(result.Value!.Content);
+        var row = document.RootElement.GetProperty("rows")[0];
+        Assert.Equal(median ?? "null", row.GetProperty("numericMedian").GetRawText());
+        Assert.Equal(lower ?? "null", row.GetProperty("numericLowerQuartile").GetRawText());
+        Assert.Equal(upper ?? "null", row.GetProperty("numericUpperQuartile").GetRawText());
+        Assert.Equal(modes ?? "null", row.GetProperty("numericModes").GetRawText());
+        var populationDeviation = row.GetProperty("populationStdDev");
+        if (deviation is { } expected)
+            Assert.Equal(expected, populationDeviation.GetDouble(), 12);
+        else
+            Assert.Equal(JsonValueKind.Null, populationDeviation.ValueKind);
     }
 
     [Fact]
@@ -195,7 +320,7 @@ public sealed class FeedbackCsvFormatterTests
             fieldId, "score", "Score", SurveyFieldType.Number, "[]", value, 1, index == 4)).ToArray();
         var source = Snapshot(submissions, answers);
         var request = new FeedbackCsvRequest("aggregate",
-            ["numericMedian", "numericLowerQuartile", "numericUpperQuartile", "numericPopulationStandardDeviation"]);
+            ["numericMedian", "numericLowerQuartile", "numericUpperQuartile", "populationStdDev"]);
 
         var csv = Format(request, source);
         var json = Format(request, source, FeedbackExportFormat.Json);
@@ -210,7 +335,7 @@ public sealed class FeedbackCsvFormatterTests
         Assert.Equal(2.5m, row.GetProperty("numericMedian").GetDecimal());
         Assert.Equal(1.75m, row.GetProperty("numericLowerQuartile").GetDecimal());
         Assert.Equal(3.25m, row.GetProperty("numericUpperQuartile").GetDecimal());
-        Assert.Equal(Math.Sqrt(1.25), row.GetProperty("numericPopulationStandardDeviation").GetDouble(), 12);
+        Assert.Equal(Math.Sqrt(1.25), row.GetProperty("populationStdDev").GetDouble(), 12);
         using var workbook = new ZipArchive(new MemoryStream(xlsx.Value!.Content));
         using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
         XNamespace workbookNamespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -229,8 +354,8 @@ public sealed class FeedbackCsvFormatterTests
             fieldId, "score", "Score", SurveyFieldType.Number, "[]", JsonSerializer.Serialize(value), 1, index == 9)).ToArray();
         var source = Snapshot(submissions, answers);
         var request = new FeedbackCsvRequest("aggregate", ["numericModes", "numericFrequencies"]);
-        const string modes = "[\"1\",\"5\"]";
-        const string frequencies = "[{\"value\":\"1\",\"responses\":4},{\"value\":\"3\",\"responses\":1},{\"value\":\"5\",\"responses\":4}]";
+        const string modes = "[1,5]";
+        const string frequencies = "[{\"value\":1,\"responses\":4},{\"value\":3,\"responses\":1},{\"value\":5,\"responses\":4}]";
 
         var csv = Format(request, source);
         var json = Format(request, source, FeedbackExportFormat.Json);
@@ -274,7 +399,7 @@ public sealed class FeedbackCsvFormatterTests
         var answers = sample.Select((value, index) => new FeedbackCsvAnswer(Guid.NewGuid(), submissions[index].Id,
             fieldId, "score", "Score", SurveyFieldType.Number, "[]", JsonSerializer.Serialize(value), 1, false)).ToArray();
         var result = Format(new("aggregate", ["responseCount", "eligibleDenominator", "numericMean",
-            "numericMedian", "numericLowerQuartile", "numericUpperQuartile", "numericPopulationStandardDeviation"]),
+            "numericMedian", "numericLowerQuartile", "numericUpperQuartile", "populationStdDev"]),
             Snapshot(submissions, answers), FeedbackExportFormat.Json);
 
         Assert.True(result.IsSuccess);
@@ -286,7 +411,7 @@ public sealed class FeedbackCsvFormatterTests
         Assert.Equal(median, row.GetProperty("numericMedian").GetDecimal());
         Assert.Equal(lowerQuartile, row.GetProperty("numericLowerQuartile").GetDecimal());
         Assert.Equal(upperQuartile, row.GetProperty("numericUpperQuartile").GetDecimal());
-        Assert.Equal(deviation, row.GetProperty("numericPopulationStandardDeviation").GetDouble(), 12);
+        Assert.Equal(deviation, row.GetProperty("populationStdDev").GetDouble(), 12);
     }
 
     [Fact]
@@ -296,7 +421,7 @@ public sealed class FeedbackCsvFormatterTests
         var answer = new FeedbackCsvAnswer(Guid.NewGuid(), submission.Id, Guid.NewGuid(), "text", "Text",
             SurveyFieldType.Text, "[]", "\"Synthetic text\"", 1, false);
         var columns = new[] { "numericMedian", "numericLowerQuartile", "numericUpperQuartile",
-            "numericPopulationStandardDeviation", "numericModes", "numericFrequencies" };
+            "populationStdDev", "numericModes", "numericFrequencies" };
 
         foreach (var source in new[] { Snapshot([submission], [answer]), Snapshot([], []) })
         {
@@ -394,6 +519,58 @@ public sealed class FeedbackCsvFormatterTests
         Assert.Equal("ExportTooLarge", rejected.ErrorDetail!.Code);
         Assert.Null(rejected.Value);
     }
+
+    [Fact]
+    public void PdfWrapsLongJapaneseFeedbackAcrossPagesAndOmitsHiddenText()
+    {
+        var submission = Submission();
+        var answer = "=検証" + new string('表', 2_600) + "末尾";
+        var visible = new FeedbackCsvAnswer(Guid.NewGuid(), submission.Id, Guid.NewGuid(), "comment", "公開時の質問",
+            SurveyFieldType.Text, "[]", JsonSerializer.Serialize(answer), 1, false);
+        var hidden = visible with { Id = Guid.NewGuid(), IsHidden = true, ValueJson = "\"Hidden answer\"" };
+        var source = Snapshot([submission], [visible, hidden]);
+        var request = new FeedbackCsvRequest("detail", ["questionLabel", "answerValue"]);
+
+        var result = Format(request, source, FeedbackExportFormat.Pdf);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(Format(request, source).Value!.SourceDigest, result.Value!.SourceDigest);
+        var document = Encoding.ASCII.GetString(result.Value.Content);
+        Assert.StartsWith("%PDF-1.4", document);
+        Assert.EndsWith("%%EOF\n", document);
+        Assert.Contains("/Count 2", document);
+        var text = PdfText(document).ToArray();
+        Assert.Contains("公開時の質問", text);
+        Assert.DoesNotContain("Hidden answer", text);
+        Assert.Equal(answer, string.Concat(text.Where(line => line.Contains('表'))));
+    }
+
+    [Fact]
+    public void PdfDistinguishesEmptyDataAndMissingCellsAndRejectsRestrictedOrOversizeExports()
+    {
+        var aggregate = Format(new("aggregate", ["responseCount", "numericMean"]), Snapshot([], []), FeedbackExportFormat.Pdf);
+        Assert.True(aggregate.IsSuccess);
+        Assert.Contains("numericMean (missing)", PdfText(Encoding.ASCII.GetString(aggregate.Value!.Content)));
+        var detail = Format(new("detail", ["answerValue"]), Snapshot([], []), FeedbackExportFormat.Pdf);
+        Assert.True(detail.IsSuccess);
+        Assert.Contains("No rows", PdfText(Encoding.ASCII.GetString(detail.Value!.Content)));
+
+        var denied = Format(new("detail", ["respondentName"]), Snapshot([], []), FeedbackExportFormat.Pdf);
+        Assert.Equal("RestrictedFieldDenied", denied.ErrorDetail!.Code);
+        var submission = Submission();
+        var answer = new FeedbackCsvAnswer(Guid.NewGuid(), submission.Id, Guid.NewGuid(), "text", "Text",
+            SurveyFieldType.Text, "[]", JsonSerializer.Serialize(new string('表', 480_000)), 1, false);
+        var request = new FeedbackCsvRequest("detail", ["answerValue"]);
+        var source = Snapshot([submission], [answer]);
+        Assert.True(Format(request, source).IsSuccess);
+        var oversized = Format(request, source, FeedbackExportFormat.Pdf);
+        Assert.Equal("ExportTooLarge", oversized.ErrorDetail!.Code);
+        Assert.Null(oversized.Value);
+    }
+
+    private static IEnumerable<string> PdfText(string document) =>
+        Regex.Matches(document, "<([0-9A-F]*)> Tj")
+            .Select(match => Encoding.BigEndianUnicode.GetString(Convert.FromHexString(match.Groups[1].Value)));
 
     private static Result<FeedbackCsvFile> Format(
         FeedbackCsvRequest request, FeedbackCsvSnapshot source, FeedbackExportFormat format = FeedbackExportFormat.Csv) =>

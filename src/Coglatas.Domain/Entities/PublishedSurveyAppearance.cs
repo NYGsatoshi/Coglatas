@@ -11,6 +11,7 @@ public sealed class PublishedSurveyAppearance
 {
     private const int ThemeFormatVersion = 1;
     private const int DescriptionFormatVersion = 2;
+    private const int PublicThemeFormatVersion = 3;
     private const int MaximumDescriptionLength = 4_000;
     private const int MaximumSnapshotBytes = 8_192;
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
@@ -28,11 +29,12 @@ public sealed class PublishedSurveyAppearance
 
     public FormDesignTheme Theme => _snapshot.Theme;
     public string? DescriptionMarkdown => _snapshot.DescriptionMarkdown;
+    public bool RenderTheme => _snapshot.RenderTheme;
 
     public static (PublishedSurveySchema Schema, PublishedSurveyAppearance Appearance) Compose(
         SurveyTarget target, FormVersion common, TargetQuestionSetVersion additional, string versionRef,
         DateTimeOffset publishedAt, FormDesignLayer? tenant, FormDesignLayer? workspace,
-        FormDesignLayer? activityEvent, FormDesignLayer? form, string? descriptionMarkdown = null)
+        FormDesignLayer? activityEvent, FormDesignLayer? form, string? descriptionMarkdown = null, bool renderTheme = false)
     {
         var design = FormDesignSnapshot.Publish(tenant, workspace, activityEvent, form);
         if (design.Logo is not null || design.Header is not null)
@@ -43,10 +45,20 @@ public sealed class PublishedSurveyAppearance
         var description = NormalizeDescription(descriptionMarkdown);
         var schema = PublishedSurveySchema.Compose(target, common, additional, versionRef, publishedAt);
         var appearance = new PublishedSurveyAppearance(new Snapshot(
-            description is null ? ThemeFormatVersion : DescriptionFormatVersion,
-            schema.TenantId, target.EventId, schema.SurveyTargetId, schema.Id, design.Theme, description));
+            renderTheme ? PublicThemeFormatVersion : description is null ? ThemeFormatVersion : DescriptionFormatVersion,
+            schema.TenantId, target.EventId, schema.SurveyTargetId, schema.Id, design.Theme, description, renderTheme));
         schema.SetNewAppearance(appearance);
         return (schema, appearance);
+    }
+
+    public static void CarryForward(SurveyTarget target, PublishedSurveySchema previous, PublishedSurveySchema next)
+    {
+        if (previous.AppearanceSnapshotJson is not { } json)
+            return;
+        if (next.SurveyTargetId != target.Id || next.TenantId != target.TenantId)
+            throw new ArgumentException("A survey appearance can only be carried to another publication of the same target.", nameof(next));
+        var appearance = ReadSnapshot(target, previous, json);
+        next.SetNewAppearance(new PublishedSurveyAppearance(appearance._snapshot with { PublishedSchemaId = next.Id }));
     }
 
     public string WriteSnapshot()
@@ -70,13 +82,15 @@ public sealed class PublishedSurveyAppearance
 
         var validFormat = stored.FormatVersion switch
         {
-            ThemeFormatVersion => stored.DescriptionMarkdown is null,
-            DescriptionFormatVersion => stored.DescriptionMarkdown is { } description &&
+            ThemeFormatVersion => !stored.RenderTheme && stored.DescriptionMarkdown is null,
+            DescriptionFormatVersion => !stored.RenderTheme && stored.DescriptionMarkdown is { } description &&
                 string.Equals(NormalizeDescription(description), description, StringComparison.Ordinal),
+            PublicThemeFormatVersion => stored.RenderTheme &&
+                string.Equals(NormalizeDescription(stored.DescriptionMarkdown), stored.DescriptionMarkdown, StringComparison.Ordinal),
             _ => false
         };
         if (!validFormat)
-            throw new InvalidOperationException("The appearance snapshot description does not match its format.");
+            throw new InvalidOperationException("The appearance snapshot does not match its format.");
 
         // Validate the stored values as a complete layer so current inherited defaults cannot change the result.
         var design = FormDesignSnapshot.Publish(null, null, null, new FormDesignLayer(
@@ -105,5 +119,6 @@ public sealed class PublishedSurveyAppearance
 
     private sealed record Snapshot(int FormatVersion, Guid TenantId, Guid EventId, Guid TargetId,
         Guid PublishedSchemaId, FormDesignTheme Theme,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DescriptionMarkdown = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DescriptionMarkdown = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RenderTheme = false);
 }

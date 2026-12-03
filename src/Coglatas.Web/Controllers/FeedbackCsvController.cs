@@ -91,10 +91,11 @@ public sealed class FeedbackCsvController(FeedbackCsvService exports) : Controll
             null or "csv" => FeedbackExportFormat.Csv,
             "json" => FeedbackExportFormat.Json,
             "xlsx" => FeedbackExportFormat.Xlsx,
+            "pdf" => FeedbackExportFormat.Pdf,
             _ => null
         };
         if (representation is not { } exportFormat)
-            return Fail(Result<FeedbackCsvFile>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select csv, json or xlsx.")));
+            return Fail(Result<FeedbackCsvFile>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select csv, json, xlsx or pdf.")));
 
         var result = await exports.DownloadAsync(id, grantId, exportFormat, cancellationToken);
         if (!result.IsSuccess)
@@ -105,6 +106,7 @@ public sealed class FeedbackCsvController(FeedbackCsvService exports) : Controll
         {
             FeedbackExportFormat.Json => File(content, "application/json; charset=utf-8", "presentation-feedback.json"),
             FeedbackExportFormat.Xlsx => File(content, WorkbookContentType, "presentation-feedback.xlsx"),
+            FeedbackExportFormat.Pdf => File(content, "application/pdf", "presentation-feedback.pdf"),
             _ => File(content, "text/csv; charset=utf-8", "presentation-feedback.csv")
         };
     }

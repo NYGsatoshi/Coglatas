@@ -33,6 +33,8 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
         var receptionReason = ClosedReason(survey, clock.UtcNow);
         if (receptionReason is null && IsCapacityExhausted(survey))
             receptionReason = ResponseCapacityExhausted;
+        var appearance = ReadPublishedAppearance(survey);
+        var theme = appearance is { RenderTheme: true } ? appearance.Theme : null;
         return new AqPublicForm(
             survey.Definition.Title, survey.Schema.VersionRef, survey.Schema.SchemaDigest, fields,
             survey.Settings.NameMode switch
@@ -48,7 +50,28 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
             survey.Settings.NameMode == SurveyNameMode.Anonymous
                 ? "回答は、閲覧権限のある発表者や審査員などに表示されます。自由記述には個人情報を書かないでください。"
                 : "回答は、閲覧権限のある発表者や審査員などに表示されます。入力した氏名や連携したアカウントの情報は、本人情報の閲覧権限を持つ担当者にのみ表示されます。自由記述には個人情報を書かないでください。",
-            receptionReason, survey.Target.RequiresConfirmation);
+            receptionReason, survey.Target.RequiresConfirmation, appearance?.DescriptionMarkdown,
+            theme is null ? null : new AqPublicTheme(theme.Background.ToString(), theme.Text.ToString(),
+                theme.ActionBackground.ToString(), theme.ActionText.ToString(),
+                JsonNamingPolicy.CamelCase.ConvertName(theme.Font.ToString()),
+                JsonNamingPolicy.CamelCase.ConvertName(theme.Radius.ToString()),
+                JsonNamingPolicy.CamelCase.ConvertName(theme.Spacing.ToString())));
+    }
+
+    private static PublishedSurveyAppearance? ReadPublishedAppearance(AqPublicSurveyTarget survey)
+    {
+        if (survey.Schema.AppearanceSnapshotJson is not { } json)
+            return null;
+
+        try
+        {
+            return PublishedSurveyAppearance.ReadSnapshot(survey.Target, survey.Schema, json);
+        }
+        catch (Exception exception) when (exception is ArgumentException or JsonException or InvalidOperationException)
+        {
+            // An unusable optional appearance must not prevent access to the published questions.
+            return null;
+        }
     }
 
     public Task<AqPublicCommandResult> SubmitAsync(

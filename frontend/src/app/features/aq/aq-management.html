@@ -364,13 +364,13 @@
             }
           }
         }
-        @if (restorationVersions().items().length) {
+        @if (questionVersions().items().length) {
           <div class="aq-actions">
             <label>{{ copy.restorePublicationLabel }}
               <select data-testid="aq-restore-version" [disabled]="busy()"
                 (change)="restorationVersionId.set($any($event.target).value)">
                 <option value="" [selected]="!restorationVersionId()">{{ copy.selectComparisonVersion }}</option>
-                @for (version of restorationVersions().items(); track version.id) {
+                @for (version of questionVersions().items(); track version.id) {
                   <option [value]="version.id" [selected]="version.id === restorationVersionId()">第 {{ version.versionNo }} 版</option>
                 }
               </select>
@@ -476,14 +476,14 @@
                       <label>{{ copy.optionLabel }} {{ optionIndex + 1 }}（英語）<input type="text" lang="en" maxlength="1000" [readOnly]="busy()"
                         [value]="option.labelTranslations?.en ?? ''" (input)="translateOption(field.fieldKey, option.optionKey, 'en', $any($event.target).value)"></label>
                       <div class="aq-question-order">
-                        <button type="button" data-testid="aq-option-move-up"
+                        <button #optionUp type="button" data-testid="aq-option-move-up"
                           [attr.aria-label]="copy.moveUp + ' ' + copy.optionLabel + ' ' + (optionIndex + 1)"
                           [disabled]="busy() || optionIndex === 0"
-                          (click)="moveOption(field.fieldKey, option.optionKey, -1)">{{ copy.moveUp }}</button>
-                        <button type="button"
+                          (click)="moveOption(field.fieldKey, option.optionKey, -1, optionUp, optionDown)">{{ copy.moveUp }}</button>
+                        <button #optionDown type="button" data-testid="aq-option-move-down"
                           [attr.aria-label]="copy.moveDown + ' ' + copy.optionLabel + ' ' + (optionIndex + 1)"
                           [disabled]="busy() || optionIndex === (field.options?.length ?? 0) - 1"
-                          (click)="moveOption(field.fieldKey, option.optionKey, 1)">{{ copy.moveDown }}</button>
+                          (click)="moveOption(field.fieldKey, option.optionKey, 1, optionDown, optionUp)">{{ copy.moveDown }}</button>
                         <button type="button" data-testid="aq-option-remove"
                           [attr.aria-label]="copy.removeOption + ' ' + (optionIndex + 1)"
                           [disabled]="busy() || !canRemoveOption(field)"
@@ -496,12 +496,12 @@
                   (click)="addOption(field.fieldKey)">{{ copy.addOption }}</button>
               }
               <div class="aq-question-order">
-                <button type="button" data-testid="aq-question-move-up"
-                  [attr.aria-label]="copy.moveUp + ': ' + field.label"
-                  [disabled]="busy() || i === 0" (click)="moveField(field.fieldKey, -1)">{{ copy.moveUp }}</button>
-                <button type="button" data-testid="aq-question-move-down"
-                  [attr.aria-label]="copy.moveDown + ': ' + field.label"
-                  [disabled]="busy() || i === fields().length - 1" (click)="moveField(field.fieldKey, 1)">{{ copy.moveDown }}</button>
+                <button #questionUp type="button" data-testid="aq-question-move-up"
+                  [attr.aria-label]="copy.moveUp + ': ' + field.label + ' (' + (i + 1) + '/' + fields().length + ')'"
+                  [disabled]="busy() || i === 0" (click)="moveField(field.fieldKey, -1, questionUp, questionDown)">{{ copy.moveUp }}</button>
+                <button #questionDown type="button" data-testid="aq-question-move-down"
+                  [attr.aria-label]="copy.moveDown + ': ' + field.label + ' (' + (i + 1) + '/' + fields().length + ')'"
+                  [disabled]="busy() || i === fields().length - 1" (click)="moveField(field.fieldKey, 1, questionDown, questionUp)">{{ copy.moveDown }}</button>
                 <button type="button" data-testid="aq-question-duplicate" [disabled]="busy()"
                   [attr.aria-label]="copy.duplicateQuestion + ' ' + field.label"
                   (click)="duplicateField(field.fieldKey)">{{ copy.duplicateQuestion }}</button>
@@ -555,20 +555,20 @@
             <p role="status">{{ copy.correctionReasonRequired }}</p>
           }
         }
-        @if (questionComparisonSource() || (editingKind() === 'common' && versions.items().length)) {
+        @if (questionVersions().items().length) {
           <details data-testid="aq-question-differences">
             <summary>{{ copy.compareQuestions }}</summary>
-            @if (editingKind() === 'common' && versions.items().length) {
-              <label>{{ copy.comparisonVersion }}
-                <select data-testid="aq-compare-version" [disabled]="busy()"
-                  (change)="compareQuestionVersion($any($event.target).value)">
-                  <option value="">{{ copy.selectComparisonVersion }}</option>
-                  @for (version of versions.items(); track version.id) {
-                    <option [value]="version.id">第 {{ version.versionNo }} 版</option>
-                  }
-                </select>
-              </label>
-            }
+            <label>{{ copy.comparisonVersion }}
+              <select data-testid="aq-compare-version" [disabled]="busy()"
+                (change)="compareQuestionVersion($any($event.target).value)">
+                <option value="" [selected]="!questionComparisonSource()">{{ copy.selectComparisonVersion }}</option>
+                @for (version of questionVersions().items(); track version.id) {
+                  <option [value]="version.id" [selected]="version.id === questionComparisonSource()?.id">
+                    第 {{ version.versionNo }} 版
+                  </option>
+                }
+              </select>
+            </label>
             @if (questionComparisonSource(); as source) {
               <p>{{ copy.comparingQuestions }} 第 {{ source.versionNo }} 版</p>
             }
@@ -670,6 +670,35 @@
             <button type="button" [disabled]="busy() || versions.loading()"
               (click)="loadMore(versions, versionsPath(formId()))">{{ copy.moreVersions }}</button>
           }
+          @if (targetPresentation() && commonVersion()) {
+            <label [attr.lang]="i18n.localeTag()">{{ targetThemeCopy.theme }}
+              <select data-testid="aq-target-public-theme" [value]="targetTheme()" [disabled]="busy()"
+                (change)="targetTheme.set($any($event.target).value)">
+                <option value="">{{ targetThemeCopy.inherit }}</option>
+                @for (option of targetThemeOptions; track option) {
+                  <option [value]="option">{{ targetThemeCopy[option] }}</option>
+                }
+              </select>
+            </label>
+            @if (targetThemePreview(); as theme) {
+              <div class="aq-panel" [aqSurveyTheme]="theme">
+                <button class="aq-primary" type="button" disabled>{{ targetThemeCopy.sample }}</button>
+              </div>
+            }
+            <label [attr.lang]="i18n.localeTag()">{{ targetDescriptionCopy.label }}
+              <textarea data-testid="aq-target-public-description" [attr.aria-describedby]="targetDescriptionError() ? 'aq-target-description-hint aq-target-description-error' : 'aq-target-description-hint'"
+                [attr.aria-invalid]="targetDescriptionError()" rows="3"
+                [maxLength]="targetDescriptionLimit" [disabled]="busy()" [value]="targetDescription()"
+                (input)="targetDescription.set($any($event.target).value)"></textarea>
+            </label>
+            <p id="aq-target-description-hint" [attr.lang]="i18n.localeTag()">{{ targetDescriptionCopy.hint }}</p>
+            @if (targetDescriptionError()) {
+              <p id="aq-target-description-error" role="alert" [attr.lang]="i18n.localeTag()">{{ targetDescriptionCopy.invalid }}</p>
+            }
+            @if (targetDescription().trim()) {
+              <app-aq-description [source]="targetDescription()" [interactiveLinks]="false" />
+            }
+          }
           <button type="button" [disabled]="busy() || !targetPresentation() || !commonVersion()" (click)="createTarget()">発表に割り当てる</button>
         </div>
         <label>発表
@@ -702,12 +731,16 @@
                     <time [attr.datetime]="target.effectiveStartsAt">{{ formatReceptionTime(target.effectiveStartsAt, event.settings.timeZone) }}</time>
                     — <time [attr.datetime]="target.effectiveEndsAt">{{ formatReceptionTime(target.effectiveEndsAt, event.settings.timeZone) }}</time>
                   </p>
+                  <app-aq-reception-countdown [startsAt]="target.effectiveStartsAt" [endsAt]="target.effectiveEndsAt" />
                 }
                 @if (receptionWindowError() === target.id) { <p role="alert">{{ copy.invalidReceptionWindow }}</p> }
                 <button type="submit" [disabled]="busy()">{{ copy.saveReceptionWindow }}</button>
               </form>
             }
             @if (target.id === targetId()) {
+              @if (!event.settings.resultsStopped && !target.settings.resultsStopped) {
+                <app-aq-target-report-count [presentationId]="target.presentationId" [targetId]="target.id" />
+              }
               <div class="aq-panel aq-actions">
                 @if (target.settings.receptionStopped !== undefined) {
                   <button type="button" [disabled]="busy()" (click)="updateTargetSettings(target, {receptionStopped: !target.settings.receptionStopped})">

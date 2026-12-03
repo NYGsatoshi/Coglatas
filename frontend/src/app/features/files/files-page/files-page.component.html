@@ -11,7 +11,7 @@
       <p>{{ i18n.translate('files.pilot.description') }}</p>
     </div>
     @if (!uploadsAvailable) {
-      <button type="button" class="files-page__upload-unavailable" disabled aria-describedby="files-pilot-intake" data-testid="files-upload-unavailable">
+      <button type="button" class="files-page__upload-disabled" disabled aria-describedby="files-pilot-intake" data-testid="files-upload-unavailable">
       <svg lucideUpload [size]="16" aria-hidden="true"></svg>
       {{ i18n.translate('files.actions.upload') }}
       </button>
@@ -63,7 +63,7 @@
           [attr.aria-busy]="searchVm.status === 'loading'"
           (submit)="submitFileSearch($event)"
         >
-          <div class="files-page__search-heading">
+          <div class="files-page__search-head">
             <div>
               <h2 id="files-search-title">{{ i18n.translate('files.search.title') }}</h2>
               <p id="files-search-scope">{{ i18n.translate('files.search.scope', { workspace: activeWorkspaceLabel() }) }}</p>
@@ -75,7 +75,7 @@
             }
           </div>
 
-          <div class="files-page__search-controls">
+          <div class="files-page__filters">
             <label class="files-page__search-query">
               <span>{{ i18n.translate('files.search.fileName') }}</span>
               <input
@@ -177,7 +177,7 @@
       <section class="files-page__panel" [attr.aria-label]="searchApplied() ? i18n.translate('files.results') : browserShortcutLabel()">
         @if (browserShortcut() === 'starred' && !searchApplied()) {
           @let stars = localStars.view();
-          <div class="files-page__panel-header"><h2>{{ i18n.translate('files.stars.title') }}</h2></div>
+          <div class="files-page__panel-head"><h2>{{ i18n.translate('files.stars.title') }}</h2></div>
           <p class="files-page__selection-help" data-testid="files-stars-local-notice">{{ i18n.translate('files.stars.localOnly') }}</p>
           <p class="files-page__selection-help">{{ i18n.translate('files.stars.detailsOnly') }}</p>
           @if (localStars.notice() === 'storageUnavailable') {
@@ -216,7 +216,7 @@
             (action)="selectBrowserShortcut('recent')"
           />
         } @else {
-        <div class="files-page__panel-header">
+        <div class="files-page__panel-head">
           <div>
             <p>{{ searchApplied() ? i18n.translate('files.results') : browserShortcutLabel() }}</p>
             <strong>{{ i18n.translate('files.selection.instructions') }}</strong>
@@ -245,7 +245,7 @@
             }
             <details class="files-page__view-settings">
               <summary>{{ i18n.translate('files.actions.viewSettings') }}</summary>
-              <div class="files-page__view-settings-menu">
+              <div class="files-page__view-menu">
                 <div class="files-page__density" role="group" [attr.aria-label]="i18n.translate('files.actions.rowDensity')">
                   <button type="button" [attr.aria-pressed]="density() === 'comfortable'" (click)="setDensity('comfortable')">{{ i18n.translate('files.actions.comfortable') }}</button>
                   <button type="button" [attr.aria-pressed]="density() === 'compact'" (click)="setDensity('compact')">{{ i18n.translate('files.actions.compact') }}</button>
@@ -402,7 +402,7 @@
         data-testid="files-preview-pane"
       >
         @if (previewFile(); as file) {
-          <header class="files-page__preview-header">
+          <header class="files-page__preview-head">
             <div>
               <p>{{ i18n.translate('files.preview.inspector') }}</p>
               <h2 id="files-preview-title">{{ fileName(file) }}</h2>
@@ -410,7 +410,7 @@
                 {{ fileSharingLabel(file) }}
               </p>
             </div>
-            <div class="files-page__preview-window-actions">
+            <div class="files-page__preview-controls">
             @if (previewExpanded()) {
               <button type="button" [disabled]="!previewCanDownload()" (click)="downloadPreviewFile()" data-testid="files-expanded-download">{{ i18n.translate('files.actions.download') }}</button>
             }
@@ -433,7 +433,7 @@
             </div>
           </header>
 
-          <div class="files-page__inspector-tabs" role="tablist" [attr.aria-label]="i18n.translate('files.preview.views')">
+          <div class="files-page__tabs" role="tablist" [attr.aria-label]="i18n.translate('files.preview.views')">
             <button
               type="button"
               id="files-inspector-tab-preview"

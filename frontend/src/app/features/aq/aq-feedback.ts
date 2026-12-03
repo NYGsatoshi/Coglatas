@@ -51,7 +51,7 @@ interface ReportQueueEntry {
 }
 interface Recipient { recipientRef: string; label: string }
 interface ExportRequest { exportRequestId: string }
-type ExportFormat = 'csv' | 'json' | 'xlsx';
+type ExportFormat = 'csv' | 'json' | 'xlsx' | 'pdf';
 interface ExportStatus { state: 'queued' | 'building' | 'ready' | 'failed' | 'expired' | 'revoked' }
 interface Summary { responses: number; questions: QuestionSummary[] }
 interface Comparison {
@@ -448,6 +448,7 @@ export class AqFeedbackHome {
               <button type="button" [disabled]="actionBusy()" (click)="receiveExport('csv')">{{ exportCopy.saveCsv }}</button>
               <button type="button" [disabled]="actionBusy()" (click)="receiveExport('json')">{{ exportCopy.saveJson }}</button>
               <button type="button" [disabled]="actionBusy()" (click)="receiveExport('xlsx')">{{ exportCopy.saveXlsx }}</button>
+              <button type="button" [disabled]="actionBusy()" (click)="receiveExport('pdf')">{{ exportCopy.savePdf }}</button>
             }
           </div>
         }
@@ -700,11 +701,11 @@ export class AqFeedbackDetail {
   }
 
   protected requestExport(mode: 'aggregate' | 'detail'): void {
-    const columns = mode === 'aggregate'
-      ? ['questionLabel', 'responseCount', 'eligibleDenominator', 'choiceLabel', 'choiceCount',
-          'numericMean', 'numericMedian', 'numericLowerQuartile', 'numericUpperQuartile',
-          'numericPopulationStandardDeviation', 'numericModes', 'numericFrequencies']
-      : ['questionLabel', 'answerValue'];
+    const columns = mode === 'aggregate' ? ['questionLabel', 'choiceCount'] : ['questionLabel', 'answerValue'];
+    if (mode === 'aggregate' && this.summary()?.questions.some(question => question.statistics)) {
+      columns.push('eligibleDenominator', 'numericMean', 'numericMedian', 'numericModes',
+        'numericLowerQuartile', 'numericUpperQuartile', 'populationStdDev', 'numericFrequencies');
+    }
     this.perform(this.api.command<ExportRequest>('POST', this.presentationPath() + '/feedback-export', {
       mode, columns,
     }, createCryptographicUuid()), { exportStatus: 'requested' }, result => this.exportId.set(result.exportRequestId));
@@ -835,11 +836,11 @@ export class AqFeedbackDetail {
   }
 }
 
-export function bindFeedbackRefresh(refresh: () => void, presentationId?: () => string): void {
+export function bindFeedbackRefresh(refresh: () => void, presentationId?: () => string, clear = refresh): void {
   const realtime = inject(RealtimeFacade);
   const destroy = inject(DestroyRef);
   const key = createLocalOpaqueId('aq');
-  destroy.onDestroy(realtime.registerProtectedStateClearer(key, refresh));
+  destroy.onDestroy(realtime.registerProtectedStateClearer(key, clear));
   destroy.onDestroy(realtime.registerCatchUp(key, refresh));
   merge(fromEvent(document, 'visibilitychange'), interval(30_000)).pipe(
     filter(() => document.visibilityState === 'visible'),

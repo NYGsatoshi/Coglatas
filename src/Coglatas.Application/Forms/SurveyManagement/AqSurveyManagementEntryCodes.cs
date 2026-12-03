@@ -9,9 +9,9 @@ namespace Coglatas.Application.Forms.SurveyManagement;
 public sealed record AqChangeCodeRequest(long ExpectedVersionNo, string? Reason);
 public sealed record AqChangedCode(long VersionNo, string State,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EntryRef);
-public sealed record AqProgramQrEntry(string EntryRef, string? Title);
+public sealed record AqProgramQrEntry(string EntryRef, string? Title, Guid CodeGenerationRef);
 
-public sealed record AqPresentationQrEntry(string Title, string EntryRef);
+public sealed record AqPresentationQrEntry(string Title, string EntryRef, Guid CodeGenerationRef);
 public enum AqQrArtifactFormat { Preview, Png, Svg, Pdf }
 public sealed record AqQrArtifact<T>(T Value, AqQrArtifactFormat Format);
 
@@ -75,7 +75,9 @@ public sealed partial class AqSurveyManagementService
             if (!entry.IsSuccess)
                 return Failure<T>(entry.ErrorDetail!);
 
-            return await CompleteQrGenerationAsync(scope, nameof(ActivityEvent), eventId, generate(entry.Value!), token);
+            var program = entry.Value!;
+            return await CompleteQrGenerationAsync(scope, nameof(ActivityEvent), eventId, [program.CodeGenerationRef],
+                generate(program), token);
         }, cancellationToken);
 
     public Task<Result<T>> GenerateSurveyQrArtifactAsync<T>(Guid campaignId, Guid? targetId,
@@ -92,11 +94,13 @@ public sealed partial class AqSurveyManagementService
                 return Failure<T>(entries.ErrorDetail!);
 
             var entityType = targetId.HasValue ? nameof(SurveyTarget) : nameof(SurveyCampaign);
-            return await CompleteQrGenerationAsync(scope, entityType, targetId ?? campaign.Id, generate(entries.Value!), token);
+            var items = entries.Value!;
+            return await CompleteQrGenerationAsync(scope, entityType, targetId ?? campaign.Id,
+                items.Select(entry => entry.CodeGenerationRef).ToArray(), generate(items), token);
         }, cancellationToken);
 
     private async Task<Result<T>> CompleteQrGenerationAsync<T>(EventScope scope, string entityType, Guid entityId,
-        Result<AqQrArtifact<T>> result, CancellationToken token)
+        IReadOnlyList<Guid> codeGenerationRefs, Result<AqQrArtifact<T>> result, CancellationToken token)
     {
         if (!result.IsSuccess)
             return Failure<T>(result.ErrorDetail!);
@@ -107,7 +111,8 @@ public sealed partial class AqSurveyManagementService
             Metadata: new Dictionary<string, object?>
             {
                 ["format"] = artifact.Format.ToString().ToLowerInvariant(),
-                ["outcome"] = "generated"
+                ["outcome"] = "generated",
+                ["codeGenerationRefs"] = codeGenerationRefs
             },
             TenantId: scope.Project.TenantId), token);
         return Success(artifact.Value);
@@ -129,7 +134,7 @@ public sealed partial class AqSurveyManagementService
         var program = await publicSurveys.ReadProgramAsync(code, cursor: null, pageSize: 1, cancellationToken);
         return program is null
             ? NotFound<AqProgramQrEntry>()
-            : Success(new AqProgramQrEntry(code, program.Title));
+            : Success(new AqProgramQrEntry(code, program.Title, binding.Id));
     }
 
     private async Task<Result<IReadOnlyList<AqPresentationQrEntry>>> ListQrEntriesAsync(
@@ -154,15 +159,16 @@ public sealed partial class AqSurveyManagementService
         var entries = new List<AqPresentationQrEntry>();
         foreach (var target in items)
         {
-            if (codesByTarget.GetValueOrDefault(target.Id)?.ProtectedReprintValue is not { } protectedCode
+            var binding = codesByTarget.GetValueOrDefault(target.Id);
+            if (binding?.ProtectedReprintValue is not { } protectedCode
                 || presentationsById.GetValueOrDefault(target.PresentationId) is not { } presentation)
                 continue;
             var code = codec.UnprotectEntry(protectedCode);
             if (code is not { Length: 64 } || code.Any(character => character is not (>= '0' and <= '9' or >= 'a' and <= 'f'))
                 || !string.Equals(
-                AqPublicSurveyService.Hash(code), codesByTarget[target.Id].CodeDigest, StringComparison.Ordinal))
+                    AqPublicSurveyService.Hash(code), binding.CodeDigest, StringComparison.Ordinal))
                 continue;
-            entries.Add(new AqPresentationQrEntry(presentation.Title, code));
+            entries.Add(new AqPresentationQrEntry(presentation.Title, code, binding.Id));
         }
         return entries.Count == 0
             ? NotFound<IReadOnlyList<AqPresentationQrEntry>>()

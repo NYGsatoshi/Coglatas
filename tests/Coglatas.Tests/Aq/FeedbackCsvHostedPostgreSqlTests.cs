@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
 using Coglatas.Application.SurveyFeedback.Csv;
@@ -78,6 +79,15 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
             Assert.Empty(document.Descendants(x + "f"));
             Assert.Contains(document.Descendants(x + "t"), value => value.Value == "=fictional input");
 
+            using var pdf = await host.Client.GetAsync(delivery + "?format=pdf");
+            Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
+            Assert.Equal("application/pdf", pdf.Content.Headers.ContentType!.MediaType);
+            Assert.Equal("presentation-feedback.pdf", pdf.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
+            Assert.True(pdf.Headers.CacheControl!.NoStore);
+            var pdfText = Encoding.ASCII.GetString(await pdf.Content.ReadAsByteArrayAsync());
+            Assert.StartsWith("%PDF-1.4", pdfText);
+            Assert.Contains(Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes("=fictional input")), pdfText);
+
             using var unsupportedFormat = await host.Client.GetAsync(delivery + "?format=xml");
             Assert.Equal(HttpStatusCode.BadRequest, unsupportedFormat.StatusCode);
 
@@ -107,13 +117,17 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
             Assert.DoesNotContain("fictional input", await staleJson.Content.ReadAsStringAsync());
             using var staleWorkbook = await host.Client.GetAsync(delivery + "?format=xlsx");
             Assert.Equal(HttpStatusCode.Gone, staleWorkbook.StatusCode);
+            using var stalePdf = await host.Client.GetAsync(delivery + "?format=pdf");
+            Assert.Equal(HttpStatusCode.Gone, stalePdf.StatusCode);
+            Assert.NotEqual("application/pdf", stalePdf.Content.Headers.ContentType?.MediaType);
         });
 
     [PostgreSqlFact]
     public Task PresenterDownloadsOnlyAggregateAndAResultStopDeniesTheIssuedGrant() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {
-            var (presentationId, _) = await SeedAsync(database, host, project, activity, PresentationParticipantRole.Presenter);
+            var (presentationId, _) = await SeedAsync(database, host, project, activity, PresentationParticipantRole.Presenter,
+                numeric: true);
             var requestRoute = $"/api/v1/core/presentations/{presentationId:D}/feedback-export";
             await host.LoginAsync();
 
@@ -122,7 +136,9 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
                 Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
 
             using var queued = await PostAsync(host.Client, requestRoute, "presenter-aggregate",
-                new FeedbackCsvRequest("aggregate", ["responseCount"]));
+                new FeedbackCsvRequest("aggregate", ["questionKey", "questionLabel", "responseCount", "eligibleDenominator",
+                    "choiceKey", "choiceLabel", "choiceCount", "numericMean", "numericMedian", "numericModes",
+                    "numericLowerQuartile", "numericUpperQuartile", "populationStdDev", "numericFrequencies"]));
             Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
             using var queue = JsonDocument.Parse(await queued.Content.ReadAsStringAsync());
             var requestId = queue.RootElement.GetProperty("data").GetProperty("exportRequestId").GetGuid();
@@ -137,7 +153,18 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
             {
                 Assert.Equal(HttpStatusCode.OK, downloaded.StatusCode);
                 Assert.Equal("text/csv", downloaded.Content.Headers.ContentType!.MediaType);
-                Assert.Equal("\"responseCount\"\r\n\"1\"\r\n", (await downloaded.Content.ReadAsStringAsync()).TrimStart('\uFEFF'));
+                Assert.Contains("\"rating\",\"Synthetic question\",\"1\",\"1\"", await downloaded.Content.ReadAsStringAsync());
+            }
+            using (var downloaded = await host.Client.GetAsync(delivery + "?format=json"))
+            {
+                Assert.Equal(HttpStatusCode.OK, downloaded.StatusCode);
+                using var json = JsonDocument.Parse(await downloaded.Content.ReadAsStringAsync());
+                var row = json.RootElement.GetProperty("rows")[0];
+                Assert.Equal(17, row.GetProperty("numericMedian").GetDecimal());
+                Assert.Equal(0, row.GetProperty("populationStdDev").GetDouble());
+                Assert.Equal(17, row.GetProperty("numericModes")[0].GetDecimal());
+                Assert.Equal(17, row.GetProperty("numericFrequencies")[0].GetProperty("value").GetDecimal());
+                Assert.Equal(1, row.GetProperty("numericFrequencies")[0].GetProperty("responses").GetInt32());
             }
 
             await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
@@ -153,7 +180,7 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
 
     private static async Task<(Guid PresentationId, Guid AnswerId)> SeedAsync(
         string database, AdmissionHost host, Project project, ActivityEvent activity,
-        PresentationParticipantRole role = PresentationParticipantRole.Reviewer)
+        PresentationParticipantRole role = PresentationParticipantRole.Reviewer, bool numeric = false)
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         var settings = EventFeedbackSettings.Create(activity, activity.StartsAt, activity.EndsAt, "UTC");
@@ -165,8 +192,10 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
         var target = SurveyTarget.Create(campaign, presentation, Guid.NewGuid().ToString("N"));
         target.Configure(target.VersionNo, settings, null, null, true, false);
         var publishedAt = DateTimeOffset.UtcNow.AddMinutes(-5);
-        var common = FormVersion.Publish(definition, 1,
-            [new SurveyField("comment", "Synthetic question", SurveyFieldType.Text, true, [])], publishedAt);
+        var field = numeric
+            ? new SurveyField("rating", "Synthetic question", SurveyFieldType.Number, true, [])
+            : new SurveyField("comment", "Synthetic question", SurveyFieldType.Text, true, []);
+        var common = FormVersion.Publish(definition, 1, [field], publishedAt);
         var extra = TargetQuestionSetVersion.Publish(target, 1, [], publishedAt);
         var schema = PublishedSurveySchema.Compose(target, common, extra, "synthetic-export-version", publishedAt);
         var member = await db.WorkspaceMembers.SingleAsync(row =>
@@ -191,7 +220,7 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
         target.Publish(target.VersionNo, schema);
         var answers = new Dictionary<string, JsonElement>
         {
-            ["comment"] = JsonSerializer.SerializeToElement("=fictional input")
+            [field.FieldKey] = numeric ? JsonSerializer.SerializeToElement(17) : JsonSerializer.SerializeToElement("=fictional input")
         };
         var submission = FormSubmission.SubmitSurvey(definition, target, schema, answers, DateTimeOffset.UtcNow);
         db.Add(submission);

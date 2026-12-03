@@ -155,7 +155,7 @@ describe('AQ historical answer labels', () => {
     }
   });
 
-  it.each(['csv', 'json', 'xlsx'])('prepares an authorized aggregate and obtains a keyed grant before saving %s', async format => {
+  it.each(['csv', 'json', 'xlsx', 'pdf'])('prepares an authorized aggregate and obtains a keyed grant before saving %s', async format => {
     const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-aq-export');
     let filename = '';
     const linkClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
@@ -172,12 +172,7 @@ describe('AQ historical answer labels', () => {
       harness.detectChanges();
       button(format.toUpperCase() + 'を確認・保存')!.click();
       expect(command).toHaveBeenNthCalledWith(1, 'POST', 'presentations/presentation/feedback-export',
-        {
-          mode: 'aggregate',
-          columns: ['questionLabel', 'responseCount', 'eligibleDenominator', 'choiceLabel', 'choiceCount',
-            'numericMean', 'numericMedian', 'numericLowerQuartile', 'numericUpperQuartile',
-            'numericPopulationStandardDeviation', 'numericModes', 'numericFrequencies'],
-        }, expect.any(String));
+        { mode: 'aggregate', columns: ['questionLabel', 'choiceCount'] }, expect.any(String));
       expect(command).toHaveBeenNthCalledWith(2, 'POST', 'presentation-feedback-exports/export/download-grants',
         {}, expect.any(String));
       expect(download).toHaveBeenCalledWith('presentation-feedback-exports/export/download-grants/grant/content', { format });
@@ -186,6 +181,19 @@ describe('AQ historical answer labels', () => {
       linkClick.mockRestore();
       createUrl.mockRestore();
     }
+  });
+
+  it('requests the displayed numeric summary through the authorized aggregate export', async () => {
+    summaryMode = 'available';
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    expect(root.querySelector('.aq-box-values')?.textContent).toContain('17');
+    [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === '集計を準備')!.click();
+    expect(command).toHaveBeenCalledExactlyOnceWith(
+      'POST', 'presentations/presentation/feedback-export', {
+        mode: 'aggregate', columns: ['questionLabel', 'choiceCount', 'eligibleDenominator', 'numericMean', 'numericMedian',
+          'numericModes', 'numericLowerQuartile', 'numericUpperQuartile', 'populationStdDev', 'numericFrequencies'],
+      }, expect.any(String));
   });
 
   it('switches the protected export controls and current status between English and Japanese', async () => {

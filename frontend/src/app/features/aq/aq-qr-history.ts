@@ -6,6 +6,7 @@ interface QrGeneration {
   generatedAtUtc: string;
   format: 'preview' | 'png' | 'svg' | 'pdf' | null;
   outcome: 'generated';
+  actorRef?: string | null;
 }
 
 @Component({
@@ -24,7 +25,9 @@ interface QrGeneration {
           <ul>
             @for (entry of history.items; track $index) {
               <li><time [attr.datetime]="entry.generatedAtUtc">{{ entry.generatedAtUtc | date:'medium' }}</time>
-                · {{ entry.format === 'preview' ? 'プレビュー' : (entry.format?.toUpperCase() ?? '形式不明') }} · 生成済み</li>
+                · {{ entry.format === 'preview' ? 'プレビュー' : (entry.format?.toUpperCase() ?? '形式不明') }} · 生成済み
+                @if (entry.actorRef; as actor) { <span> · 操作者 {{ actor }}</span> }
+              </li>
             } @empty { <li>QR資料の作成履歴はありません。</li> }
           </ul>
           @if (selectedCursor()) { <button type="button" (click)="selectPage()">最初のページ</button> }

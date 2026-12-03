@@ -86,6 +86,45 @@ public sealed class AngularSpaFallbackTests : IDisposable
     }
 
     [Fact]
+    [Trait("Feature", "AQ")]
+    public async Task AqAngularPagesDenyFramingWithEmbeddingDisabled()
+    {
+        WriteAngularBuild();
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddHttpClient();
+        await using var app = builder.Build();
+        app.UseMiddleware<SecurityHeadersMiddleware>();
+        AngularSpaFallback.MapEndpointFallback(app, _webRootPath);
+        await app.StartAsync();
+
+        using var client = app.Services.GetRequiredService<IHttpClientFactory>().CreateClient();
+        client.BaseAddress = new Uri(app.Urls.Single());
+        string[] paths =
+        [
+            "/app/aq/surveys/" + new string('a', 64),
+            "/app/aq/events/" + new string('b', 64),
+            "/app/aq/manage",
+            "/app/aq/feedback/00000000-0000-0000-0000-000000000001"
+        ];
+        foreach (var path in paths)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            request.Headers.Referrer = new Uri("https://school.example.test/");
+            request.Headers.Add("Sec-Fetch-Dest", "iframe");
+            request.Headers.Add("Sec-Fetch-Site", "cross-site");
+
+            using var response = await client.SendAsync(request);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("DENY", Assert.Single(response.Headers.GetValues("X-Frame-Options")));
+            var policy = Assert.Single(response.Headers.GetValues("Content-Security-Policy"));
+            Assert.Contains("frame-ancestors 'none'", policy.Split(';', StringSplitOptions.TrimEntries));
+        }
+    }
+
+    [Fact]
     public async Task UnknownApiRoutesReturnJsonNotAngularIndex()
     {
         WriteAngularBuild();
