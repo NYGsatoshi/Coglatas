@@ -41,7 +41,7 @@ public sealed record FeedbackReportDetail(FeedbackReportDto Report, Guid Present
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Visibility,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DispositionReason,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? DisposedAtUtc,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanCreateFollowUpTask = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanCreateFollowUpTask = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FeedbackFollowUpTaskReference? FollowUpTask = null);
 
 public sealed record FeedbackFollowUpTaskReference(Guid ProjectId, Guid TaskId);

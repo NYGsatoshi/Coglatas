@@ -172,7 +172,7 @@ public sealed class FeedbackModerationService(
             await taskAuthorization.CanCreateTask(actor.UserId, projectId, cancellationToken);
         return Result<FeedbackReportDetail>.Success(new FeedbackReportDetail(ToDto(report), report.PresentationId,
             report.Reason, report.CreatedAt, answer is null ? null : answer.IsHidden ? "hidden" : "visible",
-            report.DispositionReason, report.DisposedAtUtc, canCreateFollowUpTask, followUpTask));
+            report.DispositionReason, report.DisposedAtUtc, canCreateFollowUpTask ? true : null, followUpTask));
     }
 
     public Task<Result<FeedbackFollowUpTaskResult>> CreateFollowUpTaskAsync(Guid reportId, long expectedVersionNo,
