@@ -62,6 +62,22 @@ public static class AqQrDocuments
             var text = string.Concat(line.Select(rune => Rune.IsControl(rune) ? " " : rune.ToString()));
             A4PdfDocument.AppendText(drawing, text, fontSize, x, titleTop - lineNumber++ * lineHeight);
         }
+
+        if (poster)
+        {
+            const int urlFontSize = 10;
+            const int urlLineHeight = 14;
+            const int urlLeft = 40;
+            const int urlWidth = 510;
+            // Place the public URL below the QR quiet zone. A glyph can occupy the full font size.
+            var urlBaseline = y - 24;
+            foreach (var line in url.EnumerateRunes().Chunk(urlWidth / urlFontSize))
+            {
+                var text = string.Concat(line.Select(rune => rune.ToString()));
+                A4PdfDocument.AppendText(drawing, text, urlFontSize, urlLeft, urlBaseline);
+                urlBaseline -= urlLineHeight;
+            }
+        }
     }
 
     private static QrCode Encode(string surveyUrl) => QrCode.EncodeText(surveyUrl, QrCode.Ecc.Medium);
