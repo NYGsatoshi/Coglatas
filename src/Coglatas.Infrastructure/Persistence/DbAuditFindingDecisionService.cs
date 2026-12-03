@@ -68,7 +68,7 @@ public sealed class DbAuditFindingDecisionService(
         }
 
         if (findingId == Guid.Empty ||
-            !Enum.TryParse<AuditFindingReviewDecision>(request.Decision?.Trim(), ignoreCase: true, out var nextDecision) ||
+            !Enum.TryParse<AuditFindingReviewDecision>(NormalizeOptional(request.Decision), ignoreCase: true, out var nextDecision) ||
             !Enum.IsDefined(nextDecision))
         {
             return Failure<AuditFindingDecisionResponse>("ValidationFailed", "Review decision is invalid.");
