@@ -13,8 +13,7 @@ import os
 from pathlib import Path
 import re
 import sys
-import xml.etree.ElementTree as ET
-import defusedxml.ElementTree as DefusedET
+from ci_safe_xml import parse_xml_bytes
 
 import architecture_advisory as native
 import architecture_source_roster as source
@@ -62,7 +61,7 @@ def verify(root: Path, raw: bytes, sha: str, run_id: str, attempt: int) -> dict:
     """Require original native truth guard and source-derived case-name parity."""
     native_receipt = native.verify(raw, sha, run_id, attempt)
     roster = source.discover(root, 'WITH_NEGATIVE_ORACLE')
-    parsed = DefusedET.fromstring(raw)
+    parsed = parse_xml_bytes(raw)
     names = [row.get('testName')
              for row in parsed.findall('./' + native.NAMESPACE + 'Results/' +
                                        native.NAMESPACE + 'UnitTestResult')]
