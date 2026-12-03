@@ -1,6 +1,7 @@
 using System.Net.Mail;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Realtime;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 
@@ -19,7 +20,9 @@ public sealed class AuthService(
     ICurrentUser currentUser,
     IClock clock,
     IUnitOfWork unitOfWork,
-    AuthSecurityOptions securityOptions) : IAuthService
+    AuthSecurityOptions securityOptions,
+    ICurrentTenant? currentTenant = null,
+    IAuthorizationStateChangePublisher? authorizationChanges = null) : IAuthService
 {
     private const int MinimumPasswordLength = 8;
     private const string GenericLoginError = "Invalid email or password.";
@@ -548,6 +551,22 @@ public sealed class AuthService(
         await auditLogger.LogAsync(new AuditLogEntry(user.Id, "PasswordChanged", "User", user.Id, "Password changed."), cancellationToken);
         await auditLogger.LogSecurityAsync("PasswordChanged", "Password changed.", new Dictionary<string, object?> { ["userId"] = user.Id }, cancellationToken: cancellationToken);
         await userSessions.RevokeUserSessionsAsync(user.Id, user.Id, "PasswordChanged", currentUser.SessionId, cancellationToken);
+
+        // Revoked sessions may still hold an open realtime connection with
+        // protected projections loaded. Stage the metadata-only invalidation in
+        // the same unit of work so those browsers clear that state and the
+        // dispatcher drops their stale subscriptions.
+        if (authorizationChanges is not null && currentTenant is { IsAvailable: true })
+        {
+            await authorizationChanges.PublishAsync(
+                currentTenant.TenantId,
+                user.Id,
+                "account",
+                null,
+                "sessionsRevoked",
+                cancellationToken);
+        }
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success();
