@@ -42,7 +42,7 @@ public sealed class AuthService(
 
     // Performs one password verification against a placeholder hash so that login attempts for missing,
     // inactive, deleted, or locked accounts incur the same key-derivation cost as attempts for usable accounts.
-    private void EqualizePasswordVerificationCost(string password)
+    private static void EqualizePasswordVerificationCost(IPasswordHasher passwordHasher, string password)
     {
         var placeholderHash = _placeholderPasswordHash;
         if (placeholderHash is null)
@@ -70,7 +70,7 @@ public sealed class AuthService(
             NormalizeExpiredLockout(user);
             if (IsLockedOut(user))
             {
-                EqualizePasswordVerificationCost(request.Password);
+                EqualizePasswordVerificationCost(passwordHasher, request.Password);
                 await auditLogger.LogSecurityAsync(
                     "LoginLockout",
                     "Login attempt rejected because the account is locked.",
@@ -84,7 +84,7 @@ public sealed class AuthService(
 
         if (user is null || !CanUserLogin(user))
         {
-            EqualizePasswordVerificationCost(request.Password);
+            EqualizePasswordVerificationCost(passwordHasher, request.Password);
             await auditLogger.LogSecurityAsync("LoginFailure", "Invalid login attempt.", LoginSecurityMetadata(user, request.Email), SecurityEventSeverity.Warning, cancellationToken);
             await LogAndSaveAsync(user?.Id, "LoginFailure", "User", user?.Id, "Invalid login attempt.", cancellationToken);
             return Result<LoginResponse>.Failure(GenericLoginError);
