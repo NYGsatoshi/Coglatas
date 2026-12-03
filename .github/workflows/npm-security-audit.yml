@@ -43,6 +43,28 @@ jobs:
           clean: true
           persist-credentials: false
 
+      # The admission policy (lockfile verifier, audit checker and reviewed
+      # baseline) must come from the protected base revision, not from the
+      # pull-request revision under evaluation.
+      - name: Checkout trusted policy revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: .trusted-policy-checkout
+          sparse-checkout: scripts/ci
+          clean: true
+          persist-credentials: false
+
+      - name: Isolate trusted policy files outside the workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          trusted_dir="$RUNNER_TEMP/trusted-policy"
+          mkdir -p "$trusted_dir"
+          cp -R .trusted-policy-checkout/scripts/ci/. "$trusted_dir/"
+          rm -rf .trusted-policy-checkout
+          echo "TRUSTED_POLICY_DIR=$trusted_dir" >> "$GITHUB_ENV"
+
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
@@ -74,7 +96,7 @@ jobs:
 
           for lockfile in "${lockfiles[@]}"; do
             package_dir="$(dirname "$lockfile")"
-            node scripts/ci/verify-npm-lockfile.mjs "$package_dir"
+            node "$TRUSTED_POLICY_DIR/verify-npm-lockfile.mjs" "$package_dir"
           done
 
       - name: Verify every npm lockfile is installable without lifecycle scripts
@@ -173,9 +195,9 @@ jobs:
         env:
           EVIDENCE_DIR: ${{ steps.audit.outputs.evidence_dir }}
         run: |
-          node scripts/ci/check-npm-audit-baseline.mjs \
+          node "$TRUSTED_POLICY_DIR/check-npm-audit-baseline.mjs" \
             "$EVIDENCE_DIR/reports" \
-            scripts/ci/npm-audit-baseline.json \
+            "$TRUSTED_POLICY_DIR/npm-audit-baseline.json" \
             "$EVIDENCE_DIR/scopes"
 
       - name: Report accepted npm audit debt
