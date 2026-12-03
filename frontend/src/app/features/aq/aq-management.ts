@@ -106,7 +106,7 @@ interface FormSummary { id: string; title: string; versionNo: number }
 interface QuestionVersion { id: string; versionNo: number; state: string }
 interface DraftQuestion { field: SurveyField; versionNo: number }
 interface QuestionDraft { revision: number; questions: DraftQuestion[]; archiveEnabled?: boolean }
-interface QuestionComparisonSource { versionNo: number; fields: SurveyField[] }
+interface QuestionComparisonSource { id: string; versionNo: number; fields: SurveyField[] }
 interface Approval {
   invitation: { id: string; versionNo: number };
   presentationLabel: string;
@@ -339,7 +339,7 @@ export class AqManagement {
   protected readonly targetVersions = new ManagementList<QuestionVersion>(item => item.id, () => this.editQuestions('common'));
   protected readonly restorationVersionId = signal('');
   protected readonly draftArchiveRevision = signal<number | null>(null);
-  protected readonly restorationVersions = computed(() =>
+  protected readonly questionVersions = computed(() =>
     this.editingKind() === 'common' ? this.versions : this.targetVersions);
   protected readonly fields = signal<SurveyField[]>([]);
   protected readonly questionComparisonSource = signal<QuestionComparisonSource | null>(null);
@@ -1111,7 +1111,7 @@ export class AqManagement {
         this.resetQuestionHistory(version.fields);
         this.previousFields.set(version.fields);
         const summary = this.versions.items().find(item => item.id === id);
-        if (summary) this.questionComparisonSource.set({ versionNo: summary.versionNo, fields: version.fields });
+        if (summary) this.questionComparisonSource.set({ id: summary.id, versionNo: summary.versionNo, fields: version.fields });
         this.compatibleCorrection.set(false);
         if (this.questionDraftRevision > 0) this.markDraftEdited(false);
       }, false);
@@ -1384,7 +1384,7 @@ export class AqManagement {
             if (this.editingKind() === 'target' && this.targetId() === target) {
               this.resetQuestionHistory(version.fields);
               this.previousFields.set(version.fields);
-              this.questionComparisonSource.set({ versionNo: latest.versionNo, fields: version.fields });
+              this.questionComparisonSource.set({ id: latest.id, versionNo: latest.versionNo, fields: version.fields });
               this.compatibleCorrection.set(false);
             }
           }, false);
@@ -1399,14 +1399,23 @@ export class AqManagement {
       return;
     }
 
-    const formId = this.formId();
-    const summary = this.versions.items().find(version => version.id === versionId);
-    if (this.busy() || !formId || !summary) return;
-    const generation = this.formGeneration;
-    this.act(this.api.read<{ fields: SurveyField[] }>(this.versionsPath(formId) + '/' + aqSegment(versionId)),
+    const kind = this.editingKind();
+    const ownerId = kind === 'common' ? this.formId() : this.targetId();
+    const summary = this.questionVersions().items().find(version =>
+      version.id === versionId && version.state === 'published');
+    if (this.busy() || !ownerId || !summary) return;
+
+    const formGeneration = this.formGeneration;
+    const targetGeneration = this.targetGeneration;
+    const path = kind === 'common' ? this.versionsPath(ownerId)
+      : 'survey-targets/' + aqSegment(ownerId) + '/question-set-versions';
+    const currentScope = () => this.editingKind() === kind &&
+      (kind === 'common' ? this.formGeneration === formGeneration : this.targetGeneration === targetGeneration);
+    this.questionComparisonSource.set(null);
+    this.act(this.api.read<{ fields: SurveyField[] }>(path + '/' + aqSegment(versionId)),
       this.copy.comparisonLoaded, version => {
-        if (generation === this.formGeneration && this.editingKind() === 'common') {
-          this.questionComparisonSource.set({ versionNo: summary.versionNo, fields: version.fields });
+        if (currentScope()) {
+          this.questionComparisonSource.set({ id: summary.id, versionNo: summary.versionNo, fields: version.fields });
         }
       }, false);
   }
@@ -1447,7 +1456,7 @@ export class AqManagement {
     const path = this.currentQuestionDraftPath();
     const versionId = this.restorationVersionId();
     if (!path || this.busy() || this.questionDraftStatus() === 'unsaved' ||
-        !this.restorationVersions().items().some(version => version.id === versionId && version.state === 'published')) return;
+        !this.questionVersions().items().some(version => version.id === versionId && version.state === 'published')) return;
 
     const operation = this.api.command<QuestionDraft>('PUT', path, {
       expectedVersionNo: 0, restoreFromVersionId: versionId,

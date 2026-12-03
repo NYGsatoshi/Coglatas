@@ -482,6 +482,47 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('compares a target draft with a selected historical publication without replacing local edits', async () => {
+    const versionsPath = 'survey-targets/target/question-set-versions';
+    const historical = { ...fields[0], label: 'Original target question' };
+    read.mockImplementation(path => {
+      if (path === versionsPath) return of({ items: [
+        { id: 'newer', versionNo: 2, state: 'published' },
+        { id: 'older', versionNo: 1, state: 'published' },
+      ] });
+      if (path === versionsPath + '/newer') return of({ fields: [fields[0]] });
+      if (path === versionsPath + '/older') return of({ fields: [historical] });
+      return readDefault(path);
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-edit-target-questions"]')!.click();
+    harness.detectChanges();
+
+    const control = root.querySelector<HTMLSelectElement>('[data-testid="aq-compare-version"]')!;
+    expect(control.value).toBe('newer');
+    const label = root.querySelector<HTMLButtonElement>('[data-testid="aq-question-duplicate"]')!
+      .closest('li')!.querySelector<HTMLInputElement>('label input')!;
+    label.value = 'Unpublished target edit';
+    label.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+
+    select(harness, 'aq-compare-version', 'older');
+    expect(read).toHaveBeenLastCalledWith(versionsPath + '/older');
+    const comparison = root.querySelector('[data-testid="aq-question-differences"]')!;
+    expect(comparison.textContent).toContain('変更 Unpublished target edit');
+    expect(comparison.textContent).toContain('以前 Original target question');
+    expect(label.value).toBe('Unpublished target edit');
+    expect(control.value).toBe('older');
+    expect(command).not.toHaveBeenCalled();
+
+    select(harness, 'aq-compare-version', '');
+    expect(comparison.textContent).not.toContain('Original target question');
+    expect(label.value).toBe('Unpublished target edit');
+  });
+
   it('preserves a conflicting draft until explicit archival and restores the selected publication', async () => {
     const restored = { ...fields[0], label: 'Restored question' };
     command.mockReturnValueOnce(of({ revision: 1, archiveEnabled: true, questions: [{ field: restored, versionNo: 1 }] }))
