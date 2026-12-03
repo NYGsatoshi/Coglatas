@@ -364,13 +364,13 @@
             }
           }
         }
-        @if (restorationVersions().items().length) {
+        @if (questionVersions().items().length) {
           <div class="aq-actions">
             <label>{{ copy.restorePublicationLabel }}
               <select data-testid="aq-restore-version" [disabled]="busy()"
                 (change)="restorationVersionId.set($any($event.target).value)">
                 <option value="" [selected]="!restorationVersionId()">{{ copy.selectComparisonVersion }}</option>
-                @for (version of restorationVersions().items(); track version.id) {
+                @for (version of questionVersions().items(); track version.id) {
                   <option [value]="version.id" [selected]="version.id === restorationVersionId()">第 {{ version.versionNo }} 版</option>
                 }
               </select>
@@ -555,20 +555,20 @@
             <p role="status">{{ copy.correctionReasonRequired }}</p>
           }
         }
-        @if (questionComparisonSource() || (editingKind() === 'common' && versions.items().length)) {
+        @if (questionVersions().items().length) {
           <details data-testid="aq-question-differences">
             <summary>{{ copy.compareQuestions }}</summary>
-            @if (editingKind() === 'common' && versions.items().length) {
-              <label>{{ copy.comparisonVersion }}
-                <select data-testid="aq-compare-version" [disabled]="busy()"
-                  (change)="compareQuestionVersion($any($event.target).value)">
-                  <option value="">{{ copy.selectComparisonVersion }}</option>
-                  @for (version of versions.items(); track version.id) {
-                    <option [value]="version.id">第 {{ version.versionNo }} 版</option>
-                  }
-                </select>
-              </label>
-            }
+            <label>{{ copy.comparisonVersion }}
+              <select data-testid="aq-compare-version" [disabled]="busy()"
+                (change)="compareQuestionVersion($any($event.target).value)">
+                <option value="" [selected]="!questionComparisonSource()">{{ copy.selectComparisonVersion }}</option>
+                @for (version of questionVersions().items(); track version.id) {
+                  <option [value]="version.id" [selected]="version.id === questionComparisonSource()?.id">
+                    第 {{ version.versionNo }} 版
+                  </option>
+                }
+              </select>
+            </label>
             @if (questionComparisonSource(); as source) {
               <p>{{ copy.comparingQuestions }} 第 {{ source.versionNo }} 版</p>
             }

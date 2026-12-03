@@ -95,6 +95,11 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> Forms([FromQuery] Guid eventId, CancellationToken ct, string? cursor = null, int pageSize = 25) =>
         Respond(await service.ListFormsAsync(eventId, cursor, pageSize, ct));
 
+    [HttpGet("workspaces/{workspaceId:guid}/survey-forms")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqFormSummary>>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> WorkspaceForms(Guid workspaceId, CancellationToken ct, string? cursor = null, int pageSize = 25) =>
+        Respond(await service.ListWorkspaceFormsAsync(workspaceId, cursor, pageSize, ct));
+
     [HttpPost("forms")]
     [ProducesResponseType<ApiSuccessEnvelope<AqFormCreated>>(StatusCodes.Status201Created, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
