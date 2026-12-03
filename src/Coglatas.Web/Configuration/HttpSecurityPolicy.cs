@@ -24,6 +24,7 @@ public static class HttpSecurityPolicy
     public const string AqPublicSubmitRateLimitPolicy = "aq-public-submit";
     public const string InviteRateLimitPolicy = "invite";
     public const string FileUploadRateLimitPolicy = "file-upload";
+    public const string FileDownloadGrantRateLimitPolicy = "file-download-grant";
     public const string ApiTokenRateLimitPolicy = "api-token";
     public const string SearchRateLimitPolicy = "search";
     public const string AuthenticationMutationRateLimitPolicy = "auth-mutation";
@@ -130,6 +131,7 @@ public static class HttpSecurityPolicy
         AddFixedWindowPolicy(options, LoginRateLimitPolicy, 10, TimeSpan.FromMinutes(1));
         AddFixedWindowPolicy(options, InviteRateLimitPolicy, 10, TimeSpan.FromMinutes(1));
         AddFixedWindowPolicy(options, FileUploadRateLimitPolicy, 20, TimeSpan.FromMinutes(1));
+        AddFixedWindowPolicy(options, FileDownloadGrantRateLimitPolicy, 60, TimeSpan.FromMinutes(1));
         AddFixedWindowPolicy(options, ApiTokenRateLimitPolicy, 30, TimeSpan.FromMinutes(1));
         AddFixedWindowPolicy(options, SearchRateLimitPolicy, 60, TimeSpan.FromMinutes(1));
         AddFixedWindowPolicy(options, AuthenticationMutationRateLimitPolicy, 20, TimeSpan.FromMinutes(1));
