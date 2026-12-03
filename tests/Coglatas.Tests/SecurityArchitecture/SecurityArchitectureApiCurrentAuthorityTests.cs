@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Projects;
@@ -6,6 +7,7 @@ using Coglatas.Application.Tenancy;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Infrastructure.Persistence;
+using Coglatas.Infrastructure.Security;
 using Coglatas.Tests.PostgreSql;
 using Microsoft.EntityFrameworkCore;
 
@@ -54,6 +56,51 @@ public sealed class SecurityArchitectureApiCurrentAuthorityTests
                 controls.Observe(response, "/api/invites/accept", "PUBLIC_CREDENTIAL_REJECTED", HttpStatusCode.NotFound);
             using (var response = await anonymous.GetAsync("/api/invites/validate?token=" + absentToken))
                 controls.Observe(response, "/api/invites/validate", "PUBLIC_CREDENTIAL_REJECTED", HttpStatusCode.NotFound);
+            using (var response = await anonymous.PostAsJsonAsync("/api/invites/validate", new { token = absentToken }))
+                controls.Observe(response, "/api/invites/validate", "PUBLIC_CREDENTIAL_REJECTED", HttpStatusCode.NotFound);
+
+            // Verify the successor against a genuine, tenant-bound synthetic invitation.
+            var validToken = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+            Guid inviteId;
+            await using (var context = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var workspace = await context.Workspaces.SingleAsync(item => item.Slug == SecurityCiFixtureSeed.TenantAWorkspaceSlug);
+                var invite = new Invite
+                {
+                    TenantId = workspace.TenantId,
+                    WorkspaceId = workspace.Id,
+                    Email = "body-validation@example.invalid",
+                    NormalizedEmail = "BODY-VALIDATION@EXAMPLE.INVALID",
+                    TokenHash = new Sha256TokenHasher().HashToken(validToken),
+                    Role = WorkspaceRole.Member,
+                    ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(10),
+                    InvitedByUserId = SecurityCiFixtureSeed.TenantAOwnerUserId
+                };
+                context.Invites.Add(invite);
+                await context.SaveChangesAsync();
+                inviteId = invite.Id;
+            }
+
+            using (var legacy = await anonymous.GetAsync("/api/invites/validate?token=" + validToken))
+            using (var body = await anonymous.PostAsJsonAsync("/api/invites/validate", new { token = validToken }))
+            {
+                Assert.Equal(HttpStatusCode.OK, legacy.StatusCode);
+                Assert.Equal(HttpStatusCode.OK, body.StatusCode);
+                var legacyValue = await legacy.Content.ReadFromJsonAsync<InviteValidationResponse>();
+                var bodyValue = await body.Content.ReadFromJsonAsync<InviteValidationResponse>();
+                Assert.NotNull(bodyValue);
+                Assert.True(bodyValue.Valid);
+                Assert.Equal("body-validation@example.invalid", bodyValue.Email);
+                Assert.Equal(legacyValue, bodyValue);
+                Assert.True(body.Headers.CacheControl?.NoStore == true);
+                Assert.False((await body.Content.ReadAsStringAsync()).Contains(validToken, StringComparison.Ordinal));
+            }
+            await using (var context = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var invite = await context.Invites.SingleAsync(item => item.Id == inviteId);
+                Assert.Null(invite.AcceptedAt);
+                Assert.Null(invite.RevokedAt);
+            }
             foreach (var path in new[] { "/api/auth/status", "/api/security/csrf-token", "/api/ui/runtime-config.js", "/health/live", "/health/realtime", "/health/task-deadline-digests" })
             {
                 using var response = await anonymous.GetAsync(path);

@@ -56,6 +56,31 @@ public sealed class AuthSecurityHttpTests
     }
 
     [Fact]
+    public async Task AnonymousInviteBodyValidationRequiresCsrfAndRejectsMalformedInput()
+    {
+        await using var app = await AuthSecurityTestApp.CreateAsync();
+        var absentToken = new string('f', 64);
+        using (var noCsrf = await app.Client.PostAsJsonAsync("/api/invites/validate", new { token = absentToken }))
+            Assert.Equal(HttpStatusCode.Forbidden, noCsrf.StatusCode);
+
+        var csrf = await app.GetCsrfTokenAsync();
+        foreach (var path in new[] { "/api/invites/validate", "/api/invites/validate?token=" + absentToken })
+        {
+            using var malformed = new HttpRequestMessage(HttpMethod.Post, path);
+            malformed.Content = JsonContent.Create(new { });
+            malformed.Headers.TryAddWithoutValidation(SecurityOptions.CsrfHeaderName, csrf);
+            using var response = await app.Client.SendAsync(malformed);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/invites/validate");
+        request.Content = JsonContent.Create(new { token = absentToken });
+        request.Headers.TryAddWithoutValidation(SecurityOptions.CsrfHeaderName, csrf);
+        using var unknown = await app.Client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+    }
+
+    [Fact]
     public async Task GetRequestDoesNotRequireCsrfToken()
     {
         await using var app = await AuthSecurityTestApp.CreateAsync();

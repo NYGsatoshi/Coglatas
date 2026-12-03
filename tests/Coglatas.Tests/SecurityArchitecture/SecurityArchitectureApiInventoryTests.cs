@@ -198,7 +198,8 @@ public sealed class SecurityArchitectureApiInventoryTests
             var aqPublic = noPolicyOperations.Where(row =>
                 row.GetProperty("controller").GetString() == typeof(AqPublicSurveyController).FullName).ToArray();
             Assert.Equal(aqPublicOperations.Length, aqPublic.Length);
-            Assert.Equal(17, noPolicyOperations.Length - aqPublic.Length);
+            // Exactly one new explicitly classified invite validation operation.
+            Assert.Equal(18, noPolicyOperations.Length - aqPublic.Length);
             foreach (var (route, method, accessPath, authority) in aqPublicOperations)
             {
                 var operation = Assert.Single(aqPublic, row => row.GetProperty("normalizedPath").GetString() == route &&

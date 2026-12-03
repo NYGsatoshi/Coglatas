@@ -24,6 +24,7 @@
       { "method": "post", "path": "/api/auth/register-by-invite" },
       { "method": "get", "path": "/api/auth/status" },
       { "method": "get", "path": "/api/invites/validate" },
+      { "method": "post", "path": "/api/invites/validate" },
       { "method": "post", "path": "/api/invites/accept" },
       { "method": "get", "path": "/api/projects/{projectId}/gantt" },
       { "method": "patch", "path": "/api/tasks/{taskItemId}/schedule" },

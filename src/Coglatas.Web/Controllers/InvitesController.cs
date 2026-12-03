@@ -10,13 +10,14 @@ namespace Coglatas.Web.Controllers;
 [Route("api/invites")]
 public sealed class InvitesController(IAuthService authService) : ControllerBase
 {
-    // Preferred validation entry point: the bearer token travels in the request body so it is never
-    // written into a URL, query string, browser history entry, or request log.
+    // Preferred validation entry point: keep the bearer token out of the request URL.
+    // Request bodies containing credentials must not be recorded by logging middleware.
     [HttpPost("validate")]
     [AllowAnonymous]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> ValidateByBody(
-        ValidateInviteRequest request,
+        [FromBody] ValidateInviteRequest request,
         CancellationToken cancellationToken)
     {
         var result = await authService.ValidateInviteAsync(request.Token, cancellationToken);
