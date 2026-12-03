@@ -25,7 +25,7 @@ public sealed class AuthService(
     private const string GenericLoginError = "Invalid email or password.";
     private const string GenericInviteError = "Invite is invalid or expired.";
     private static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(8);
-    private static volatile string? placeholderPasswordHash;
+    private static volatile string? _placeholderPasswordHash;
 
     public async Task<Result<LoginResponse>> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
     {
@@ -44,11 +44,11 @@ public sealed class AuthService(
     // inactive, deleted, or locked accounts incur the same key-derivation cost as attempts for usable accounts.
     private void EqualizePasswordVerificationCost(string password)
     {
-        var placeholderHash = placeholderPasswordHash;
+        var placeholderHash = _placeholderPasswordHash;
         if (placeholderHash is null)
         {
             placeholderHash = passwordHasher.HashPassword(Convert.ToBase64String(Guid.NewGuid().ToByteArray()));
-            placeholderPasswordHash = placeholderHash;
+            _placeholderPasswordHash = placeholderHash;
         }
 
         _ = passwordHasher.VerifyPassword(placeholderHash, password);
