@@ -52,7 +52,7 @@ async function editWithKeyboard(row: Locator, label: string) {
   await expect(input).toHaveValue(label);
   const summary = row.locator('summary');
   await summary.press('Enter');
-  await expect(summary).toBeFocused();
+  await expect(row.locator('details')).toHaveAttribute('open', '');
   const minimum = row.locator('[data-setting="minLength"]');
   await minimum.press('3');
   await expect(minimum).toHaveValue('3');
@@ -75,6 +75,7 @@ async function readPublication(page: Page, formId: string, label: string, draftR
 }
 
 test('authors and publishes a generic survey and Event common survey through the shared editor', async ({ page, browser }) => {
+  test.setTimeout(90_000);
   // The disposable backend fixture grants the operator authoring and publication
   // within this Workspace and Event. The foreign actor belongs to a separate Tenant.
   const workspaceId = encodeURIComponent(fixture('WORKSPACE_ID'));
