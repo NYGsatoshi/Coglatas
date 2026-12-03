@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type APIRequestContext, type Page, type Response } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page, type Response } from '@playwright/test';
 import { loginViaApi } from '../functional/helpers/auth';
 import { csrfAwareRequest } from '../functional/helpers/csrf';
 
@@ -44,6 +44,20 @@ async function readData<T>(response: Response, status: number): Promise<T> {
   return (await response.json() as { data: T }).data;
 }
 
+async function editWithKeyboard(row: Locator, label: string) {
+  const input = row.getByRole('textbox', { name: '設問 1', exact: true });
+  await input.fill(label.slice(0, -1));
+  await input.press('End');
+  await input.press(label.at(-1)!);
+  await expect(input).toHaveValue(label);
+  const summary = row.locator('summary');
+  await summary.press('Enter');
+  await expect(summary).toBeFocused();
+  const minimum = row.locator('[data-setting="minLength"]');
+  await minimum.press('3');
+  await expect(minimum).toHaveValue('3');
+}
+
 async function readPublication(page: Page, formId: string, label: string, draftRevision: number, click: () => Promise<void>) {
   const versionsPath = `${formPath}/${formId}/versions`;
   const publication = observe(page, 'POST', versionsPath);
@@ -57,6 +71,7 @@ async function readPublication(page: Page, formId: string, label: string, draftR
   expect(persisted.status()).toBe(200);
   const { data } = await persisted.json();
   expect(data.fields).toMatchObject([{ label, constraints: { minLength: 3 } }]);
+  return id;
 }
 
 test('authors and publishes a generic survey and Event common survey through the shared editor', async ({ page, browser }) => {
@@ -86,9 +101,7 @@ test('authors and publishes a generic survey and Event common survey through the
   await page.getByRole('button', { name: `下書きを編集 · ${workspaceTitle}`, exact: true }).click();
   await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
   const workspaceRow = page.locator('app-aq-workspace-draft-editor app-aq-common-question-row');
-  await workspaceRow.getByRole('textbox', { name: '設問 1', exact: true }).fill('Workspace common review');
-  await workspaceRow.locator('summary').click();
-  await workspaceRow.locator('[data-setting="minLength"]').fill('3');
+  await editWithKeyboard(workspaceRow, 'Workspace common review');
   const workspaceSave = observe(page, 'PUT', `${formPath}/${workspaceForm.id}/question-draft`);
   await page.getByRole('button', { name: '下書きを保存', exact: true }).click();
   const workspaceDraft = await readData<{ revision: number }>(await workspaceSave, 200);
@@ -109,9 +122,7 @@ test('authors and publishes a generic survey and Event common survey through the
   await page.getByRole('textbox', { name: '質問文', exact: true }).fill('Event draft question');
   await page.getByRole('button', { name: '設問を追加', exact: true }).click();
   const eventRow = page.locator('app-aq-common-question-row');
-  await eventRow.getByRole('textbox', { name: '設問 1', exact: true }).fill('Event common review');
-  await eventRow.locator('summary').click();
-  await eventRow.locator('[data-setting="minLength"]').fill('3');
+  await editWithKeyboard(eventRow, 'Event common review');
   const eventDraftPath = `${formPath}/${eventForm.id}/question-draft`;
   const eventSave = observe(page, 'PUT', eventDraftPath);
   await page.getByTestId('aq-save-question-draft').click();
@@ -133,7 +144,7 @@ test('authors and publishes a generic survey and Event common survey through the
     await foreign.close();
   }
 
-  await readPublication(page, eventForm.id, 'Event common review', eventDraft.revision, () =>
+  const commonVersionId = await readPublication(page, eventForm.id, 'Event common review', eventDraft.revision, () =>
     page.getByTestId('aq-publish-common').click());
 
   const campaignsPath = `${core}/events/${eventId}/survey-campaigns`;
@@ -143,6 +154,49 @@ test('authors and publishes a generic survey and Event common survey through the
   expect(wrongParent.status()).toBe(400);
   const campaign = observe(page, 'POST', campaignsPath);
   await page.getByRole('button', { name: 'このフォームでアンケートを作る', exact: true }).click();
-  const linked = await readData<{ eventId: string; formDefinitionId: string }>(await campaign, 201);
+  const linked = await readData<{ id: string; eventId: string; formDefinitionId: string }>(await campaign, 201);
   expect(linked).toMatchObject({ eventId, formDefinitionId: eventForm.id });
+
+  const presentation = await csrfAwareRequest(page.request, 'POST', `${core}/events/${eventId}/presentations`, {
+    data: { schedule: { title: `Synthetic presentation ${suffix}`,
+      startAt: new Date().toISOString(), endAt: new Date(Date.now() + 60_000).toISOString() } },
+  });
+  expect(presentation.status()).toBe(201);
+  const { data: createdPresentation } = await presentation.json();
+  const targetsPath = `${core}/survey-campaigns/${linked.id}/targets`;
+  const targetResponse = await csrfAwareRequest(page.request, 'POST', targetsPath, {
+    data: { presentationId: createdPresentation.presentation.id, commonVersionId,
+      settings: { enabled: true, resultsStopped: false } },
+  });
+  expect(targetResponse.status()).toBe(201);
+  const { data: target } = await targetResponse.json();
+
+  await page.reload();
+  await page.getByTestId('aq-campaign').selectOption(linked.id);
+  await page.getByTestId('aq-target').selectOption(target.id);
+  await page.getByTestId('aq-edit-target-questions').press('Enter');
+  await expect(page.locator('#aq-management-questions')).toBeFocused();
+  const questions = page.getByTestId('aq-question-drop-list');
+  await expect(questions.locator('app-aq-common-question-row')).toHaveCount(0);
+  await page.getByRole('textbox', { name: '質問文', exact: true }).fill('Presentation question');
+  await page.getByRole('button', { name: '設問を追加', exact: true }).press('Enter');
+  await editWithKeyboard(questions.locator('li'), 'Presentation supplemental review');
+
+  const targetPath = `${core}/survey-targets/${target.id}`;
+  const targetSave = observe(page, 'PUT', targetPath + '/question-draft');
+  await page.getByTestId('aq-save-question-draft').press('Enter');
+  const supplementalDraft = await readData<{ revision: number }>(await targetSave, 200);
+  const supplementalPublish = observe(page, 'POST', targetPath + '/question-set-versions');
+  await page.getByTestId('aq-publish-target').press('Enter');
+  const supplementalResponse = await supplementalPublish;
+  const supplementalVersion = await readData<{ id: string }>(supplementalResponse, 201);
+  expect(supplementalResponse.request().postDataJSON()).toMatchObject({
+    action: 'publish', expectedDraftRevision: supplementalDraft.revision,
+  });
+  const persisted = await page.request.get(targetPath + '/question-set-versions/' + supplementalVersion.id);
+  expect(persisted.status()).toBe(200);
+  const { data: savedSupplemental } = await persisted.json();
+  expect(savedSupplemental.fields).toMatchObject([
+    { label: 'Presentation supplemental review', constraints: { minLength: 3 } },
+  ]);
 });
