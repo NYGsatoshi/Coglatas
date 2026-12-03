@@ -152,7 +152,11 @@ class WorkflowTrustValidator
   end
 
   def load_policy
-    JSON.parse(root.join('governance/policy.json').read(encoding: 'UTF-8'))
+    joined = File.expand_path(File.join(root, 'governance/policy.json'))
+    if !joined.start_with?(File.expand_path(root) + File::SEPARATOR)
+      raise "Invalid path: path traversal detected in governance/policy.json"
+    end
+    JSON.parse(Pathname.new(joined).read(encoding: 'UTF-8'))
   end
 
   def control(policy, id)
