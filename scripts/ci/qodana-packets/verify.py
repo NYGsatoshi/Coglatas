@@ -44,7 +44,12 @@ def integrated_pr_base(repo: Path, head: str, base: str) -> str | None:
 
 def resolve_source_baseline(repo: Path, configured: str, head: str, base: str) -> str:
     integrated = integrated_pr_base(repo, head, base)
-    if integrated and is_ancestor(repo, configured, integrated):
+    if integrated:
+        # The configured baseline is PR-controlled. When the trusted event base is
+        # integrated into the head, a baseline that is not an ancestor of (or equal
+        # to) that base could hide earlier PR changes from the out-of-packet diff.
+        if not is_ancestor(repo, configured, integrated):
+            raise ValueError("Configured baseline must be an ancestor of the integrated event base")
         return integrated
     return configured
 
