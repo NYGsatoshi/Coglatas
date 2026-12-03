@@ -476,14 +476,14 @@
                       <label>{{ copy.optionLabel }} {{ optionIndex + 1 }}（英語）<input type="text" lang="en" maxlength="1000" [readOnly]="busy()"
                         [value]="option.labelTranslations?.en ?? ''" (input)="translateOption(field.fieldKey, option.optionKey, 'en', $any($event.target).value)"></label>
                       <div class="aq-question-order">
-                        <button type="button" data-testid="aq-option-move-up"
+                        <button #optionUp type="button" data-testid="aq-option-move-up"
                           [attr.aria-label]="copy.moveUp + ' ' + copy.optionLabel + ' ' + (optionIndex + 1)"
                           [disabled]="busy() || optionIndex === 0"
-                          (click)="moveOption(field.fieldKey, option.optionKey, -1)">{{ copy.moveUp }}</button>
-                        <button type="button"
+                          (click)="moveOption(field.fieldKey, option.optionKey, -1, optionUp, optionDown)">{{ copy.moveUp }}</button>
+                        <button #optionDown type="button" data-testid="aq-option-move-down"
                           [attr.aria-label]="copy.moveDown + ' ' + copy.optionLabel + ' ' + (optionIndex + 1)"
                           [disabled]="busy() || optionIndex === (field.options?.length ?? 0) - 1"
-                          (click)="moveOption(field.fieldKey, option.optionKey, 1)">{{ copy.moveDown }}</button>
+                          (click)="moveOption(field.fieldKey, option.optionKey, 1, optionDown, optionUp)">{{ copy.moveDown }}</button>
                         <button type="button" data-testid="aq-option-remove"
                           [attr.aria-label]="copy.removeOption + ' ' + (optionIndex + 1)"
                           [disabled]="busy() || !canRemoveOption(field)"
@@ -496,12 +496,12 @@
                   (click)="addOption(field.fieldKey)">{{ copy.addOption }}</button>
               }
               <div class="aq-question-order">
-                <button type="button" data-testid="aq-question-move-up"
-                  [attr.aria-label]="copy.moveUp + ': ' + field.label"
-                  [disabled]="busy() || i === 0" (click)="moveField(field.fieldKey, -1)">{{ copy.moveUp }}</button>
-                <button type="button" data-testid="aq-question-move-down"
-                  [attr.aria-label]="copy.moveDown + ': ' + field.label"
-                  [disabled]="busy() || i === fields().length - 1" (click)="moveField(field.fieldKey, 1)">{{ copy.moveDown }}</button>
+                <button #questionUp type="button" data-testid="aq-question-move-up"
+                  [attr.aria-label]="copy.moveUp + ': ' + field.label + ' (' + (i + 1) + '/' + fields().length + ')'"
+                  [disabled]="busy() || i === 0" (click)="moveField(field.fieldKey, -1, questionUp, questionDown)">{{ copy.moveUp }}</button>
+                <button #questionDown type="button" data-testid="aq-question-move-down"
+                  [attr.aria-label]="copy.moveDown + ': ' + field.label + ' (' + (i + 1) + '/' + fields().length + ')'"
+                  [disabled]="busy() || i === fields().length - 1" (click)="moveField(field.fieldKey, 1, questionDown, questionUp)">{{ copy.moveDown }}</button>
                 <button type="button" data-testid="aq-question-duplicate" [disabled]="busy()"
                   [attr.aria-label]="copy.duplicateQuestion + ' ' + field.label"
                   (click)="duplicateField(field.fieldKey)">{{ copy.duplicateQuestion }}</button>

@@ -404,6 +404,30 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('keeps keyboard focus in the moved question and choice at their new boundary', async () => {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+
+    const moveFirstToEnd = (up: string, down: string, expectedLabel: string) => {
+      const trigger = root.querySelector<HTMLButtonElement>(`[data-testid="${down}"]`)!;
+      const opposite = trigger.parentElement!.querySelector<HTMLButtonElement>(`[data-testid="${up}"]`)!;
+      trigger.focus();
+      expect(trigger.ownerDocument.activeElement).toBe(trigger);
+      // Native keyboard activation raises the same click on the focused button.
+      trigger.click();
+      harness.detectChanges();
+      expect(trigger.disabled).toBe(true);
+      expect(opposite.ownerDocument.activeElement).toBe(opposite);
+      expect(opposite.getAttribute('aria-label')).toContain(expectedLabel);
+    };
+
+    moveFirstToEnd('aq-question-move-up', 'aq-question-move-down', 'First (2/2)');
+    moveFirstToEnd('aq-option-move-up', 'aq-option-move-down', '2');
+    expect(command).not.toHaveBeenCalled();
+  });
+
   it('drops stable question and option keys within their own lists and can undo both changes', async () => {
     const harness = await RouterTestingHarness.create('/manage/event');
     const root = harness.routeNativeElement!;
