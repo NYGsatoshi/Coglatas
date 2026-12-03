@@ -32,6 +32,20 @@ class WorkflowTrustBoundaryTests
     end
   end
 
+  def test_symlinked_trust_registry_outside_checkout_is_refused
+    Dir.mktmpdir('gov-04-outside') do |dir|
+      parent = Pathname.new(dir)
+      root = parent.join('checkout [with spaces]')
+      FileUtils.mkdir_p(root.join('governance'))
+      external = parent.join('external-registry.json')
+      external.write('{}')
+      File.symlink(external, root.join(TRUST_REGISTRY_PATH))
+      findings = WorkflowTrustValidator.new(root).validate
+      assert findings.any? { |finding| finding.control_id == CONTROL_TRUST &&
+                            finding.message.include?('resolves outside the repository') }
+    end
+  end
+
   def test_allowlisted_write_permission_may_be_removed
     allow = [{
       'workflow' => '.github/workflows/valid-retired-write-lane.yml',
