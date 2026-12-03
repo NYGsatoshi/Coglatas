@@ -42,6 +42,7 @@ public static class DependencyInjection
         services.Configure<AuditPackageExportWorkerOptions>(configuration.GetSection("AuditPackageExport"));
         services.AddSingleton(configuration.GetSection("CommunicationSafety").Get<CommunicationSafetyOptions>() ?? new CommunicationSafetyOptions());
         services.AddSingleton(configuration.GetSection("Security").Get<AuthSecurityOptions>() ?? new AuthSecurityOptions());
+        services.AddSingleton<LoginSourceThrottle>();
         services.Configure<PlatformOptions>(configuration.GetSection("Platform"));
         services.Configure<FeatureOptions>(configuration.GetSection("Features"));
         services.AddSingleton(provider => provider.GetRequiredService<IOptions<TenancyOptions>>().Value);

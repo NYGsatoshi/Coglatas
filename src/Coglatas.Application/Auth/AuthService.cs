@@ -75,19 +75,11 @@ public sealed class AuthService(
 
         if (!passwordHasher.VerifyPassword(user.PasswordHash, request.Password))
         {
-            ApplyFailedLogin(user);
+            // Unauthenticated password failures must not lock the target account:
+            // any remote party who knows an email address could otherwise deny
+            // the legitimate user access. Repeated failures are throttled per
+            // source and account by the web layer (LoginSourceThrottle) instead.
             await auditLogger.LogSecurityAsync("LoginFailure", "Invalid login attempt.", LoginSecurityMetadata(user, request.Email), SecurityEventSeverity.Warning, cancellationToken);
-            if (IsLockedOut(user))
-            {
-                await auditLogger.LogSecurityAsync(
-                    "LoginLockout",
-                    "Account locked after repeated failed login attempts.",
-                    LoginSecurityMetadata(user, request.Email),
-                    SecurityEventSeverity.Warning,
-                    cancellationToken);
-                await auditLogger.LogAsync(new AuditLogEntry(user.Id, "LoginLockout", "User", user.Id, "Account locked after repeated failed login attempts."), cancellationToken);
-            }
-
             await LogAndSaveAsync(user.Id, "LoginFailure", "User", user.Id, "Invalid login attempt.", cancellationToken);
             return Result<LoginResponse>.Failure(GenericLoginError);
         }

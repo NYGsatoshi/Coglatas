@@ -10,20 +10,32 @@ namespace Coglatas.Web.Controllers;
 
 [ApiController]
 [Route("api/auth")]
-public sealed class AuthController(IAuthService authService) : ControllerBase
+public sealed class AuthController(IAuthService authService, LoginSourceThrottle loginThrottle) : ControllerBase
 {
+    private const string GenericLoginError = "Invalid email or password.";
+
     [HttpPost("login")]
     [EnableRateLimiting(HttpSecurityPolicy.LoginRateLimitPolicy)]
     public async Task<ActionResult<LoginResponse>> Login(
         LoginRequest request,
         CancellationToken cancellationToken)
     {
+        // Failed-password throttling is scoped to the request source and the
+        // target account so one remote party cannot lock out the account owner.
+        var source = HttpSecurityPolicy.GetRateLimitPartitionKey(HttpContext);
+        if (loginThrottle.IsBlocked(source, request.Email))
+        {
+            return Unauthorized(new { error = GenericLoginError });
+        }
+
         var result = await authService.LoginAsync(request, cancellationToken);
         if (!result.IsSuccess || result.Value is null)
         {
+            loginThrottle.RecordFailure(source, request.Email);
             return Unauthorized(new { error = result.Error });
         }
 
+        loginThrottle.Reset(source, request.Email);
         await AuthenticationCookieSignIn.SignInAsync(HttpContext, result.Value);
         return Ok(result.Value);
     }
