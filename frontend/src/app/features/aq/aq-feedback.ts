@@ -550,7 +550,11 @@ export class AqFeedbackDetail {
       this.exportId.set('');
       this.load();
     });
-    bindFeedbackRefresh(() => this.load(), () => this.id);
+    bindFeedbackRefresh(
+      () => this.load(undefined, { restoreReport: this.reportUnderReview() }),
+      () => this.id,
+      () => this.load(),
+    );
   }
 
   protected filterQuestion(fieldKey: string): void {
@@ -560,7 +564,11 @@ export class AqFeedbackDetail {
     this.load(undefined, { keepSummary: true });
   }
 
-  protected load(cursor?: string, { keepSummary = false, revalidatingModeration = false } = {}): void {
+  protected load(cursor?: string, { keepSummary = false, revalidatingModeration = false, restoreReport }: {
+    keepSummary?: boolean;
+    revalidatingModeration?: boolean;
+    restoreReport?: ReportQueueEntry | null;
+  } = {}): void {
     if (!this.id || (cursor && this.actionBusy())) return;
     const generation = ++this.generation;
     const path = 'presentations/' + aqSegment(this.id);
@@ -594,7 +602,10 @@ export class AqFeedbackDetail {
           this.loading.set(false);
           if (!cursor) {
             this.loadActions(generation);
-            if (!revalidatingModeration) this.loadReportQueue();
+            if (!revalidatingModeration) {
+              this.loadReportQueue();
+              if (restoreReport && this.generation === generation) this.reviewReport(restoreReport);
+            }
           }
         },
         error: () => {

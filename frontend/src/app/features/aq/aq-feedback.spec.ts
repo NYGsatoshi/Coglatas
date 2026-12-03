@@ -299,18 +299,24 @@ describe('AQ moderation queue continuation', () => {
   });
   const read = vi.fn();
   const command = vi.fn();
+  let invalidations: Subject<{ eventType: string; aggregateId: string }>;
+  let clearProtectedState: () => void;
 
   beforeEach(() => {
     read.mockReset();
     command.mockReset();
+    invalidations = new Subject();
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'feedback/:presentationId', component: AqFeedbackDetail }]),
         {
           provide: RealtimeFacade, useValue: {
-            registerProtectedStateClearer: () => () => undefined,
+            registerProtectedStateClearer: (_: string, clear: () => void) => {
+              clearProtectedState = clear;
+              return () => undefined;
+            },
             registerCatchUp: () => () => undefined,
-            durableEvents$: EMPTY,
+            durableEvents$: invalidations,
             initialSynchronizationSettled: () => true,
           },
         },
@@ -327,15 +333,25 @@ describe('AQ moderation queue continuation', () => {
   it('creates a follow-up Task only on an explicit click and keeps report resolution available', async () => {
     const entry = report(1);
     const task = { projectId: 'project-id', taskId: 'task-id' };
+    let created = false;
+    let canReview = true;
     read.mockImplementation((path: string) => {
       if (path.endsWith('/feedback-reports')) return of({ items: [entry] });
       if (path.endsWith('/feedback-summary')) return of({ responses: 0, questions: [] });
       if (path === 'feedback/reports/report-1') {
-        return of({ report: entry.report, reason: 'Synthetic reason', canCreateFollowUpTask: true });
+        if (!canReview) return throwError(() => new HttpErrorResponse({ status: 404 }));
+        return of({
+          report: { ...entry.report, versionNo: created ? 2 : 1 },
+          reason: 'Synthetic reason',
+          ...(created ? { followUpTask: task } : { canCreateFollowUpTask: true }),
+        });
       }
       return of({ items: [] });
     });
-    command.mockReturnValue(of({ report: { ...entry.report, versionNo: 2 }, followUpTask: task }));
+    command.mockImplementation(() => {
+      created = true;
+      return of({ report: { ...entry.report, versionNo: 2 }, followUpTask: task });
+    });
     const harness = await RouterTestingHarness.create('/feedback/presentation');
     const root = harness.routeNativeElement!;
     reviewButtons(root)[0].click();
@@ -350,8 +366,30 @@ describe('AQ moderation queue continuation', () => {
 
     expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'feedback/reports/report-1/follow-up-task',
       { expectedVersionNo: 1 });
-    expect(root.querySelector('a[href="/projects/project-id/tasks/task-id"]')).not.toBeNull();
+    const taskLink = () => root.querySelector('a[href="/projects/project-id/tasks/task-id"]');
+    expect(taskLink()).not.toBeNull();
     expect(root.querySelector('button[type="submit"]')?.textContent).toContain('処理結果を保存');
+
+    const invalidate = () => {
+      invalidations.next({ eventType: 'Feedback.PresentationInvalidated.v1', aggregateId: 'presentation' });
+      harness.detectChanges();
+    };
+    invalidate();
+    expect(taskLink()).not.toBeNull();
+
+    canReview = false;
+    invalidate();
+    expect(taskLink()).toBeNull();
+    expect(root.textContent).not.toContain('Synthetic reason');
+
+    canReview = true;
+    invalidate();
+    reviewButtons(root)[0].click();
+    harness.detectChanges();
+    expect(taskLink()).not.toBeNull();
+    clearProtectedState();
+    harness.detectChanges();
+    expect(taskLink()).toBeNull();
   });
 
   it('continues authorized reports even when the current feedback page has no visible answers', async () => {
