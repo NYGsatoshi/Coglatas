@@ -1,3 +1,4 @@
+import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
 import { DatePipe } from '@angular/common';
 import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, linkedSignal, signal, viewChild } from '@angular/core';
@@ -5,7 +6,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
 import { catchError, distinctUntilChanged, firstValueFrom, forkJoin, map, Observable, of, switchMap } from 'rxjs';
-import { AqApi, ManageableEventCandidate, Page, SurveyField, SurveyLabelTranslations, aqSegment } from './aq-api';
+import { AqApi, ManageableEventCandidate, Page, SurveyField, SurveyLabelTranslations, aqSegment, surveyFormCreateBody } from './aq-api';
 import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { createCryptographicUuid, createLocalOpaqueId } from '../../core/security/client-id';
@@ -15,6 +16,7 @@ import { AQ_PARTICIPANT_COPY } from './aq-participant-copy';
 import { AQ_PRESENTATION_COPY } from './aq-presentation-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqDesignPreview } from './aq-design-preview';
+import { AqWorkspaceSurveyLink } from './aq-workspace-survey-link';
 import { aqBuiltInThemes, AqSurveyThemeStyle, type AqBuiltInTheme } from './aq-survey-theme';
 import { AqDescriptionView } from './aq-description-view';
 import { maximumAqDescriptionLength } from './aq-description';
@@ -24,7 +26,7 @@ import { AqQrShare } from './aq-qr-share';
 import { AqReceptionCountdown } from './aq-reception-countdown';
 import { AqTargetReportCount } from './aq-target-report-count';
 import { formatReceptionTime, receptionInstant } from './aq-reception-time';
-import { AqQuestionSettingChange, AqQuestionSettings, validQuestionSettings } from './aq-question-settings';
+import { AqQuestionSettingChange, AqQuestionSettings, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
 
 type PresentationFeedback = 'presentationCreated' | 'presentationSaved' | 'presentationDuplicated'
   | 'presentationReloaded' | 'presentationInvalid' | 'presentationFailed';
@@ -1050,10 +1052,7 @@ export class AqManagement {
     const scopeId = this.projectId();
     const template = this.standardTemplateVersion();
     if (!title || !scopeId) return;
-    this.act(this.api.command<{ id: string; versionNo: number }>('POST', 'forms', {
-      owner: { scopeType: 'project', scopeId }, purpose: 'survey', title,
-      ...(template ? { standardTemplateVersion: template } : {}),
-    }), '共通フォームを追加しました。', created => {
+    this.act(this.api.command<{ id: string; versionNo: number }>('POST', 'forms', surveyFormCreateBody('project', scopeId, title, template)), '共通フォームを追加しました。', created => {
       this.formTitle.set('');
       this.standardTemplateVersion.set('');
       if (template) {
@@ -1165,13 +1164,7 @@ export class AqManagement {
 
   protected setQuestionSetting(fieldKey: string, change: AqQuestionSettingChange): void {
     if (this.busy()) return;
-    this.updateQuestions(fields => fields.map(field => {
-      if (field.fieldKey !== fieldKey) return field;
-      if (change.key === 'required') return { ...field, required: change.value };
-
-      const constraints = { ...field.constraints, [change.key]: change.value };
-      return { ...field, constraints: Object.values(constraints).some(value => value !== undefined) ? constraints : undefined };
-    }));
+    this.updateQuestions(fields => fields.map(field => field.fieldKey === fieldKey ? applyQuestionSetting(field, change) : field));
   }
 
   protected translateField(key: string, locale: AppLocale, label: string): void {
@@ -1791,12 +1784,15 @@ export class AqManagement {
 
 
 @Component({
-  imports: [RouterLink, DatePipe],
+  imports: [RouterLink, DatePipe, AqWorkspaceSurveyLink],
   styleUrl: './aq-page.css',
   template: `
     <section class="aq-page" lang="ja">
       <a routerLink="/aq/feedback">発表一覧へ</a>
       <h1>運営する発表イベント</h1>
+      @if (workspaceSelection().workspaceId; as workspaceId) {
+        <app-aq-workspace-survey-link [workspaceId]="workspaceId" />
+      }
       @if (busy()) { <p role="status">読み込み中…</p> }
       @if (failed()) {
         <p role="alert">イベント一覧を読み込めませんでした。</p>
@@ -1822,6 +1818,7 @@ export class AqManagement {
   `,
 })
 export class AqManagementIndex {
+  protected readonly workspaceSelection = inject(WorkspaceSelectionFacade).selection;
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly items = signal<ManageableEventCandidate[]>([]);
