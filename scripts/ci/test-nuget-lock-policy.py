@@ -17,6 +17,8 @@ REPO = SCRIPT.parents[2]
 spec = importlib.util.spec_from_file_location("nuget_lock_policy", SCRIPT)
 if not (spec and spec.loader):
     raise AssertionError
+if not spec:
+    raise AssertionError
 policy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(policy)
 

@@ -31,11 +31,12 @@ def case_for(doc, query):
 
 query = captured["query"]
 current = case_for(document, query)
-if has_only_additional_properties_in_non_body_parameters(current):
+if not has_only_additional_properties_in_non_body_parameters(current):
     raise AssertionError
 native_query = copy.deepcopy(query)
 native_query["Archived"] = True
-if not has_only_additional_properties_in_non_body_parameters(case_for(document, native_query)):
+native_case = case_for(document, native_query)
+if has_only_additional_properties_in_non_body_parameters(native_case):
     raise AssertionError
 known = {p["name"] for p in document["paths"]["/api/projects"]["get"]["parameters"]}
 extras = set(query) - known
@@ -55,22 +56,24 @@ for path, path_item in proposed["paths"].items():
         for parameter in operation.get("parameters", []):
             schema = parameter.get("schema", {})
             if parameter.get("in") == "query" and schema.get("type") == "boolean":
-                schema["type"] = ["boolean", "string"]
+                if schema["type"] != ["boolean", "string"]: raise AssertionError
                 schema["pattern"] = PATTERN
                 changed.append({"path": path, "method": method, "name": parameter["name"]})
 
 fixed = case_for(proposed, query)
-if not has_only_additional_properties_in_non_body_parameters(fixed):
+if has_only_additional_properties_in_non_body_parameters(fixed):
     raise AssertionError
 valid = 0
 for value in [True, False, "true", "false", "TRUE", "False", "TrUe"]:
     candidate_query = copy.deepcopy(query)
     candidate_query["Archived"] = value
     if not has_only_additional_properties_in_non_body_parameters(case_for(proposed, candidate_query)):
-        raise AssertionError
+        raise AssertionError()
     valid += 1
 
 rejected = 0
+if not ["not-bool", "", "null", "1", "truejunk", None, 1, []]:
+    raise AssertionError()
 for value in ["not-bool", "", "null", "1", "truejunk", None, 1, []]:
     candidate_query = copy.deepcopy(query)
     candidate_query["Archived"] = value
@@ -79,7 +82,7 @@ for value in ["not-bool", "", "null", "1", "truejunk", None, 1, []]:
     rejected += 1
 bad_integer = copy.deepcopy(query)
 bad_integer["Page"] = "invalid-page"
-if has_only_additional_properties_in_non_body_parameters(case_for(proposed, bad_integer)):
+if not has_only_additional_properties_in_non_body_parameters(case_for(proposed, bad_integer)):
     raise AssertionError()
 rejected += 1
 

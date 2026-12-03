@@ -11,7 +11,8 @@ from pathlib import Path
 
 MODULE_PATH = Path(__file__).with_name("route-socket-dependency-scopes.py")
 SPEC = importlib.util.spec_from_file_location("socket_scopes", MODULE_PATH)
-assert SPEC is not None and SPEC.loader is not None
+if SPEC is None or SPEC.loader is None:
+    raise AssertionError
 ROUTER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ROUTER)
 FULL = list(ROUTER.SCOPES)
