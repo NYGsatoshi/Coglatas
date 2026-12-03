@@ -1446,3 +1446,10 @@ Aggregate question and choice labels come from the visible answers’ pinned def
 The JSON attachment contains `schemaVersion` with value `1`, `mode`, `timeZone` with value `UTC`, the ordered `columns` array and the `rows` array. Each row contains only the selected columns. Counts and numeric means are JSON numbers. Detail answer values retain their scalar or array type. An unavailable cell is JSON null. Formula-like text remains literal JSON text. CSV keeps spreadsheet-safe text escaping.
 
 The XLSX attachment contains a Feedback worksheet with a header and the selected rows. The workbook preserves text as literal cells, including formula-like strings. Values beyond spreadsheet numeric precision use text to preserve their digits. A cell may contain at most 32,767 characters.
+
+
+## Presentation feedback follow-up Tasks
+
+An authenticated moderator who can create Tasks in the presentation's Project can call `POST /api/v1/core/feedback/reports/{id}/follow-up-task` with the open report's current `expectedVersionNo`. The operation creates one Task in the configured Project workflow and returns its `projectId` and `taskId` under `data.followUpTask`, alongside the report's new version. The Task starts with a generic title. Report text, reporter information and answers stay within moderation.
+
+The report remains open until a moderator uses the separate resolution operation. Repeating the Task command returns the same currently authorized Task reference. A concurrent modification can return a conflict and clients may refresh the report before retrying. Report detail includes optional `canCreateFollowUpTask` and `followUpTask` fields according to the caller's current permissions. The Task route evaluates access when opened.
