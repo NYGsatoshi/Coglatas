@@ -66,9 +66,8 @@ public sealed class TaskV1Pr06GanttPostgreSqlTests(ITestOutputHelper output)
     public async Task SnapshotIsCanonicalBoundedDeterministicAndUsesFixedQueryCount()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
-        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
         {
-            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             var graph = await SeedGanttAsync(database);
             var interceptor = new CommandCaptureInterceptor();
             await using var context = CreateTenantContext(database, graph.Tenant, interceptor);
@@ -199,9 +198,8 @@ public sealed class TaskV1Pr06GanttPostgreSqlTests(ITestOutputHelper output)
     public async Task CompletedParentProjectsCanonicalDerivedProgressAtOneHundred()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
-        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
         {
-            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             var graph = await SeedGanttAsync(database);
             await using (var write = CreateTenantContext(database, graph.Tenant))
             {
@@ -248,9 +246,8 @@ public sealed class TaskV1Pr06GanttPostgreSqlTests(ITestOutputHelper output)
     public async Task SnapshotRejectsOverflowBeforeLoadingRowsOrDependencyGraph()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
-        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
         {
-            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             var graph = await SeedOverflowProjectAsync(database, 501);
             var interceptor = new CommandCaptureInterceptor();
             await using var context = CreateTenantContext(database, graph.Tenant, interceptor);
@@ -279,9 +276,8 @@ public sealed class TaskV1Pr06GanttPostgreSqlTests(ITestOutputHelper output)
     public async Task SnapshotRechecksCombinedBoundWhenRowsAppearAfterCountGate()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
-        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
         {
-            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             var graph = await SeedOverflowProjectAsync(database, 500);
             var interceptor = new AfterMilestoneCountInterceptor(async cancellationToken =>
             {
@@ -319,9 +315,8 @@ public sealed class TaskV1Pr06GanttPostgreSqlTests(ITestOutputHelper output)
     public async Task GanttAggregateVersionsAreOptimisticConcurrencyTokens()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
-        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
         {
-            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             var graph = await SeedGanttAsync(database);
             await using var first = CreateTenantContext(database, graph.Tenant);
             await using var second = CreateTenantContext(database, graph.Tenant);
@@ -366,9 +361,8 @@ public sealed class TaskV1Pr06GanttPostgreSqlTests(ITestOutputHelper output)
     public async Task ProjectGraphRevisionRejectsDependencyCommitAgainstConcurrentlyDeletedNeighbor()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
-        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
         {
-            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             var graph = await SeedGanttAsync(database);
             await using var dependencyWriter = CreateTenantContext(database, graph.Tenant);
             await using var lifecycleWriter = CreateTenantContext(database, graph.Tenant);

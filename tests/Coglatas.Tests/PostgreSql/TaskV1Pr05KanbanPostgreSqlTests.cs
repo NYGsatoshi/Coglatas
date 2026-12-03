@@ -59,9 +59,8 @@ public sealed class TaskV1Pr05KanbanPostgreSqlTests
     public async Task SnapshotQueryIsBoundedStableAndUsesFixedQueryCountWithoutPrivateColumns()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
-        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
         {
-            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             var graph = await SeedBoardAsync(database);
             var interceptor = new CommandCaptureInterceptor();
             await using var context = CreateTenantContext(database, graph.Tenant, interceptor);
@@ -107,9 +106,8 @@ public sealed class TaskV1Pr05KanbanPostgreSqlTests
     public async Task ConcurrentMoveTokensConflictAndRollBackTaskAndBoardAtomically()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
-        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
         {
-            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             var graph = await SeedBoardAsync(database);
             await using var first = CreateTenantContext(database, graph.Tenant);
             await using var second = CreateTenantContext(database, graph.Tenant);
@@ -146,9 +144,8 @@ public sealed class TaskV1Pr05KanbanPostgreSqlTests
     public async Task ConcurrentConfigTokensConflictAndRollBackStageAndBoardAtomically()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
-        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
         {
-            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             var graph = await SeedBoardAsync(database);
             await using var first = CreateTenantContext(database, graph.Tenant);
             await using var second = CreateTenantContext(database, graph.Tenant);
