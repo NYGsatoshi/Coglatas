@@ -451,6 +451,8 @@ class RequiredContextContractTests(unittest.TestCase):
         self.assertEqual({
             "BASE_SHA": "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}",
             "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}",
+            "CI_DIFF_MODE": "${{ github.event_name == 'pull_request' && 'pr-merge' || 'direct' }}",
+            "PR_MERGE_SHA": "${{ github.event_name == 'pull_request' && github.sha || '' }}",
         }, step["env"])
         self.assertEqual("bash scripts/ci/route-main-ci-changes.sh", step["run"])
 
