@@ -11,6 +11,9 @@ public sealed class TenantExportRepository(
     AppDbContext dbContext,
     IRedactionService redactionService) : ITenantExportRepository
 {
+    // The archive is assembled in memory, so its compressed size is bounded.
+    private const long MaxArchiveBytes = 128L * 1024 * 1024;
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true
@@ -52,6 +55,8 @@ public sealed class TenantExportRepository(
                 "Tenant export authorization context does not match the requested Tenant export boundary.");
         }
 
+        using var stream = new MemoryStream();
+
         async Task AddRedactedJsonAsync<T>(
             ZipArchive archive,
             string path,
@@ -80,6 +85,14 @@ public sealed class TenantExportRepository(
             }
 
             await AddJsonAsync(archive, path, projection, token);
+
+            // Stop building the archive as soon as the in-memory budget is exceeded
+            // so that one oversized tenant cannot exhaust shared process memory.
+            if (stream.Length > MaxArchiveBytes)
+            {
+                throw new InvalidOperationException(
+                    "Tenant export exceeds the maximum supported archive size.");
+            }
         }
 
         object RedactRow(object source)
@@ -99,7 +112,6 @@ public sealed class TenantExportRepository(
             };
         }
 
-        using var stream = new MemoryStream();
         await using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
             await AddRedactedJsonAsync(archive, "manifest.json", new
