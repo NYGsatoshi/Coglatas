@@ -160,5 +160,18 @@ class RecoveryProbePathBoundaryTests(unittest.TestCase):
 
 
 
+class RecoveryApplicationIsolationTests(unittest.TestCase):
+    def test_application_launch_masks_docker_socket_and_drops_privileges(self) -> None:
+        wrapper = PROBE.APPLICATION_ISOLATION
+        self.assertEqual(wrapper[:4], ["unshare", "--user", "--map-root-user", "--mount"])
+        script = wrapper[wrapper.index("-c") + 1]
+        self.assertIn("mount --bind /dev/null /run/docker.sock", script)
+        self.assertIn("--no-new-privs", script)
+        self.assertIn("--bounding-set=-all", script)
+        self.assertIn('exec setpriv', script)
+        source = PROBE_FILE.read_text(encoding="utf-8")
+        self.assertIn('subprocess.Popen(APPLICATION_ISOLATION + ["dotnet", str(dll)]', source)
+
+
 if __name__ == "__main__":
     unittest.main()
