@@ -2,9 +2,6 @@ name: External PR approval evaluator
 
 # Compatibility workflow only. External approval is no longer a PR merge gate.
 on:
-  workflow_run:
-    workflows: ["External PR review signal"]
-    types: [completed]
   workflow_dispatch:
     inputs:
       pr_number:
