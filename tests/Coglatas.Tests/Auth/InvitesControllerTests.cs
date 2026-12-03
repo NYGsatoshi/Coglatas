@@ -24,15 +24,13 @@ public sealed class InvitesControllerTests
         var token = "a".PadRight(64, 'f'); // Valid 64-char hex token
         var service = new StubAuthService
         {
-            ValidateInviteResult = Result<InviteValidationResponse>.Success(new InviteValidationResponse
-            {
-                Valid = true,
-                Email = "user@example.com",
-                Role = "Member",
-                TenantName = "Test Tenant",
-                WorkspaceName = "Test Workspace",
-                ExpiresAt = DateTimeOffset.UtcNow.AddDays(7)
-            })
+            ValidateInviteResult = Result<InviteValidationResponse>.Success(new InviteValidationResponse(
+                Valid: true,
+                Email: "user@example.com",
+                Role: "Member",
+                TenantName: "Test Tenant",
+                WorkspaceName: "Test Workspace",
+                ExpiresAt: DateTimeOffset.UtcNow.AddDays(7)))
         };
         var controller = new InvitesController(service);
 
@@ -49,7 +47,7 @@ public sealed class InvitesControllerTests
     }
 
     [Fact]
-    public async Task PostValidateRejectsInvalidTokenFormat()
+    public void PostValidateRejectsInvalidTokenFormat()
     {
         // Arrange: Token with invalid format (not 64 hex chars)
         var service = new StubAuthService();
@@ -91,15 +89,13 @@ public sealed class InvitesControllerTests
         var validToken = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("synthetic-invite-controller"u8));
         var service = new StubAuthService
         {
-            ValidateInviteResult = Result<InviteValidationResponse>.Success(new InviteValidationResponse
-            {
-                Valid = true,
-                Email = "user@example.com",
-                Role = "Member",
-                TenantName = "Test Tenant",
-                WorkspaceName = "Test Workspace",
-                ExpiresAt = DateTimeOffset.UtcNow.AddDays(7)
-            })
+            ValidateInviteResult = Result<InviteValidationResponse>.Success(new InviteValidationResponse(
+                Valid: true,
+                Email: "user@example.com",
+                Role: "Member",
+                TenantName: "Test Tenant",
+                WorkspaceName: "Test Workspace",
+                ExpiresAt: DateTimeOffset.UtcNow.AddDays(7)))
         };
         var controller = new InvitesController(service);
 
@@ -214,15 +210,13 @@ public sealed class InvitesControllerTests
         var token = "a".PadRight(64, 'f');
         var service = new StubAuthService
         {
-            ValidateInviteResult = Result<InviteValidationResponse>.Success(new InviteValidationResponse
-            {
-                Valid = true,
-                Email = "user@example.com",
-                Role = "Member",
-                TenantName = "Test Tenant",
-                WorkspaceName = "Test Workspace",
-                ExpiresAt = DateTimeOffset.UtcNow.AddDays(7)
-            })
+            ValidateInviteResult = Result<InviteValidationResponse>.Success(new InviteValidationResponse(
+                Valid: true,
+                Email: "user@example.com",
+                Role: "Member",
+                TenantName: "Test Tenant",
+                WorkspaceName: "Test Workspace",
+                ExpiresAt: DateTimeOffset.UtcNow.AddDays(7)))
         };
         var controller = new InvitesController(service);
 
@@ -263,18 +257,16 @@ public sealed class InvitesControllerTests
     public async Task PostValidateDoesNotLeakTokenInResponseOrLogs()
     {
         // Arrange: Ensure the token is never echoed back in responses
-        var token = new string('z', 61); // Synthetic invalid-format echo-test input.
+        var token = new string('e', 64); // Synthetic, format-valid test input.
         var service = new StubAuthService
         {
-            ValidateInviteResult = Result<InviteValidationResponse>.Success(new InviteValidationResponse
-            {
-                Valid = true,
-                Email = "user@example.com",
-                Role = "Member",
-                TenantName = "Test Tenant",
-                WorkspaceName = "Test Workspace",
-                ExpiresAt = DateTimeOffset.UtcNow.AddDays(7)
-            })
+            ValidateInviteResult = Result<InviteValidationResponse>.Success(new InviteValidationResponse(
+                Valid: true,
+                Email: "user@example.com",
+                Role: "Member",
+                TenantName: "Test Tenant",
+                WorkspaceName: "Test Workspace",
+                ExpiresAt: DateTimeOffset.UtcNow.AddDays(7)))
         };
         var controller = new InvitesController(service);
 
@@ -321,6 +313,21 @@ file sealed class StubAuthService : IAuthService
     }
 
     public Task<Result<LoginResponse>> RegisterByInviteAsync(RegisterByInviteRequest request, CancellationToken cancellationToken = default)
+    {
+        throw new NotImplementedException();
+    }
+
+    public Task<Result> LogoutAsync(CancellationToken cancellationToken = default)
+    {
+        throw new NotImplementedException();
+    }
+
+    public Task<Result> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default)
+    {
+        throw new NotImplementedException();
+    }
+
+    public Task<Result<CurrentUserResponse>> GetCurrentUserAsync(CancellationToken cancellationToken = default)
     {
         throw new NotImplementedException();
     }
