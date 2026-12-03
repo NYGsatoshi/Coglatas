@@ -66,6 +66,19 @@ const renderPageWithApi = async (
 const textContent = (fixture: ComponentFixture<InviteRegistrationPageComponent>): string =>
   (fixture.nativeElement as HTMLElement).textContent ?? '';
 
+// Validation is a POST, so the CSRF token is fetched first and cached for later requests.
+const expectValidation = (httpMock: HttpTestingController, token: string) => {
+  httpMock.expectOne('/api/security/csrf-token').flush({
+    token: 'csrf-register',
+    headerName: 'X-CSRF-Token'
+  });
+  const request = httpMock.expectOne('/api/invites/validate');
+  expect(request.request.method).toBe('POST');
+  expect(request.request.body).toEqual({ token });
+  expect(request.request.urlWithParams).not.toContain(token);
+  return request;
+};
+
 const getForm = (fixture: ComponentFixture<InviteRegistrationPageComponent>): InviteRegistrationFormComponent =>
   fixture.debugElement.query(By.directive(InviteRegistrationFormComponent)).componentInstance as InviteRegistrationFormComponent;
 
@@ -93,6 +106,30 @@ describe('InviteRegistrationPageComponent', () => {
     expect(textContent(fixture)).not.toContain(token);
   });
 
+  it('replaces the current history entry to remove the invite token from the URL', async () => {
+    await TestBed.configureTestingModule({
+      imports: [InviteRegistrationPageComponent],
+      providers: [
+        provideRouter(routes),
+        { provide: COGLATAS_INVITE_REGISTRATION_SCENARIO, useValue: INVITE_REGISTRATION_SCENARIOS.defaultValid },
+        { provide: ActivatedRoute, useValue: routeWithToken('SENSITIVE-INVITE-TOKEN-123') }
+      ]
+    }).compileComponents();
+    const router = TestBed.inject(Router);
+    Object.defineProperty(router, 'url', {
+      configurable: true,
+      get: () => '/register/invite?token=SENSITIVE-INVITE-TOKEN-123&ref=mail'
+    });
+    const navigateSpy = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+
+    TestBed.createComponent(InviteRegistrationPageComponent).detectChanges();
+
+    expect(navigateSpy).toHaveBeenCalledTimes(1);
+    const [target, extras] = navigateSpy.mock.calls[0];
+    expect(router.serializeUrl(target as never)).toBe('/register/invite?ref=mail');
+    expect(extras).toEqual({ replaceUrl: true });
+  });
+
   it('renders email as display-only', async () => {
     const fixture = await renderPage();
 
@@ -104,7 +141,7 @@ describe('InviteRegistrationPageComponent', () => {
   it('validates a real invite token and renders the registration form', async () => {
     const { fixture, httpMock } = await renderPageWithApi('safe-api-token');
 
-    httpMock.expectOne('/api/invites/validate?token=safe-api-token').flush({
+    expectValidation(httpMock, 'safe-api-token').flush({
       valid: true,
       email: 'new-user@example.invalid',
       role: 'Member',
@@ -124,7 +161,7 @@ describe('InviteRegistrationPageComponent', () => {
   it('shows a clear unusable-link state for an invalid token', async () => {
     const { fixture, httpMock } = await renderPageWithApi('bad-token');
 
-    httpMock.expectOne('/api/invites/validate?token=bad-token').flush(
+    expectValidation(httpMock, 'bad-token').flush(
       {
         title: 'Invite validation failed.',
         detail: 'Invite is invalid.'
@@ -142,7 +179,7 @@ describe('InviteRegistrationPageComponent', () => {
 
   it('shows distinct expired, revoked, and already-used token states', async () => {
     const expired = await renderPageWithApi('expired-token');
-    expired.httpMock.expectOne('/api/invites/validate?token=expired-token').flush(
+    expectValidation(expired.httpMock, 'expired-token').flush(
       { detail: 'Invite has expired.' },
       { status: 400, statusText: 'Bad Request' }
     );
@@ -156,7 +193,7 @@ describe('InviteRegistrationPageComponent', () => {
 
     TestBed.resetTestingModule();
     const revoked = await renderPageWithApi('revoked-token');
-    revoked.httpMock.expectOne('/api/invites/validate?token=revoked-token').flush(
+    expectValidation(revoked.httpMock, 'revoked-token').flush(
       { detail: 'Invite was revoked.' },
       { status: 400, statusText: 'Bad Request' }
     );
@@ -170,7 +207,7 @@ describe('InviteRegistrationPageComponent', () => {
 
     TestBed.resetTestingModule();
     const used = await renderPageWithApi('used-token');
-    used.httpMock.expectOne('/api/invites/validate?token=used-token').flush(
+    expectValidation(used.httpMock, 'used-token').flush(
       { detail: 'Invite has already been used.' },
       { status: 400, statusText: 'Bad Request' }
     );
@@ -188,7 +225,7 @@ describe('InviteRegistrationPageComponent', () => {
     const router = TestBed.inject(Router);
     const navigateSpy = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
 
-    httpMock.expectOne('/api/invites/validate?token=safe-api-token').flush({
+    expectValidation(httpMock, 'safe-api-token').flush({
       valid: true,
       email: 'new-user@example.invalid',
       role: 'Member',
@@ -205,11 +242,6 @@ describe('InviteRegistrationPageComponent', () => {
       confirmPassword: 'Password123'
     });
     form.submit();
-
-    httpMock.expectOne('/api/security/csrf-token').flush({
-      token: 'csrf-register',
-      headerName: 'X-CSRF-Token'
-    });
 
     const acceptRequest = httpMock.expectOne('/api/invites/accept');
     expect(acceptRequest.request.withCredentials).toBe(true);
@@ -269,7 +301,7 @@ describe('InviteRegistrationPageComponent', () => {
     const router = TestBed.inject(Router);
     const navigateSpy = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
 
-    httpMock.expectOne('/api/invites/validate?token=safe-api-token').flush({
+    expectValidation(httpMock, 'safe-api-token').flush({
       valid: true,
       email: 'new-user@example.invalid',
       role: 'Member',
@@ -286,11 +318,6 @@ describe('InviteRegistrationPageComponent', () => {
       confirmPassword: 'Password123'
     });
     form.submit();
-
-    httpMock.expectOne('/api/security/csrf-token').flush({
-      token: 'csrf-register',
-      headerName: 'X-CSRF-Token'
-    });
 
     httpMock.expectOne('/api/invites/accept').flush(
       {

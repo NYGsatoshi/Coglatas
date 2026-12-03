@@ -28,10 +28,24 @@ export class InviteRegistrationPageComponent {
   readonly canShowForm = computed(() => ['valid', 'registrationFailure'].includes(this.state().status));
 
   constructor() {
+    this.removeTokenFromUrl();
     this.facade
       .validateToken(this.inviteToken)
       .pipe(take(1))
       .subscribe((state) => this.state.set(state));
+  }
+
+  // The token is held in memory only. Replacing the current history entry prevents the bearer
+  // from persisting in browser history, the address bar, or later URL-based sharing.
+  private removeTokenFromUrl(): void {
+    const urlTree = this.router.parseUrl(this.router.url);
+    if (!('token' in urlTree.queryParams)) {
+      return;
+    }
+
+    const { token: _token, ...remainingParams } = urlTree.queryParams;
+    urlTree.queryParams = remainingParams;
+    void this.router.navigateByUrl(urlTree, { replaceUrl: true });
   }
 
   submitRegistration(model: InviteRegistrationFormSubmit): void {
