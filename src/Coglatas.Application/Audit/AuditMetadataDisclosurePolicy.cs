@@ -111,6 +111,22 @@ public static class AuditMetadataDisclosurePolicy
         }
     }
 
+    /// <summary>
+    /// Projects persisted metadata for list-style responses that expose
+    /// <c>MetadataJson</c> as a string. Prohibited fields are removed
+    /// recursively; malformed or non-object metadata fails closed to an empty
+    /// object. Absent metadata remains absent.
+    /// </summary>
+    public static string? ProjectJson(string? metadataJson)
+    {
+        if (string.IsNullOrWhiteSpace(metadataJson))
+        {
+            return metadataJson;
+        }
+
+        return Project(Guid.Empty, metadataJson).Metadata.ToJsonString();
+    }
+
     private static JsonObject ProjectObject(JsonObject source, ref bool redactionApplied)
     {
         var projected = new JsonObject();

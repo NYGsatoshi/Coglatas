@@ -576,8 +576,18 @@ public sealed class AdminService(
             snapshot.OpenTaskCount,
             snapshot.OverdueTaskCount,
             snapshot.StorageUsageEstimateBytes,
-            snapshot.RecentAuditLogs,
-            snapshot.RecentSecurityEvents));
+            snapshot.RecentAuditLogs
+                .Select(log => log with
+                {
+                    MetadataJson = Coglatas.Application.Audit.AuditMetadataDisclosurePolicy.ProjectJson(log.MetadataJson)
+                })
+                .ToList(),
+            snapshot.RecentSecurityEvents
+                .Select(item => item with
+                {
+                    MetadataJson = Coglatas.Application.Audit.AuditMetadataDisclosurePolicy.ProjectJson(item.MetadataJson)
+                })
+                .ToList()));
     }
 
     private async Task<Result<(Invite Invite, string RawToken)>> BuildInviteAsync(Guid workspaceId, string email, WorkspaceRole role, DateTimeOffset? expiresAt, CancellationToken cancellationToken)
