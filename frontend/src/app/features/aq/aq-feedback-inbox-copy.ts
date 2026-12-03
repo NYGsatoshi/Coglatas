@@ -1,4 +1,4 @@
-import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
+import { AQ_SUMMARY_COPY } from './aq-summary-copy';
 
 export const AQ_FEEDBACK_INBOX_COPY = {
   ja: {
@@ -21,7 +21,7 @@ export const AQ_FEEDBACK_INBOX_COPY = {
     markRead: '既読にする',
     empty: '表示できる回答はありません。',
     more: 'さらに表示',
-    unavailableChoiceLabel: AQ_WORKSPACE_COPY.unavailableChoiceLabel,
+    unavailableChoiceLabel: AQ_SUMMARY_COPY.ja.unavailableChoiceLabel,
     choiceSeparator: '、',
     yes: 'はい',
     no: 'いいえ',
@@ -46,7 +46,7 @@ export const AQ_FEEDBACK_INBOX_COPY = {
     markRead: 'Mark as read',
     empty: 'There are no responses to display.',
     more: 'Show more',
-    unavailableChoiceLabel: 'Choice label unavailable',
+    unavailableChoiceLabel: AQ_SUMMARY_COPY.en.unavailableChoiceLabel,
     choiceSeparator: ', ',
     yes: 'Yes',
     no: 'No',

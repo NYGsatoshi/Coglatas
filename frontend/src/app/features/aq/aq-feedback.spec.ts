@@ -165,7 +165,7 @@ describe('AQ historical answer labels', () => {
       const root = harness.routeNativeElement!;
       const section = root.querySelector('section')!;
       const text = () => section.textContent ?? '';
-      const readButton = () => section.querySelector('li button')!;
+      const readButton = () => section.querySelector<HTMLButtonElement>('li button')!;
       expect(section.lang).toBe('en');
       expect(text()).toContain('Review inbox');
       expect(text()).toContain('Unread responses: 1');
