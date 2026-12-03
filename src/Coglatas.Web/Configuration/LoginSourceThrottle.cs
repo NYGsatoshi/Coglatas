@@ -117,12 +117,9 @@ public sealed class LoginSourceThrottle
 
     private void PurgeExpired(DateTimeOffset now)
     {
-        foreach (var pair in _entries)
+        foreach (var pair in _entries.Where(pair => pair.Value.ExpiresAt <= now))
         {
-            if (pair.Value.ExpiresAt <= now)
-            {
-                _entries.TryRemove(pair);
-            }
+            _entries.TryRemove(pair);
         }
     }
 
