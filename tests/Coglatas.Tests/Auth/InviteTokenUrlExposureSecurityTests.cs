@@ -97,14 +97,13 @@ public sealed class InviteTokenUrlExposureSecurityTests
         // Arrange
         var authService = new MockAuthService
         {
-            ValidateResult = Result<InviteValidationResponse>.Success(new InviteValidationResponse
-            {
-                Valid = true,
-                Email = "test@example.com",
-                Role = "Member",
-                TenantName = "Test Tenant",
-                WorkspaceName = "Test Workspace"
-            })
+            ValidateResult = Result<InviteValidationResponse>.Success(new InviteValidationResponse(
+                Valid: true,
+                Email: "test@example.com",
+                Role: "Member",
+                TenantName: "Test Tenant",
+                WorkspaceName: "Test Workspace",
+                ExpiresAt: DateTimeOffset.UtcNow.AddDays(7)))
         };
         var controller = new InvitesController(authService);
         var token = new string('b', 64);
@@ -203,9 +202,9 @@ public sealed class InviteTokenUrlExposureSecurityTests
 
         // Act
         var result = await controller.Accept(new AcceptInviteRequest(
-            Token: sensitiveToken,
-            DisplayName: "Test User",
-            Password: "TestPassword123!"
+            token: sensitiveToken,
+            displayName: "Test User",
+            password: "TestPassword123!"
         ), CancellationToken.None);
 
         // Assert - Verify the token was passed through the request body
