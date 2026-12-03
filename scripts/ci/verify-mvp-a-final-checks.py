@@ -35,7 +35,8 @@ REQUIRED_CHECKS = (
 EVIDENCE_SPEC = importlib.util.spec_from_file_location(
     "functional_evidence", Path(__file__).with_name("functional_evidence.py")
 )
-assert EVIDENCE_SPEC and EVIDENCE_SPEC.loader
+if not (EVIDENCE_SPEC and EVIDENCE_SPEC.loader):
+    raise AssertionError
 functional_evidence = importlib.util.module_from_spec(EVIDENCE_SPEC)
 EVIDENCE_SPEC.loader.exec_module(functional_evidence)
 

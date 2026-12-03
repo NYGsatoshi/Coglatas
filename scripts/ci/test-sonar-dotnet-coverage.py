@@ -15,7 +15,8 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("verify-sonar-dotnet-coverage.py")
 SPEC = importlib.util.spec_from_file_location("sonar_coverage", SCRIPT)
-assert SPEC and SPEC.loader
+if not (SPEC and SPEC.loader):
+    raise AssertionError
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
