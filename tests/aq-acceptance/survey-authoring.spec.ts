@@ -1,0 +1,134 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test, type Page, type Response } from '@playwright/test';
+import { loginViaApi } from '../functional/helpers/auth';
+import { csrfAwareRequest } from '../functional/helpers/csrf';
+
+const core = '/api/v1/core';
+const formPath = core + '/forms';
+
+function tenantHeaders(actor: 'SYNTHETIC' | 'FOREIGN'): Record<string, string> {
+  const slug = process.env[`COGLATAS_AQ_${actor}_TENANT_SLUG`];
+  return slug ? { 'X-Tenant-Slug': slug } : {};
+}
+
+test.use({ extraHTTPHeaders: tenantHeaders('SYNTHETIC') });
+
+function fixture(key: string): string {
+  const value = process.env[`COGLATAS_AQ_${key}`];
+  if (!value) throw new Error(`Missing AQ authoring fixture setting COGLATAS_AQ_${key}.`);
+  return value;
+}
+
+function credentials(actor: 'SYNTHETIC' | 'FOREIGN') {
+  const email = fixture(`${actor}_EMAIL`);
+  if (!email.toLowerCase().endsWith('@example.test')) throw new Error('AQ authoring requires synthetic accounts.');
+  return { email, password: fixture(`${actor}_PASSWORD`) };
+}
+
+function observe(page: Page, method: string, path: string): Promise<Response> {
+  return page.waitForResponse(response =>
+    response.request().method() === method && new URL(response.url()).pathname === path);
+}
+
+async function readData<T>(response: Response, status: number): Promise<T> {
+  expect(response.status()).toBe(status);
+  return (await response.json() as { data: T }).data;
+}
+
+async function readPublication(page: Page, formId: string, label: string, draftRevision: number, click: () => Promise<void>) {
+  const versionsPath = `${formPath}/${formId}/versions`;
+  const publication = observe(page, 'POST', versionsPath);
+  await click();
+  const response = await publication;
+  const { id, versionNo } = await readData<{ id: string; versionNo: number }>(response, 201);
+  expect(response.request().postDataJSON()).toMatchObject({ action: 'publish', expectedDraftRevision: draftRevision });
+  expect(versionNo).toBe(1);
+
+  const persisted = await page.request.get(`${versionsPath}/${id}`);
+  expect(persisted.status()).toBe(200);
+  const { data } = await persisted.json();
+  expect(data.fields).toMatchObject([{ label, constraints: { minLength: 3 } }]);
+}
+
+test('authors and publishes a generic survey and Event common survey through the shared editor', async ({ page, browser }) => {
+  // The disposable backend fixture grants the operator authoring and publication
+  // within this Workspace and Event. The foreign actor belongs to a separate Tenant.
+  const workspaceId = encodeURIComponent(fixture('WORKSPACE_ID'));
+  const eventId = encodeURIComponent(fixture('EVENT_ID'));
+  const projectId = fixture('EVENT_PROJECT_ID');
+  const suffix = randomUUID();
+  const workspaceTitle = `Synthetic workspace survey ${suffix}`;
+  const eventTitle = `Synthetic Event survey ${suffix}`;
+  await loginViaApi(page.request, credentials('SYNTHETIC'));
+
+  await page.goto(`/app/workspaces/${workspaceId}/survey-forms`);
+  await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(workspaceTitle);
+  const workspaceCreate = observe(page, 'POST', formPath);
+  await page.getByRole('button', { name: '下書きを作成', exact: true }).click();
+  const workspaceCreated = await workspaceCreate;
+  const workspaceForm = await readData<{ id: string }>(workspaceCreated, 201);
+  expect(workspaceCreated.request().postDataJSON()).toEqual({
+    owner: { scopeType: 'workspace', scopeId: workspaceId }, purpose: 'survey', title: workspaceTitle,
+  });
+  await page.getByRole('button', { name: `下書きを編集 · ${workspaceTitle}`, exact: true }).click();
+  await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
+  const workspaceRow = page.locator('app-aq-workspace-draft-editor app-aq-common-question-row');
+  await workspaceRow.getByRole('textbox', { name: '設問 1', exact: true }).fill('Workspace common review');
+  await workspaceRow.locator('summary').click();
+  await workspaceRow.locator('[data-setting="minLength"]').fill('3');
+  const workspaceSave = observe(page, 'PUT', `${formPath}/${workspaceForm.id}/question-draft`);
+  await page.getByRole('button', { name: '下書きを保存', exact: true }).click();
+  const workspaceDraft = await readData<{ revision: number }>(await workspaceSave, 200);
+  await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
+  await readPublication(page, workspaceForm.id, 'Workspace common review', workspaceDraft.revision, () =>
+    page.getByRole('button', { name: '保存した設問を公開', exact: true }).click());
+
+  await page.goto(`/app/aq/manage/${eventId}`);
+  await page.getByRole('textbox', { name: '新しいフォーム名', exact: true }).fill(eventTitle);
+  const eventCreate = observe(page, 'POST', formPath);
+  await page.getByRole('button', { name: '共通フォームを追加', exact: true }).click();
+  const eventCreated = await eventCreate;
+  const eventForm = await readData<{ id: string }>(eventCreated, 201);
+  expect(eventCreated.request().postDataJSON()).toEqual({
+    owner: { scopeType: 'project', scopeId: projectId }, purpose: 'survey', title: eventTitle,
+  });
+  await expect(page.getByTestId('aq-common-form')).toHaveValue(eventForm.id);
+  await page.getByRole('textbox', { name: '質問文', exact: true }).fill('Event draft question');
+  await page.getByRole('button', { name: '設問を追加', exact: true }).click();
+  const eventRow = page.locator('app-aq-common-question-row');
+  await eventRow.getByRole('textbox', { name: '設問 1', exact: true }).fill('Event common review');
+  await eventRow.locator('summary').click();
+  await eventRow.locator('[data-setting="minLength"]').fill('3');
+  const eventDraftPath = `${formPath}/${eventForm.id}/question-draft`;
+  const eventSave = observe(page, 'PUT', eventDraftPath);
+  await page.getByTestId('aq-save-question-draft').click();
+  const eventDraft = await readData<{ revision: number }>(await eventSave, 200);
+
+  const foreign = await browser.newContext({
+    baseURL: fixture('SYNTHETIC_ORIGIN'),
+    extraHTTPHeaders: tenantHeaders('FOREIGN'),
+  });
+  try {
+    const foreignApi = foreign.request;
+    await loginViaApi(foreignApi, credentials('FOREIGN'));
+    const foreignPublication = await csrfAwareRequest(foreignApi, 'POST', `${formPath}/${eventForm.id}/versions`, {
+      data: { action: 'publish', expectedVersionNo: 1, expectedDraftRevision: eventDraft.revision },
+    });
+    expect(foreignPublication.status()).toBe(404);
+  } finally {
+    await foreign.close();
+  }
+
+  await readPublication(page, eventForm.id, 'Event common review', eventDraft.revision, () =>
+    page.getByTestId('aq-publish-common').click());
+
+  const campaignsPath = `${core}/events/${eventId}/survey-campaigns`;
+  const wrongParent = await csrfAwareRequest(page.request, 'POST', campaignsPath, {
+    data: { formDefinitionId: eventForm.id, policyRef: randomUUID() },
+  });
+  expect(wrongParent.status()).toBe(400);
+  const campaign = observe(page, 'POST', campaignsPath);
+  await page.getByRole('button', { name: 'このフォームでアンケートを作る', exact: true }).click();
+  const linked = await readData<{ eventId: string; formDefinitionId: string }>(await campaign, 201);
+  expect(linked).toMatchObject({ eventId, formDefinitionId: eventForm.id });
+});
