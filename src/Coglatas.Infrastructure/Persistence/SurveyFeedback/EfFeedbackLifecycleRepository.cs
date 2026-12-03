@@ -197,6 +197,14 @@ public sealed class EfFeedbackLifecycleRepository(AppDbContext dbContext) : IFee
     public Task<FeedbackReportCase?> GetReportAsync(Guid tenantId, Guid reportId, CancellationToken cancellationToken) =>
         ScopedReports(tenantId).SingleOrDefaultAsync(report => report.Id == reportId, cancellationToken);
 
+    public Task<FeedbackReportCase?> FindOpenReportAsync(Guid tenantId, Guid answerId, Guid reporterUserId,
+        CancellationToken cancellationToken) =>
+        dbContext.Set<FeedbackReportCase>().AsNoTracking()
+            .Where(report => report.TenantId == tenantId && report.FormSubmissionValueId == answerId &&
+                report.ReporterUserId == reporterUserId && report.Status == FeedbackReportStatus.Open)
+            .OrderBy(report => report.CreatedAt).ThenBy(report => report.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
     private IQueryable<FeedbackReportCase> ScopedReports(Guid tenantId) =>
         from report in dbContext.Set<FeedbackReportCase>()
         join answer in dbContext.Set<FormSubmissionValue>() on report.FormSubmissionValueId equals answer.Id

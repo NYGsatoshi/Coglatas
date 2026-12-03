@@ -29,6 +29,7 @@ public static class HttpSecurityPolicy
     public const string AuthenticationMutationRateLimitPolicy = "auth-mutation";
     public const string TenantExportRateLimitPolicy = "tenant-export";
     public const string AdminRateLimitPolicy = "admin-security";
+    public const string FeedbackReportRateLimitPolicy = "feedback-report";
 
     public static readonly TimeSpan AuthenticationCookieLifetime = TimeSpan.FromHours(8);
     public static readonly TimeSpan HstsMaxAge = TimeSpan.FromDays(180);
@@ -134,6 +135,7 @@ public static class HttpSecurityPolicy
         AddFixedWindowPolicy(options, AuthenticationMutationRateLimitPolicy, 20, TimeSpan.FromMinutes(1));
         AddFixedWindowPolicy(options, TenantExportRateLimitPolicy, 6, TimeSpan.FromMinutes(10));
         AddFixedWindowPolicy(options, AdminRateLimitPolicy, 120, TimeSpan.FromMinutes(1));
+        AddFixedWindowPolicy(options, FeedbackReportRateLimitPolicy, 20, TimeSpan.FromMinutes(1));
     }
 
     public static string GetRateLimitPartitionKey(HttpContext context)
