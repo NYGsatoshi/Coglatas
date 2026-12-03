@@ -1020,7 +1020,13 @@ describe('AqManagement workspace navigation', () => {
     const root = harness.routeNativeElement!;
     select(harness, 'aq-common-form', 'form');
     select(harness, 'aq-form-version', 'version');
-    const widget = root.querySelector('app-aq-common-question-row app-aq-question-settings')!;
+    const row = root.querySelector('app-aq-common-question-row')!;
+    const label = row.querySelector<HTMLInputElement>('input[type="text"]')!;
+    expect(label.maxLength).toBe(1000);
+    label.value = 'Updated question';
+    label.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    const widget = row.querySelector('app-aq-question-settings')!;
     widget.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
     const update = (setting: string, value: string) => {
       const input = widget.querySelector<HTMLInputElement>(`[data-setting="${setting}"]`)!;
@@ -1039,7 +1045,7 @@ describe('AqManagement workspace navigation', () => {
     publish.click();
     const [, , request] = command.mock.calls[0];
     expect(request.fields[0]).toMatchObject({
-      fieldKey: 'first', label: 'First', required: false, constraints: { minLength: 5, maxLength: 10 },
+      fieldKey: 'first', label: 'Updated question', required: false, constraints: { minLength: 5, maxLength: 10 },
     });
     expect(fields[0].constraints).toBeUndefined();
   });

@@ -7,7 +7,7 @@ import { AqQuestionSettingChange, AqQuestionSettings } from './aq-question-setti
   imports: [AqQuestionSettings],
   template: `
     <label>{{ label() }}
-      <input type="text" [attr.maxlength]="labelMaxLength()" [value]="field().label" [readOnly]="busy()"
+      <input type="text" maxlength="1000" [value]="field().label" [readOnly]="busy()"
         (input)="labelChanged.emit($any($event.target).value)">
     </label>
     <ng-content />
@@ -35,7 +35,6 @@ export class AqCommonQuestionRow {
   readonly label = input.required<string>();
   readonly field = input.required<SurveyField>();
   readonly busy = input(false);
-  readonly labelMaxLength = input<number | null>(null);
   readonly settingsLanguage = input<string | null>(null);
   readonly labelChanged = output<string>();
   readonly settingChanged = output<AqQuestionSettingChange>();
