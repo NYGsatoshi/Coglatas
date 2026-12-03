@@ -33,7 +33,7 @@ public sealed class AppDbContextSeedTests
     }
 
     [Fact]
-    public async Task LocalAdminSeedIsIdempotentAndUpdatesExistingAdmin()
+    public async Task LocalAdminSeedCreatesMissingAdminAndDoesNotReconcileExistingAdmin()
     {
         var currentTenant = new CurrentTenantService();
         currentTenant.SetPlatformScope();
@@ -63,8 +63,9 @@ public sealed class AppDbContextSeedTests
         var workspace = await dbContext.Workspaces.SingleAsync();
         var workspaceMember = await dbContext.WorkspaceMembers.SingleAsync();
 
-        Assert.Equal("Updated Admin", user.DisplayName);
-        Assert.True(passwordHasher.VerifyPassword(user.PasswordHash, "second-local-password"));
+        Assert.Equal("Local Admin", user.DisplayName);
+        Assert.True(passwordHasher.VerifyPassword(user.PasswordHash, "first-local-password"));
+        Assert.False(passwordHasher.VerifyPassword(user.PasswordHash, "second-local-password"));
         Assert.Equal(SystemRole.SystemAdmin, user.SystemRole);
         Assert.Equal(UserStatus.Active, user.Status);
         Assert.Equal(tenant.Id, tenantUser.TenantId);
@@ -92,7 +93,7 @@ public sealed class AppDbContextSeedTests
     }
 
     [Fact]
-    public async Task LocalAdminSeedPromotesExistingUserAndReusesTenantMembership()
+    public async Task LocalAdminSeedDoesNotRestoreRevokedExistingUser()
     {
         var currentTenant = new CurrentTenantService();
         currentTenant.SetPlatformScope();
@@ -134,24 +135,21 @@ public sealed class AppDbContextSeedTests
             "new-password",
             "Seeded Admin");
 
-        var user = await dbContext.Users.SingleAsync();
+        var user = await dbContext.Users.IgnoreQueryFilters().SingleAsync();
         var tenantUser = await dbContext.TenantUsers.SingleAsync();
-        var workspaceMember = await dbContext.WorkspaceMembers.SingleAsync();
 
         Assert.Equal(existingUser.Id, user.Id);
-        Assert.Equal("Seeded Admin", user.DisplayName);
-        Assert.True(passwordHasher.VerifyPassword(user.PasswordHash, "new-password"));
-        Assert.Equal(SystemRole.SystemAdmin, user.SystemRole);
-        Assert.Equal(UserStatus.Active, user.Status);
-        Assert.Equal(0, user.FailedLoginAttempts);
-        Assert.Null(user.LockoutEndAt);
-        Assert.False(user.IsDeleted);
-        Assert.Equal(TenantUserRole.Owner, tenantUser.Role);
-        Assert.Equal(TenantUserStatus.Active, tenantUser.Status);
-        Assert.NotEqual(default, tenantUser.JoinedAt);
-        Assert.Equal(user.Id, workspaceMember.UserId);
-        Assert.Equal(WorkspaceRole.Owner, workspaceMember.Role);
-        Assert.Equal(MembershipStatus.Active, workspaceMember.Status);
+        Assert.Equal("Existing User", user.DisplayName);
+        Assert.True(passwordHasher.VerifyPassword(user.PasswordHash, "old-password"));
+        Assert.False(passwordHasher.VerifyPassword(user.PasswordHash, "new-password"));
+        Assert.Equal(SystemRole.User, user.SystemRole);
+        Assert.Equal(UserStatus.Suspended, user.Status);
+        Assert.Equal(3, user.FailedLoginAttempts);
+        Assert.NotNull(user.LockoutEndAt);
+        Assert.True(user.IsDeleted);
+        Assert.Equal(TenantUserRole.Member, tenantUser.Role);
+        Assert.Equal(TenantUserStatus.Invited, tenantUser.Status);
+        Assert.Empty(await dbContext.WorkspaceMembers.ToListAsync());
     }
 
     [Fact]
