@@ -36,7 +36,8 @@ async function readTenant(api: APIRequestContext, slug: string): Promise<string>
 
 function observe(page: Page, method: string, path: string): Promise<Response> {
   return page.waitForResponse(response =>
-    response.request().method() === method && new URL(response.url()).pathname === path);
+    response.request().method() === method && new URL(response.url()).pathname === path, { timeout: 25_000 })
+    .catch((cause: unknown) => { throw new Error(`The browser did not complete ${method} ${path}.`, { cause }); });
 }
 
 async function readData<T>(response: Response, status: number): Promise<T> {
@@ -153,8 +154,9 @@ test('authors and publishes a generic survey and Event common survey through the
     data: { formDefinitionId: eventForm.id, policyRef: randomUUID() },
   });
   expect(wrongParent.status()).toBe(400);
+  await expect(page.getByTestId('aq-form-version').locator(`option[value="${commonVersionId}"]`)).toHaveCount(1);
   const campaign = observe(page, 'POST', campaignsPath);
-  await page.getByRole('button', { name: 'このフォームでアンケートを作る', exact: true }).click();
+  await page.getByRole('button', { name: 'このフォームでアンケートを作る', exact: true }).press('Enter');
   const linked = await readData<{ id: string; eventId: string; formDefinitionId: string }>(await campaign, 201);
   expect(linked).toMatchObject({ eventId, formDefinitionId: eventForm.id });
 
