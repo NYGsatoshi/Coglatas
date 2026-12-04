@@ -717,6 +717,7 @@ jobs:
     needs:
       - publish-release-image
       - verify-release-subject
+      - release-assurance-advisory
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

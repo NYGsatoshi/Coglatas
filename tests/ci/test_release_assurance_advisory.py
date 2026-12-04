@@ -764,7 +764,10 @@ class ReleaseAdvisoryWorkflowTests(unittest.TestCase):
         self.assertEqual(advisory_job['name'], 'sec14-release-assurance-advisory')
         self.assertEqual(advisory_job['needs'], 'publish-release-image')
         self.assertEqual(advisory_job['permissions'], {'contents': 'read', 'packages': 'read'})
-        self.assertEqual(jobs['promote-release-tag']['needs'], ['publish-release-image', 'verify-release-subject'])
+        self.assertEqual(
+            jobs['promote-release-tag']['needs'],
+            ['publish-release-image', 'verify-release-subject', 'release-assurance-advisory'],
+        )
         self.assertNotIn('environment', advisory_job)
         self.assertNotIn('continue-on-error', advisory_job)
 
