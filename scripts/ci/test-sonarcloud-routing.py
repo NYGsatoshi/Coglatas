@@ -865,6 +865,10 @@ class SonarParallelCoverageTests(unittest.TestCase):
         proof = (ROOT / ".github/workflows/sonar-dotnet-shard-proof.yml").read_text()
         production = WORKFLOW.read_text()
         self.assertIn('branches: ["ci/sonar-coverage-*"]', proof)
+        path_filter = proof.split("  pull_request:\n", 1)[1].split("\npermissions:", 1)[0]
+        for path in (".config/dotnet-tools.json", "src/**", "tools/Coglatas.SecurityArchitecture/**", "tests/Coglatas.Tests/**"):
+            with self.subTest(path=path):
+                self.assertIn(f'      - "{path}"', path_filter.splitlines())
         self.assertIn("lane: [baseline, files-db, other-db, security-aq, remaining]", proof)
         self.assertIn("fail-fast: false", proof)
         self.assertIn("needs: collect", proof)
