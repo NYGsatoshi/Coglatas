@@ -85,6 +85,7 @@ METHOD_ENVIRONMENTS = {method: ENTRY_POINT if method in {AUTH, PUBLIC, CAPABILIT
 PUBLIC_PATHS = {
     ("POST", "/api/auth/login"), ("POST", "/api/auth/register-by-invite"),
     ("POST", "/api/invites/accept"), ("GET", "/api/invites/validate"),
+    ("POST", "/api/invites/validate"),
     ("GET", "/api/auth/status"), ("GET", "/api/security/csrf-token"),
     ("GET", "/api/ui/runtime-config.js"), ("GET", "/health/live"),
     ("GET", "/health/ready"), ("GET", "/health/realtime"), ("GET", "/health/task-deadline-digests"),

@@ -31,7 +31,26 @@ export class InviteRegistrationPageComponent {
     this.facade
       .validateToken(this.inviteToken)
       .pipe(take(1))
-      .subscribe((state) => this.state.set(state));
+      .subscribe((state) => {
+        this.state.set(state);
+        this.removeTokenFromUrl();
+      });
+  }
+
+  // The bearer token is held in memory only. Replacing the current history entry prevents the
+  // unclaimed token from persisting in browser history, bookmarks, or later URL captures.
+  private removeTokenFromUrl(): void {
+    if (!this.inviteToken) {
+      return;
+    }
+
+    const tree = this.router.parseUrl(this.router.url);
+    if (tree.queryParams['token'] === undefined) {
+      return;
+    }
+
+    delete tree.queryParams['token'];
+    void this.router.navigateByUrl(tree, { replaceUrl: true });
   }
 
   submitRegistration(model: InviteRegistrationFormSubmit): void {
