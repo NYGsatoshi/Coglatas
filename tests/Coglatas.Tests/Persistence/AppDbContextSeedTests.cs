@@ -193,6 +193,39 @@ public sealed class AppDbContextSeedTests
     }
 
     [Fact]
+    public async Task BootstrapAdminWithoutPasswordDoesNotRestoreSuspendedUser()
+    {
+        var currentTenant = new CurrentTenantService();
+        currentTenant.SetPlatformScope();
+        await using var dbContext = CreateDbContext(currentTenant);
+        var tenant = await AppDbContextSeed.SeedDefaultTenantAsync(dbContext, new TenancyOptions { DefaultTenantSlug = "default" });
+        var passwordHasher = new Pbkdf2PasswordHasher();
+
+        await dbContext.Users.AddAsync(new User
+        {
+            DisplayName = "Suspended User",
+            Email = "admin@example.com",
+            NormalizedEmail = "ADMIN@EXAMPLE.COM",
+            PasswordHash = passwordHasher.HashPassword("existing-password"),
+            SystemRole = SystemRole.User,
+            Status = UserStatus.Suspended,
+            CreatedAt = DateTimeOffset.UtcNow
+        });
+        await dbContext.SaveChangesAsync();
+
+        await AppDbContextSeed.EnsureBootstrapAdminAsync(
+            dbContext,
+            passwordHasher,
+            tenant.Id,
+            "admin@example.com");
+
+        var user = await dbContext.Users.SingleAsync();
+        Assert.Equal(SystemRole.User, user.SystemRole);
+        Assert.Equal(UserStatus.Suspended, user.Status);
+        Assert.Empty(await dbContext.TenantUsers.ToListAsync());
+    }
+
+    [Fact]
     public async Task BrowserSmokeSeedDelegatesWorkspaceCreateToTenantMemberIdempotently()
     {
         var currentTenant = new CurrentTenantService();
