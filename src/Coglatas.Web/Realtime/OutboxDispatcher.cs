@@ -136,8 +136,28 @@ public sealed class OutboxDispatcher(
         {
             foreach (var subscription in subscriptions.GetForTarget(eventItem.TenantId, target.SubscriptionType, target.ResourceId))
             {
-                if (deliveredConnectionIds.Contains(subscription.ConnectionId) ||
-                    !await authorizer.CanReceiveAsync(subscription, target.SubscriptionType, target.ResourceId, envelope, cancellationToken))
+                if (deliveredConnectionIds.Contains(subscription.ConnectionId))
+                {
+                    continue;
+                }
+
+                var generation = subscriptions.RevocationGeneration;
+                if (!await authorizer.CanReceiveAsync(subscription, target.SubscriptionType, target.ResourceId, envelope, cancellationToken))
+                {
+                    continue;
+                }
+
+                // A revocation may have removed the subscription while the snapshot was held
+                // or while authorization was awaited. Admission is re-checked immediately
+                // before the send, and the decision is renewed if any removal occurred.
+                if (!subscriptions.IsRegistered(subscription))
+                {
+                    continue;
+                }
+
+                if (subscriptions.RevocationGeneration != generation &&
+                    (!await authorizer.CanReceiveAsync(subscription, target.SubscriptionType, target.ResourceId, envelope, cancellationToken) ||
+                     !subscriptions.IsRegistered(subscription)))
                 {
                     continue;
                 }

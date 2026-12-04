@@ -18,6 +18,25 @@ public sealed class HubSubscriptionRegistry
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, HubSubscription>> _subscriptions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ConcurrentQueue<DateTimeOffset>> _attempts = new(StringComparer.Ordinal);
 
+    private long _revocationGeneration;
+
+    /// <summary>
+    /// Monotonic counter advanced whenever subscriptions are removed. Dispatchers
+    /// capture it before authorizing a snapshot and compare it before sending.
+    /// </summary>
+    public long RevocationGeneration => Interlocked.Read(ref _revocationGeneration);
+
+    /// <summary>
+    /// Returns whether the exact subscription is still registered, i.e. it has not
+    /// been removed by a revocation, unsubscribe or disconnect since it was read.
+    /// </summary>
+    public bool IsRegistered(HubSubscription subscription)
+    {
+        return _subscriptions.TryGetValue(subscription.ConnectionId, out var connectionSubscriptions) &&
+            connectionSubscriptions.TryGetValue(Key(subscription.SubscriptionType, subscription.ResourceId), out var current) &&
+            current == subscription;
+    }
+
     public bool TryRecordAttempt(string connectionId, DateTimeOffset now, int perMinuteLimit)
     {
         var queue = _attempts.GetOrAdd(connectionId, _ => new ConcurrentQueue<DateTimeOffset>());
@@ -50,8 +69,14 @@ public sealed class HubSubscriptionRegistry
     public bool TryRemove(string connectionId, RealtimeSubscriptionType subscriptionType, Guid resourceId, out HubSubscription? subscription)
     {
         subscription = null;
-        return _subscriptions.TryGetValue(connectionId, out var connectionSubscriptions) &&
+        var removed = _subscriptions.TryGetValue(connectionId, out var connectionSubscriptions) &&
             connectionSubscriptions.TryRemove(Key(subscriptionType, resourceId), out subscription);
+        if (removed)
+        {
+            Interlocked.Increment(ref _revocationGeneration);
+        }
+
+        return removed;
     }
 
     public IReadOnlyList<HubSubscription> GetForTarget(Guid tenantId, RealtimeSubscriptionType subscriptionType, Guid resourceId)
@@ -68,9 +93,13 @@ public sealed class HubSubscriptionRegistry
     public IReadOnlyList<HubSubscription> RemoveConnection(string connectionId)
     {
         _attempts.TryRemove(connectionId, out _);
-        return _subscriptions.TryRemove(connectionId, out var connectionSubscriptions)
-            ? connectionSubscriptions.Values.ToList()
-            : [];
+        if (!_subscriptions.TryRemove(connectionId, out var connectionSubscriptions))
+        {
+            return [];
+        }
+
+        Interlocked.Increment(ref _revocationGeneration);
+        return connectionSubscriptions.Values.ToList();
     }
 
     public IReadOnlyList<HubSubscription> RemoveForUser(Guid tenantId, Guid userId)
@@ -90,6 +119,11 @@ public sealed class HubSubscriptionRegistry
             {
                 _subscriptions.TryRemove(connectionId, out _);
             }
+        }
+
+        if (removed.Count > 0)
+        {
+            Interlocked.Increment(ref _revocationGeneration);
         }
 
         return removed;
