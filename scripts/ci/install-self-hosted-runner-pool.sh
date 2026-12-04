@@ -240,6 +240,40 @@ if ! printf '%s  %s\n' "$runner_sha256" "$archive_path" | sha256sum --check --st
   exit 1
 fi
 
+trusted_dir="$(mktemp -d)"
+trap 'rm -f "$download_path"; rm -rf "$trusted_dir"' EXIT
+chmod 0700 "$trusted_dir"
+tar --extract --gzip --file "$archive_path" --directory "$trusted_dir" \
+  --no-anchored svc.sh runsvc.sh
+
+# Fails unless the runner's root-executed helper scripts match the pinned archive.
+verify_runner_helpers() {
+  local dir="$1"
+  local helper
+  for helper in svc.sh runsvc.sh; do
+    if [[ -L "$dir/$helper" ]] || ! cmp -s "$trusted_dir/$helper" "$dir/$helper"; then
+      echo "$dir/$helper differs from the verified actions/runner archive; refusing to run it as root." >&2
+      exit 1
+    fi
+  done
+}
+
+# Prints the systemd unit name recorded by svc.sh, after validating its format.
+read_service_unit() {
+  local dir="$1"
+  local unit=""
+  if [[ -L "$dir/.service" || ! -f "$dir/.service" ]]; then
+    echo "$dir/.service is missing or is not a regular file." >&2
+    exit 1
+  fi
+  IFS= read -r unit <"$dir/.service" || true
+  if ! [[ "$unit" =~ ^actions\.runner\.[A-Za-z0-9._@:-]+\.service$ ]]; then
+    echo "$dir/.service does not contain a valid actions.runner systemd unit name." >&2
+    exit 1
+  fi
+  printf '%s\n' "$unit"
+}
+
 last_index=$((start_index + runner_count - 1))
 
 for index in $(seq "$start_index" "$last_index"); do
@@ -277,17 +311,20 @@ for index in $(seq "$start_index" "$last_index"); do
   fi
 
   if [[ ! -f "$runner_dir/.service" ]]; then
+    # The runner account owns this tree, so only run svc.sh as root when its
+    # helper files are byte-identical to the verified archive contents.
+    verify_runner_helpers "$runner_dir"
     (
       cd "$runner_dir"
       ./svc.sh install "$runner_user"
     )
   fi
 
-  (
-    cd "$runner_dir"
-    ./svc.sh start
-    ./svc.sh status
-  )
+  # Never execute runner-owned helpers as root on reruns. Start and inspect the
+  # service directly through systemctl using a validated unit name.
+  service_unit="$(read_service_unit "$runner_dir")"
+  systemctl start -- "$service_unit"
+  systemctl status --no-pager -- "$service_unit"
 done
 
 cat <<EOF
