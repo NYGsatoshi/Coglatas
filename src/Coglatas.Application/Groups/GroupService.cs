@@ -24,6 +24,17 @@ public sealed class GroupService(
             return Result<IReadOnlyList<GroupListItemResponse>>.Failure("Workspace not found.");
         }
 
+        if (currentUser.SystemRole != SystemRole.SystemAdmin)
+        {
+            // Mirror WorkspaceAuthorizationService.CanViewWorkspace: a soft-deleted workspace is
+            // inaccessible to members even when their membership rows remain Active.
+            var workspace = await workspaces.GetByIdAsync(workspaceId, cancellationToken);
+            if (workspace is null || workspace.DeletedAt.HasValue || workspace.Status == WorkspaceStatus.Deleted)
+            {
+                return Result<IReadOnlyList<GroupListItemResponse>>.Failure("Workspace not found.");
+            }
+        }
+
         var items = await groups.ListByWorkspaceAsync(workspaceId, cancellationToken);
         return Result<IReadOnlyList<GroupListItemResponse>>.Success(items.Where(g => g.Status == GroupStatus.Active).Select(ToListItem).ToList());
     }
