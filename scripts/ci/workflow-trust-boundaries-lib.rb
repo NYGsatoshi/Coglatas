@@ -109,6 +109,8 @@ Finding = Struct.new(:control_id, :path, :line, :message, keyword_init: true) do
 end
 
 class WorkflowTrustValidator
+  class OutsideRepository < StandardError; end
+
   UNTRUSTED_EVENTS = Set['pull_request', 'pull_request_review'].freeze
   PRIVILEGED_EVENTS = Set['workflow_run', 'workflow_dispatch', 'push', 'release'].freeze
   SECRET_EXPR = /\$\{\{[^}]*\bsecrets\./i
@@ -120,16 +122,19 @@ class WorkflowTrustValidator
   attr_reader :root, :findings
 
   def initialize(root)
-    @root = Pathname.new(root)
+    @root = Pathname.new(root).expand_path
+    # The checkout root is supplied by the trusted caller and may be absolute.
+    # Containment is enforced on every input path by repository_path.
     @findings = []
     @documents = {}
     @allowlist = []
   end
 
   def validate
+    @root = root.realpath
     policy = load_policy
     load_allowlist(policy)
-    paths = Dir[root.join(WORKFLOW_GLOB).to_s].sort.map { |p| Pathname.new(p) }
+    paths = Dir.glob(WORKFLOW_GLOB, base: root).sort.map { |name| root.join(name) }
     if paths.empty?
       add(CONTROL_TRUST, '.github/workflows', 1, 'no workflow YAML files found; validation is fail-closed')
       return findings
@@ -140,19 +145,26 @@ class WorkflowTrustValidator
     @documents.each { |relative, document| validate_workflow(relative, document) }
     validate_allowlist_usage
     findings.sort_by! { |f| [f.path, f.line, f.control_id, f.message] }
-  rescue Errno::ENOENT, JSON::ParserError => e
+  rescue Errno::ENOENT, Errno::ELOOP, OutsideRepository, JSON::ParserError => e
     add(CONTROL_TRUST, 'governance/policy.json', 1, "cannot load governance policy: #{e.message}")
     findings
   end
 
   private
 
+  def repository_path(name)
+    resolved = root.join(name).realpath
+    return resolved if resolved.ascend.include?(root)
+
+    raise OutsideRepository, "#{name} resolves outside the repository"
+  end
+
   def add(control_id, path, line, message)
     findings << Finding.new(control_id: control_id, path: path.to_s, line: line || 1, message: message)
   end
 
   def load_policy
-    JSON.parse(root.join('governance/policy.json').read(encoding: 'UTF-8'))
+    JSON.parse(repository_path('governance/policy.json').read(encoding: 'UTF-8'))
   end
 
   def control(policy, id)
@@ -184,7 +196,7 @@ class WorkflowTrustValidator
     canonical = expected_permission['write_permissions_allowlist']
     raise JSON::ParserError, "#{CONTROL_PERMISSION} write_permissions_allowlist must be an array" unless canonical.is_a?(Array)
 
-    registry = JSON.parse(root.join(TRUST_REGISTRY_PATH).read(encoding: 'UTF-8'))
+    registry = JSON.parse(repository_path(TRUST_REGISTRY_PATH).read(encoding: 'UTF-8'))
     unless registry['source_controls'] == [CONTROL_PERMISSION, CONTROL_TRUST, CONTROL_RUNNER]
       raise JSON::ParserError, "#{TRUST_REGISTRY_PATH} must bind exactly to GOV-04 source controls"
     end
@@ -213,8 +225,9 @@ class WorkflowTrustValidator
   end
 
   def load_document(path)
-    @documents[relative(path)] = WorkflowYamlParser.parse(path)
-  rescue WorkflowYamlParser::ParseError => e
+    name = relative(path)
+    @documents[name] = WorkflowYamlParser.parse(repository_path(name))
+  rescue OutsideRepository, Errno::ENOENT, Errno::ELOOP, WorkflowYamlParser::ParseError => e
     line = e.message[/line (\d+)/, 1]&.to_i || 1
     add(CONTROL_TRUST, relative(path), line, e.message)
   end

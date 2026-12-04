@@ -13,7 +13,7 @@ class WorkflowTrustValidator
   private
 
   def load_policy
-    registry = JSON.parse(root.join(TRUST_REGISTRY_PATH).read(encoding: 'UTF-8'))
+    registry = JSON.parse(repository_path(TRUST_REGISTRY_PATH).read(encoding: 'UTF-8'))
     unless registry['schema_version'] == 2
       raise JSON::ParserError, "#{TRUST_REGISTRY_PATH} schema_version must be 2"
     end

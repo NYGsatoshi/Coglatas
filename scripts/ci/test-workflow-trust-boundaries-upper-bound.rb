@@ -8,7 +8,7 @@ class WorkflowTrustBoundaryTests
   # Reuse the full GOV-04 fixture suite with the self-contained v2 trust registry.
   def validate(*fixtures, allowlist: [])
     Dir.mktmpdir('gov-04-fixture') do |dir|
-      root = Pathname.new(dir)
+      root = Pathname.new(dir).join('checkout [with spaces]')
       FileUtils.mkdir_p(root.join('.github/workflows'))
       FileUtils.mkdir_p(root.join('governance'))
       root.join('governance/policy.json').write(JSON.pretty_generate(policy(allowlist)) + "\n")
@@ -29,6 +29,20 @@ class WorkflowTrustBoundaryTests
         FileUtils.cp(FIXTURE_DIR.join(fixture), root.join('.github/workflows', fixture))
       end
       return WorkflowTrustValidator.new(root).validate
+    end
+  end
+
+  def test_symlinked_trust_registry_outside_checkout_is_refused
+    Dir.mktmpdir('gov-04-outside') do |dir|
+      parent = Pathname.new(dir)
+      root = parent.join('checkout [with spaces]')
+      FileUtils.mkdir_p(root.join('governance'))
+      external = parent.join('external-registry.json')
+      external.write('{}')
+      File.symlink(external, root.join(TRUST_REGISTRY_PATH))
+      findings = WorkflowTrustValidator.new(root).validate
+      assert findings.any? { |finding| finding.control_id == CONTROL_TRUST &&
+                            finding.message.include?('resolves outside the repository') }
     end
   end
 
