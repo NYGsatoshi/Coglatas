@@ -7,6 +7,7 @@ using Coglatas.Web.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.VisualBasic.FileIO;
 
 namespace Coglatas.Web.Controllers;
@@ -26,6 +27,7 @@ public sealed class AqRosterImportController(
     IDataProtectionProvider protection) : ControllerBase
 {
     private const int MaximumBytes = 64 * 1024;
+    private static readonly object FailurePhaseKey = new();
     private static readonly string[] Columns = ["presentationId", "role", "personRef", "pendingRosterRef"];
     private readonly IAqRosterPreviewCodec _previewCodec = new PreviewCodec(protection);
 
@@ -38,8 +40,10 @@ public sealed class AqRosterImportController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
     public async Task<IActionResult> Preview(Guid eventId, IFormFile file, CancellationToken cancellationToken)
     {
+        HttpContext.Items[FailurePhaseKey] = "form-validation";
         if (file.Length is <= 0 or > MaximumBytes || Request.Form.Files.Count != 1 || Request.Form.Count != 0)
             return Invalid("Provide one bounded CSV file.");
+        HttpContext.Items[FailurePhaseKey] = "csv-read";
         var rows = new List<AqRosterInput>();
         var diagnostics = new List<AqRosterDiagnostic>();
         using var stream = file.OpenReadStream();
@@ -85,7 +89,33 @@ public sealed class AqRosterImportController(
             return Invalid("The roster CSV must use well-formed UTF-8 and quoted CSV syntax.");
         }
 
-        return Respond(await management.PreviewRosterAsync(eventId, rows, diagnostics, _previewCodec, cancellationToken));
+        HttpContext.Items[FailurePhaseKey] = "preview-service";
+        var result = await management.PreviewRosterAsync(eventId, rows, diagnostics, _previewCodec, cancellationToken);
+        HttpContext.Items[FailurePhaseKey] = "response";
+        return Respond(result);
+    }
+
+    // A bounded observation, not a classification of the exception as a
+    // client error. Endpoint metadata and a private request-local key prevent
+    // request paths, form values, or caller-supplied strings from being logged.
+    internal static string? GetFailurePhase(HttpContext context)
+    {
+        var action = context.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>();
+        if (action is null || action.ControllerTypeInfo != typeof(AqRosterImportController) ||
+            action.MethodInfo is not { Name: nameof(Preview) })
+            return null;
+
+        if (!context.Items.TryGetValue(FailurePhaseKey, out var phase))
+            return "before-action";
+
+        return phase switch
+        {
+            "form-validation" => "form-validation",
+            "csv-read" => "csv-read",
+            "preview-service" => "preview-service",
+            "response" => "response",
+            _ => "unknown"
+        };
     }
 
     [HttpPost("import-commit")]

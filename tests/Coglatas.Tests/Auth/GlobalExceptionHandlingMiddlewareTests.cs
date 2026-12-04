@@ -1,7 +1,12 @@
+using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using Coglatas.Web.Controllers;
 using Coglatas.Web.Middleware;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -193,6 +198,121 @@ public sealed class GlobalExceptionHandlingMiddlewareTests
         Assert.DoesNotContain(privateDetail, root.GetRawText(), StringComparison.Ordinal);
         Assert.DoesNotContain("synthetic-private-entry", root.GetRawText(), StringComparison.Ordinal);
         Assert.DoesNotContain("FailureCategory", root.GetRawText(), StringComparison.Ordinal);
+    }
+
+
+    [Theory]
+    [InlineData("before-action", "argument")]
+    [InlineData("form-validation", "argument")]
+    [InlineData("csv-read", "argument")]
+    [InlineData("preview-service", "null-reference")]
+    [Trait("Feature", "AQ")]
+    public async Task RosterPreviewUnexpectedFailureRetainsOnlyBoundedPhase(string phase, string category)
+    {
+        var context = RosterContext(nameof(AqRosterImportController.Preview));
+        var file = new PhaseProbeFormFile(phase);
+        context.Request.Form = new FormCollection(
+            new Dictionary<string, Microsoft.Extensions.Primitives.StringValues>(),
+            new FormFileCollection { file });
+        var controller = new AqRosterImportController(null!, new EphemeralDataProtectionProvider())
+        {
+            ControllerContext = new ControllerContext { HttpContext = context }
+        };
+        var logger = new SurveyFailureLogger();
+        var middleware = new GlobalExceptionHandlingMiddleware(async _ =>
+        {
+            if (phase == "before-action")
+                throw new ArgumentException("synthetic-private-detail");
+            // The absent management dependency is intentional in this unit
+            // control: it proves only the reached diagnostic phase.
+            await controller.Preview(Guid.NewGuid(), file, CancellationToken.None);
+        }, logger);
+
+        await middleware.InvokeAsync(context);
+
+        Assert.Equal(2, logger.Entries.Count);
+        foreach (var entry in logger.Entries)
+        {
+            Assert.Equal(LogLevel.Error, entry.Level);
+            Assert.Null(entry.Error);
+            Assert.DoesNotContain("synthetic-private-detail", entry.Message, StringComparison.Ordinal);
+        }
+        Assert.Equal($"Unhandled survey failure. Category: {category}. TraceId: synthetic-phase-trace",
+            logger.Entries[0].Message);
+        Assert.Equal($"Unhandled roster preview failure. Phase: {phase}.", logger.Entries[1].Message);
+        Assert.Equal(StatusCodes.Status500InternalServerError, context.Response.StatusCode);
+        context.Response.Body.Position = 0;
+        using var response = await JsonDocument.ParseAsync(context.Response.Body);
+        Assert.Equal("UnexpectedServerError", response.RootElement.GetProperty("error").GetProperty("code").GetString());
+        Assert.DoesNotContain("synthetic-private-detail", response.RootElement.GetRawText(), StringComparison.Ordinal);
+        Assert.DoesNotContain("FailurePhase", response.RootElement.GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Feature", "AQ")]
+    public async Task RosterPhaseDoesNotReclassifyKnownMalformedFormsOrOtherActions()
+    {
+        var logger = new SurveyFailureLogger();
+        var malformed = RosterContext(nameof(AqRosterImportController.Preview));
+        var formMiddleware = new GlobalExceptionHandlingMiddleware(
+            _ => throw new ValueProviderException("synthetic-private-detail"), logger);
+        await formMiddleware.InvokeAsync(malformed);
+        Assert.Equal(StatusCodes.Status400BadRequest, malformed.Response.StatusCode);
+        Assert.DoesNotContain(logger.Entries, entry => entry.Message.Contains("Phase:", StringComparison.Ordinal));
+
+        logger.Entries.Clear();
+        var other = RosterContext(nameof(AqRosterImportController.Commit));
+        var otherMiddleware = new GlobalExceptionHandlingMiddleware(
+            _ => throw new ArgumentException("synthetic-private-detail"), logger);
+        await otherMiddleware.InvokeAsync(other);
+        Assert.Equal(StatusCodes.Status500InternalServerError, other.Response.StatusCode);
+        Assert.Single(logger.Entries);
+        Assert.DoesNotContain("Phase:", logger.Entries[0].Message, StringComparison.Ordinal);
+    }
+
+    private static DefaultHttpContext RosterContext(string method)
+    {
+        var context = new DefaultHttpContext
+        {
+            TraceIdentifier = "synthetic-phase-trace",
+            Response = { Body = new MemoryStream() },
+            Request =
+            {
+                Method = HttpMethods.Post,
+                ContentType = "multipart/form-data; boundary=synthetic",
+                Path = "/api/v1/core/events/00000000-0000-0000-0000-000000000001/presentations/import-preview"
+            }
+        };
+        var action = new ControllerActionDescriptor
+        {
+            ControllerTypeInfo = typeof(AqRosterImportController).GetTypeInfo(),
+            MethodInfo = typeof(AqRosterImportController).GetMethod(method)!
+        };
+        context.SetEndpoint(new Endpoint(
+            _ => Task.CompletedTask,
+            new EndpointMetadataCollection(
+                typeof(AqRosterImportController).GetCustomAttributes(inherit: true).Append(action).ToArray()),
+            "synthetic roster action"));
+        return context;
+    }
+
+    private sealed class PhaseProbeFormFile(string phase) : IFormFile
+    {
+        private static readonly byte[] Header = Encoding.UTF8.GetBytes("presentationId,role,personRef,pendingRosterRef\n");
+        public string ContentType => "text/csv";
+        public string ContentDisposition => "form-data";
+        public IHeaderDictionary Headers { get; } = new HeaderDictionary();
+        public long Length => phase == "form-validation"
+            ? throw new ArgumentException("synthetic-private-detail")
+            : Header.Length;
+        public string Name => "file";
+        public string FileName => "synthetic.csv";
+        public Stream OpenReadStream() => phase == "csv-read"
+            ? throw new ArgumentException("synthetic-private-detail")
+            : new MemoryStream(Header, writable: false);
+        public void CopyTo(Stream target) => throw new NotSupportedException();
+        public Task CopyToAsync(Stream target, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 
     private sealed class SurveyFailureLogger : ILogger<GlobalExceptionHandlingMiddleware>

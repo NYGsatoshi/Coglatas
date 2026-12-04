@@ -1,3 +1,4 @@
+using Coglatas.Web.Controllers;
 using Coglatas.Web.Models;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 
@@ -58,6 +59,8 @@ public sealed class GlobalExceptionHandlingMiddleware(
                 // message, stack, type name, form content or request body for AQ.
                 logger.LogError("Unhandled survey failure. Category: {FailureCategory}. TraceId: {TraceId}",
                     SurveyFailureCategory(exception), context.TraceIdentifier);
+                if (AqRosterImportController.GetFailurePhase(context) is { } phase)
+                    logger.LogError("Unhandled roster preview failure. Phase: {FailurePhase}.", phase);
             }
             else
             {

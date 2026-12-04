@@ -80,6 +80,11 @@ fail: Coglatas.Web.Middleware.GlobalExceptionHandlingMiddleware[0]
       Unhandled survey failure. Category: argument. TraceId: synthetic-trace-3
       Unhandled survey failure. Category: unexpected-private. TraceId: synthetic-trace-4
       Unhandled survey failure. Category: other. TraceId: synthetic trace private
+      Unhandled roster preview failure. Phase: before-action.
+      Unhandled roster preview failure. Phase: csv-read.
+      Unhandled roster preview failure. Phase: csv-read.
+      Unhandled roster preview failure. Phase: unexpected-private.
+      Unhandled roster preview failure. Phase: response. synthetic-private-detail
 Unrelated message synthetic-private-detail
 LOG
 )"
@@ -92,6 +97,12 @@ AQ_FAILURE_CATEGORY null-reference=0
 AQ_FAILURE_CATEGORY unsupported=0
 AQ_FAILURE_CATEGORY cancellation=0
 AQ_FAILURE_CATEGORY other=0
+AQ_ROSTER_PREVIEW_FAILURE_PHASE before-action=1
+AQ_ROSTER_PREVIEW_FAILURE_PHASE form-validation=0
+AQ_ROSTER_PREVIEW_FAILURE_PHASE csv-read=2
+AQ_ROSTER_PREVIEW_FAILURE_PHASE preview-service=0
+AQ_ROSTER_PREVIEW_FAILURE_PHASE response=0
+AQ_ROSTER_PREVIEW_FAILURE_PHASE unknown=0
 EXPECTED
 )"
 [[ "$categories" == "$expected_categories" ]] || fail "AQ diagnostic summary did not preserve fixed category counts"
