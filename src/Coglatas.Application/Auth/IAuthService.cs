@@ -14,7 +14,7 @@ public interface IAuthService
 
     Task<Result> LogoutAsync(CancellationToken cancellationToken = default);
 
-    Task<Result> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default);
+    Task<Result<LoginResponse>> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default);
 
     Task<Result<CurrentUserResponse>> GetCurrentUserAsync(CancellationToken cancellationToken = default);
 }

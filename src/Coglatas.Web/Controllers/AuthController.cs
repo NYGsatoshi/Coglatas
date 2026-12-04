@@ -66,11 +66,13 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
         CancellationToken cancellationToken)
     {
         var result = await authService.ChangePasswordAsync(request, cancellationToken);
-        if (!result.IsSuccess)
+        if (!result.IsSuccess || result.Value is null)
         {
             return BadRequest(new { error = result.Error });
         }
 
+        // All prior sessions were revoked; replace the cookie with the newly issued session.
+        await AuthenticationCookieSignIn.SignInAsync(HttpContext, result.Value);
         return Ok(new { status = "OK" });
     }
 
