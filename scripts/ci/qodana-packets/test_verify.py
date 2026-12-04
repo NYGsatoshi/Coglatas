@@ -122,7 +122,8 @@ class EvidenceTests(unittest.TestCase):
             main = commit("main")
             head = commit("packet")
             self.assertEqual(verify.resolve_source_baseline(root, initial, head, main), main)
-            self.assertEqual(verify.resolve_source_baseline(root, main, head, initial), main)
+            with self.assertRaises(ValueError):
+                verify.resolve_source_baseline(root, main, head, initial)
             git("checkout", "-q", "--detach", initial)
             unrelated_main = commit("unintegrated main")
             git("checkout", "-q", "--detach", head)
