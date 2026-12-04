@@ -85,10 +85,14 @@ public sealed class AqMigrationCompatibilityPostgreSqlTests
                 Assert.Equal(1, choiceCounts[HistoricalChoice]);
                 Assert.Equal(0, choiceCounts[CurrentChoice]);
 
-                var unanswered = await host.Client.GetFromJsonAsync<UnansweredUserResponse[]>(formRoute + "/unanswered-users");
-                Assert.NotNull(unanswered);
-                Assert.DoesNotContain(unanswered, item => item.UserId == host.Actor.Id);
-                Assert.Contains(unanswered, item => item.UserId == host.Recipient.Id);
+                // Cutover conservatively masks historical responses even on a currently named form.
+                // The complementary roster must not disclose a masked respondent.
+                using var unanswered = await host.Client.GetAsync(formRoute + "/unanswered-users");
+                Assert.Equal(HttpStatusCode.BadRequest, unanswered.StatusCode);
+                var unansweredBody = await unanswered.Content.ReadAsStringAsync();
+                Assert.Contains("Unanswered users are not available for anonymous forms.", unansweredBody, StringComparison.Ordinal);
+                Assert.DoesNotContain(host.Actor.Id.ToString("D"), unansweredBody, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(host.Recipient.Id.ToString("D"), unansweredBody, StringComparison.OrdinalIgnoreCase);
 
                 using var duplicate = await host.PostAsync(formRoute + "/responses",
                     new SubmitFormResponseRequest([new SubmitFormAnswerRequest(fixture.QuestionId, CurrentChoice)]));
@@ -121,6 +125,16 @@ public sealed class AqMigrationCompatibilityPostgreSqlTests
                     Assert.Equal(0, legacyValues);
                     Assert.Equal(1, await verification.Set<FormSubmissionValue>().CountAsync(row => row.FormSubmissionId == stored.Id));
                 }
+
+                // Positive control: a named form with only post-cutover responses still supports the roster.
+                var namedFormRoute = $"/api/forms/{fixture.NamedFormId:D}";
+                using var namedAccepted = await host.PostAsync(namedFormRoute + "/responses",
+                    new SubmitFormResponseRequest([new SubmitFormAnswerRequest(fixture.NamedFormQuestionId, "Synthetic named answer")]));
+                Assert.Equal(HttpStatusCode.OK, namedAccepted.StatusCode);
+                var namedUnanswered = await host.Client.GetFromJsonAsync<UnansweredUserResponse[]>(namedFormRoute + "/unanswered-users");
+                Assert.NotNull(namedUnanswered);
+                Assert.DoesNotContain(namedUnanswered, item => item.UserId == host.Actor.Id);
+                Assert.Contains(namedUnanswered, item => item.UserId == host.Recipient.Id);
 
                 var eventRoute = $"/api/events/{fixture.ActivityId:D}";
                 var activity = await host.Client.GetFromJsonAsync<EventDetailResponse>(eventRoute);
@@ -251,7 +265,24 @@ public sealed class AqMigrationCompatibilityPostgreSqlTests
             QuestionText = "Synthetic question",
             QuestionType = FormQuestionType.ShortText
         };
-        db.AddRange(form, question, activity, empty, emptyQuestion);
+        var named = new InternalForm
+        {
+            TenantId = form.TenantId,
+            WorkspaceId = form.WorkspaceId,
+            CreatedByUserId = host.Actor.Id,
+            Title = "Synthetic named form with no previous responses",
+            IsAnonymous = false,
+            FormType = FormType.Other,
+            Status = FormStatus.Open
+        };
+        var namedQuestion = new FormQuestion
+        {
+            TenantId = form.TenantId,
+            FormId = named.Id,
+            QuestionText = "Synthetic named question",
+            QuestionType = FormQuestionType.ShortText
+        };
+        db.AddRange(form, question, activity, empty, emptyQuestion, named, namedQuestion);
         db.EventAttendances.Add(new EventAttendance
         {
             TenantId = form.TenantId,
@@ -270,9 +301,10 @@ public sealed class AqMigrationCompatibilityPostgreSqlTests
             """, ("response_id", saved.Id), ("tenant_id", form.TenantId), ("form_id", form.Id),
             ("respondent_id", host.Actor.Id), ("submitted_at", now), ("answer_id", answer.Id),
             ("question_id", question.Id), ("choice", HistoricalChoice));
-        return new PredecessorFixture(form.Id, question.Id, saved.Id, answer.Id, activity.Id, empty.Id, emptyQuestion.Id);
+        return new PredecessorFixture(form.Id, question.Id, saved.Id, answer.Id, activity.Id, empty.Id, emptyQuestion.Id,
+            named.Id, namedQuestion.Id);
     }
 
     private sealed record PredecessorFixture(Guid FormId, Guid QuestionId, Guid ResponseId, Guid AnswerId, Guid ActivityId,
-        Guid EmptyFormId, Guid EmptyFormQuestionId);
+        Guid EmptyFormId, Guid EmptyFormQuestionId, Guid NamedFormId, Guid NamedFormQuestionId);
 }

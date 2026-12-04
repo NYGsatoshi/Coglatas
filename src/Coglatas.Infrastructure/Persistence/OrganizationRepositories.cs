@@ -132,6 +132,12 @@ public sealed class GroupRepository(AppDbContext dbContext) : IGroupRepository
     {
         await dbContext.GroupMembers.AddAsync(member, cancellationToken);
     }
+
+    public Task RemoveMemberAsync(GroupMember member, CancellationToken cancellationToken = default)
+    {
+        dbContext.GroupMembers.Remove(member);
+        return Task.CompletedTask;
+    }
 }
 
 public sealed class ChannelRepository(AppDbContext dbContext) : IChannelRepository
