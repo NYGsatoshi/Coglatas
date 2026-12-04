@@ -7,12 +7,12 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
   coglatasPackageJson = JSON.parse(await readFile(new URL('../../coglatas-frontend/package.json', import.meta.url), 'utf8')),
   coglatasPackageLock = JSON.parse(await readFile(new URL('../../coglatas-frontend/package-lock.json', import.meta.url), 'utf8')),
   expectedDependencies = {
-    '@lucide/angular': '1.76.0',
+    '@lucide/angular': '1.87.0',
     // This major update is explicitly part of the coordinated .NET 11 migration PR.
     '@microsoft/signalr': '11.0.0',
     '@syncfusion/ej2-angular-gantt': '34.2.8',
-    '@syncfusion/ej2-angular-grids': '35.2.12',
-    '@syncfusion/ej2-angular-inputs': '35.2.12',
+    '@syncfusion/ej2-angular-grids': '35.2.15',
+    '@syncfusion/ej2-angular-inputs': '35.2.15',
     '@syncfusion/ej2-angular-popups': '35.2.12',
     'ag-grid-angular': '36.3.0',
     'ag-grid-community': '36.3.0',
@@ -26,7 +26,7 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
     '@storybook/angular': '11.0.2',
     jsdom: '30.1.3',
     storybook: '11.0.2',
-    vitest: '5.1.1',
+    vitest: '5.1.2',
   },
   packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 
@@ -114,6 +114,30 @@ test('keeps the coordinated Storybook 11.0.2 dependency graph pinned in both wor
   assert.match(reactDom?.integrity ?? '', /^sha512-/u);
 });
 
+test('keeps the approved Angular 22.3.2 runtime and compiler patches pinned in both workspaces', () => {
+  const runtime = ['@angular/animations', '@angular/common', '@angular/compiler', '@angular/core',
+    '@angular/forms', '@angular/platform-browser', '@angular/router'];
+  for (const [workspace, manifest, lockfile] of [
+    ['frontend', packageJson, frontendPackageLock],
+    ['coglatas-frontend', coglatasPackageJson, coglatasPackageLock],
+  ]) {
+    for (const name of [...runtime, '@angular/platform-browser-dynamic', '@angular/compiler-cli']) {
+      const section = Object.hasOwn(manifest.dependencies ?? {}, name) ? 'dependencies' : 'devDependencies';
+      assert.equal(manifest[section][name], '22.3.2', `${workspace}: ${name} manifest`);
+      assert.equal(lockfile.packages[''][section][name], '22.3.2', `${workspace}: ${name} lock root`);
+      const installed = lockfile.packages[`node_modules/${name}`];
+      assert.equal(installed?.version, '22.3.2', `${workspace}: ${name} installed version`);
+      assert.match(installed?.integrity ?? '', /^sha512-/u, `${workspace}: ${name} integrity`);
+    }
+    assert.equal(lockfile.packages['node_modules/vitest']?.version, '5.1.2', `${workspace}: Vitest`);
+    assert.match(lockfile.packages['node_modules/vitest']?.integrity ?? '', /^sha512-/u);
+  }
+  assert.equal(packageJson.devDependencies['@vitest/coverage-istanbul'], '5.1.2');
+  assert.equal(frontendPackageLock.packages[''].devDependencies['@vitest/coverage-istanbul'], '5.1.2');
+  assert.equal(frontendPackageLock.packages['node_modules/@vitest/coverage-istanbul']?.version, '5.1.2');
+  assert.match(frontendPackageLock.packages['node_modules/@vitest/coverage-istanbul']?.integrity ?? '', /^sha512-/u);
+});
+
 void test('retains one explicitly qualified jsdom version across both Angular workspaces', () => {
   const frontendJsdom = frontendPackageLock.packages['node_modules/jsdom']?.version;
   assert.ok(Object.hasOwn(qualifiedJsdomRanges, frontendJsdom), 'Unreviewed jsdom version');
@@ -130,6 +154,8 @@ void test('denies unreviewed nested Syncfusion 35.2.12 installers with a package
     assert.equal(nested?.version, '35.2.12', `${dependent} must pin the newly proposed base version`);
     assert.equal(nested?.hasInstallScript, true, `${dependent} base script must remain observable`);
   }
+  assert.equal(Object.hasOwn(packageJson.allowScripts, '@syncfusion/ej2-angular-base@35.2.15'), false,
+    'the approved component patch must not independently authorize a base installer');
   assert.equal(packageJson.allowScripts['@syncfusion/ej2-angular-base'], false,
     'unreviewed Syncfusion base lifecycle scripts must not execute');
   assert.equal(packageJson.allowScripts['@syncfusion/ej2-angular-base@34.2.8'], true,
@@ -145,9 +171,10 @@ void test('denies unreviewed nested Syncfusion 35.2.12 installers with a package
 });
 
 void test('pins the qualified Angular 22 CDK and sibling CLI/DevKit package integrity', () => {
-  assert.equal(packageJson.dependencies['@angular/cdk'], '22.3.0');
-  assert.equal(frontendPackageLock.packages[''].dependencies['@angular/cdk'], '22.3.0');
-  assert.equal(frontendPackageLock.packages['node_modules/@angular/cdk'].version, '22.3.0');
+  assert.equal(packageJson.dependencies['@angular/cdk'], '22.3.2');
+  assert.equal(frontendPackageLock.packages[''].dependencies['@angular/cdk'], '22.3.2');
+  assert.equal(frontendPackageLock.packages['node_modules/@angular/cdk'].version, '22.3.2');
+  assert.match(frontendPackageLock.packages['node_modules/@angular/cdk'].integrity ?? '', /^sha512-/u);
   for (const [name, version] of Object.entries({
     '@angular-devkit/architect': '0.2203.0',
     '@angular-devkit/build-angular': '22.3.0',
