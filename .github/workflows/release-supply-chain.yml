@@ -70,6 +70,17 @@ jobs:
             echo "GitHub release event SHA does not match the checked out tag commit." >&2
             exit 1
           }
+          # Trusted-source boundary: only commits already merged into main may
+          # reach the licensed build and the signing path. Fail before any
+          # repository-controlled script runs with the license or token.
+          git rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}' >/dev/null || {
+            echo "origin/main is not available to verify the release commit." >&2
+            exit 1
+          }
+          git merge-base --is-ancestor "$release_sha" 'refs/remotes/origin/main' || {
+            echo "Release commit $release_sha is not reachable from main; refusing to run privileged release jobs." >&2
+            exit 1
+          }
           printf 'release_sha=%s\n' "$release_sha" >> "$GITHUB_OUTPUT"
 
       - name: Install pinned Syft
