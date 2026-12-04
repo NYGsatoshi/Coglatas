@@ -8,6 +8,8 @@ import { assertStaticEvidenceInvocation, compareCodeUnits, evidenceByteLimit, ex
   readAndValidateObservation, readEvidenceJson, runWithExecutionEvidence, sha256, staticSuiteFiles,
   validateObservation, writeEvidenceJson } from './frontend-execution-evidence.mjs';
 
+import { compareObservations } from '../../scripts/ci/compare-frontend-observations.mjs';
+
 const source = resolve('.');
 const timestamp = '2026-12-01T00:00:00.000Z';
 const metadata = { sourceSha: 'a'.repeat(40), frontendBuildSha: 'a'.repeat(40), runId: '1234', runAttempt: 1, jobKey: 'frontend-test' };
@@ -228,4 +230,143 @@ void test('actual runner rejects a focused invocation before helpers, build, ser
     assert.equal(existsSync(join(root, 'artifacts')), false);
     assert.equal((result.stdout + result.stderr).includes('private-canary'), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+function referencePair() {
+  const reference = observation(), candidate = observation();
+  candidate.runAttempt = 2; candidate.sessionId = 'c'.repeat(32);
+  const expected = { reference: { ...metadata }, candidate: { ...metadata, runAttempt: 2 } };
+  return { reference, candidate, expected };
+}
+
+void test('reference comparator distinguishes timing differences from execution shape', () => {
+  const { reference, candidate, expected } = referencePair();
+  candidate.execution.durationMs = 19;
+  candidate.execution.tests[0].attempts[0].durationMs = 15;
+  const result = compareObservations(reference, candidate, expected);
+  assert.equal(result.status, 'same_source_same_execution_shape');
+  assert.equal(result.observedBrowserDurationDeltaMs, 18);
+  assert.equal(result.requiredCheckQualified, false);
+  assert.equal(result.producerAttestation, 'NOT_VERIFIED');
+  assert.equal(result.causalSpeedupEstablished, false);
+  assert.deepEqual(result, compareObservations(reference, candidate, expected));
+});
+
+void test('reference comparator refuses stale metadata and reuse of one execution', () => {
+  const { reference, candidate, expected } = referencePair();
+  assert.throws(() => compareObservations(reference, candidate, { ...expected, candidate: metadata }));
+  assert.throws(() => compareObservations(reference, reference, { reference: metadata, candidate: metadata }));
+  candidate.sessionId = reference.sessionId;
+  assert.throws(() => compareObservations(reference, candidate, expected));
+});
+
+void test('reference comparator exposes same-count identity replacement', () => {
+  const { reference, candidate, expected } = referencePair();
+  candidate.discovery.tests[0].testIdSha256 = 'd'.repeat(64);
+  candidate.execution.tests[0].testIdSha256 = 'd'.repeat(64);
+  candidate.discovery.rosterSha256 = sha256(JSON.stringify(candidate.discovery.tests));
+  const result = compareObservations(reference, candidate, expected);
+  assert.equal(result.status, 'execution_drift');
+  assert.equal(result.removed.length, 1);
+  assert.equal(result.added.length, 1);
+  assert.equal(result.reference.discovered, result.candidate.discovered);
+});
+
+void test('reference comparator exposes changed declaration and runtime skip reasons', () => {
+  const { reference, candidate, expected } = referencePair();
+  for (const value of [reference, candidate]) {
+    const row = value.execution.tests[0];
+    row.outcome = 'skipped'; row.finalExpectedStatus = 'skipped';
+    Object.assign(row.attempts[0], { status: 'skipped', expectedStatus: 'skipped',
+      skipReasonSha256s: [sha256('reason-one')] });
+  }
+  candidate.discovery.tests[0].declaredSkipReasonSha256s = [sha256('new-declaration')];
+  candidate.discovery.rosterSha256 = sha256(JSON.stringify(candidate.discovery.tests));
+  candidate.execution.tests[0].attempts[0].skipReasonSha256s = [sha256('reason-two')];
+  const result = compareObservations(reference, candidate, expected);
+  assert.equal(result.status, 'execution_drift');
+  assert.equal(result.declarationDrift.length, 1);
+  assert.equal(result.executionDrift.length, 1);
+});
+
+void test('identical retries or failures still cannot yield clean repeatability', () => {
+  const { reference, candidate, expected } = referencePair();
+  for (const value of [reference, candidate]) {
+    const row = value.execution.tests[0];
+    row.attempts[0].status = 'failed';
+    row.attempts.push({ ...attempt(), retry: 1, workerIndex: 1 });
+    row.outcome = 'flaky';
+  }
+  let result = compareObservations(reference, candidate, expected);
+  assert.equal(result.status, 'adverse_observation');
+  assert.equal(result.candidate.retries, 1);
+  for (const value of [reference, candidate]) {
+    value.execution.tests[0].attempts[1].status = 'failed';
+    value.execution.tests[0].outcome = 'unexpected';
+    value.execution.processExitCode = 1; value.execution.status = 'failed';
+  }
+  result = compareObservations(reference, candidate, expected);
+  assert.equal(result.status, 'adverse_observation');
+  assert.equal(result.candidate.unexpected, 1);
+});
+
+void test('different source or environment never proves matched reference', () => {
+  const { reference, candidate, expected } = referencePair();
+  candidate.sourceSha = candidate.frontendBuildSha = 'f'.repeat(40);
+  expected.candidate.sourceSha = expected.candidate.frontendBuildSha = 'f'.repeat(40);
+  let result = compareObservations(reference, candidate, expected);
+  assert.equal(result.status, 'unmatched_reference');
+  assert.equal(result.shapeMatches, true);
+  candidate.environment.nodeVersion = 'v99.1.1';
+  result = compareObservations(reference, candidate, expected);
+  assert.equal(result.environmentMatches, false);
+});
+
+void test('reference comparator CLI retains differences and rejects invalid files', () => {
+  const root = mkdtempSync(join(tmpdir(), 'frontend-comparison-'));
+  try {
+    const { reference, candidate, expected } = referencePair();
+    const paths = ['reference.json', 'candidate.json', 'expected.json'].map((name) => join(root, name));
+    [reference, candidate, expected].forEach((value, index) => writeEvidenceJson(paths[index], value));
+    const cli = resolve('scripts/ci/compare-frontend-observations.mjs');
+    const call = () => spawnSync(process.execPath, [cli, ...paths], { encoding: 'utf8' });
+    let result = call();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).requiredCheckQualified, false);
+    candidate.sourceSha = candidate.frontendBuildSha = 'f'.repeat(40);
+    expected.candidate.sourceSha = expected.candidate.frontendBuildSha = 'f'.repeat(40);
+    writeFileSync(paths[1], JSON.stringify(candidate) + '\n');
+    writeFileSync(paths[2], JSON.stringify(expected) + '\n');
+    result = call();
+    assert.equal(result.status, 2, result.stderr);
+    assert.equal(JSON.parse(result.stdout).status, 'unmatched_reference');
+    writeFileSync(paths[2], '{}\n');
+    result = call();
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+void test('reference comparison publishes deterministic identity drift in code-unit order', () => {
+  const { reference, candidate, expected } = referencePair();
+  const identityRows = (hashes) => hashes.map((hash) => ({
+    ...identity('chromium-desktop'), testIdSha256: hash.repeat(64),
+    declaredExpectedStatus: 'passed', declaredSkipReasonSha256s: [],
+  }));
+  const replaceDesktop = (value, hashes) => {
+    const declarations = identityRows(hashes);
+    value.discovery.tests = [...declarations, value.discovery.tests[1]];
+    value.discovery.rosterSha256 = sha256(JSON.stringify(value.discovery.tests));
+    value.execution.tests = [...declarations.map(({ testIdSha256, projectName, repeatEachIndex }) => ({
+      testIdSha256, projectName, repeatEachIndex, outcome: 'expected', finalExpectedStatus: 'passed',
+      attempts: [attempt()],
+    })), value.execution.tests[1]];
+  };
+  replaceDesktop(reference, ['1', 'a', 'b']);
+  replaceDesktop(candidate, ['2', '3', 'b']);
+  const result = compareObservations(reference, candidate, expected);
+  const key = (hash) => 'chromium-desktop:0:' + hash.repeat(64);
+  assert.equal(result.status, 'execution_drift');
+  assert.deepEqual(result.removed, [key('1'), key('a')]);
+  assert.deepEqual(result.added, [key('2'), key('3')]);
 });

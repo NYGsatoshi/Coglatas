@@ -250,14 +250,14 @@ void test('CI retains only validated finite files after retry-success without ex
   const workflow = yaml.load(readFileSync('.github/workflows/ci.yml', 'utf8'));
   const steps = workflow.jobs['frontend-test'].steps;
   const collect = steps.find((step) => step.id === 'collect-group-keyboard-observations');
-  const upload = steps.find((step) => step.with?.name === 'group-keyboard-observations');
+  const upload = steps.find((step) => step.with?.name === "${{ github.run_attempt == '1' && 'group-keyboard-observations' || format('group-keyboard-observations-attempt-{0}', github.run_attempt) }}");
   assert.equal(collect.if, "always() && needs.frontend-build.outputs.frontend_playwright == 'true'");
   assert.equal(collect.run, 'node scripts/ci/collect-group-keyboard-observations.mjs');
   assert.equal(upload.if, "always() && needs.frontend-build.outputs.frontend_playwright == 'true' && steps.collect-group-keyboard-observations.outcome == 'success'");
   assert.equal(upload.with.path, 'artifacts/group-keyboard-observation-validated/*.json');
   assert.equal(upload.with['retention-days'], 7);
   assert.equal(upload['continue-on-error'], undefined);
-  const general = steps.find((step) => step.with?.name === 'playwright-ui-test-artifacts');
+  const general = steps.find((step) => step.with?.name === "${{ github.run_attempt == '1' && 'playwright-ui-test-artifacts' || format('playwright-ui-test-artifacts-attempt-{0}', github.run_attempt) }}");
   assert.equal(general.if, "failure() && needs.frontend-build.outputs.frontend_playwright == 'true'");
   assert.equal(general.with.path.trim(), 'playwright-report/\ntest-results/');
   assert.match(readFileSync('tests/ui/run-angular-playwright.mjs', 'utf8'),
