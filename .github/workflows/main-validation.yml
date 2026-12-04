@@ -2,6 +2,22 @@ name: Main Validation
 
 on:
   workflow_call:
+    inputs:
+      frontend_artifact_id:
+        required: true
+        type: string
+      frontend_archive_sha256:
+        required: true
+        type: string
+      frontend_source_sha:
+        required: true
+        type: string
+      frontend_run_id:
+        required: true
+        type: string
+      frontend_attempt:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -230,7 +246,32 @@ jobs:
       - name: Use repository npm version without lifecycle scripts
         run: npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
 
+      - name: Select trusted Main frontend artifact
+        id: frontend-transfer
+        env:
+          FRONTEND_PRODUCER_ARTIFACT_ID: ${{ inputs.frontend_artifact_id }}
+          FRONTEND_PRODUCER_ARCHIVE_SHA256: ${{ inputs.frontend_archive_sha256 }}
+          FRONTEND_PRODUCER_SOURCE_SHA: ${{ inputs.frontend_source_sha }}
+          FRONTEND_PRODUCER_RUN_ID: ${{ inputs.frontend_run_id }}
+          FRONTEND_PRODUCER_ATTEMPT: ${{ inputs.frontend_attempt }}
+        run: python3 -B scripts/ci/main_frontend_transfer.py select
+
+      - name: Download exact same-run frontend producer artifact
+        if: steps.frontend-transfer.outputs.mode == 'producer'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.frontend-transfer.outputs.artifact_id }}
+          digest-mismatch: error
+          path: ${{ runner.temp }}/main-build-artifacts
+
+      - name: Verify frontend producer archive before restore
+        if: steps.frontend-transfer.outputs.mode == 'producer'
+        env:
+          FRONTEND_ARCHIVE_SHA256: ${{ steps.frontend-transfer.outputs.archive_sha256 }}
+        run: python3 -B scripts/ci/main_frontend_transfer.py verify "$RUNNER_TEMP/main-build-artifacts/frontend-build-artifacts.tar"
+
       - name: Download main build artifacts
+        if: steps.frontend-transfer.outputs.mode == 'combined'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: main-build-artifacts
