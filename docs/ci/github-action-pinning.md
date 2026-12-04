@@ -47,6 +47,21 @@ A full SHA that is not the SHA currently approved in the allowlist is also rejec
 
 Repository-local Actions and reusable workflows (`./...`) are bound by the repository commit and do not require an external allowlist entry.
 
+### Parsed workflow structure
+
+The pin validator uses the repository's shared Ruby/Psych syntax tree to
+locate job-level and step-level action references, including quoted or
+decoded keys and flow-style mappings. The immutable SHA, exact allowlist
+path, version comment and privilege rules apply regardless of YAML spelling.
+Duplicate or ambiguous keys, aliases, merge keys and invalid job or step
+structures fail validation. Valid flow-style structures do not bypass pin
+validation; an action such as `actions/checkout@v7` remains invalid in a
+protected workflow. The parser does not evaluate workflow expressions or
+instantiate YAML objects.
+
+Keep reviewed action refs and their version comments on the same line.
+Ruby with Psych is required for validation.
+
 ## Enforcement
 
 `scripts/ci/github_action_pins.py` inventories every `uses:` reference under `.github/workflows/` and fails closed on:

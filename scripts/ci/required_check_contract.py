@@ -23,6 +23,14 @@ PENDING = {"queued", "in_progress", "pending"}
 REJECTED = {"failure", "timed_out", "action_required", "cancelled", "skipped", "neutral", "stale", "error"}
 MAX_PREREQUISITE_ERRORS = 100
 RUN_URL = re.compile(r"/actions/runs/(?P<id>\d+)(?:/|$)")
+# These long-running PR consumers must run after a failed producer, but must
+# stop when their workflow is cancelled. Routed, short aggregates still use
+# always() so that missing/failed prerequisite evidence is explicitly rejected.
+CANCELLABLE_PR_CONSUMERS = {
+    "build-test": ("dotnet-build", "Require successful build producer"),
+    "frontend-test": ("frontend-build", "Require successful frontend producer"),
+    "security-scan": ("dotnet-build", "Require successful build producer"),
+}
 
 
 def _load(path: Path, label: str) -> Any:
@@ -425,6 +433,63 @@ def _prerequisite_chain_errors(
     return errors
 
 
+def _cancellable_consumer_guard(block: dict[str, Any], job: str) -> bool:
+    """Require the reviewed first-step producer refusal and boolean route checks."""
+    steps = block.get("steps")
+    if not isinstance(steps, list) or not steps:
+        return False
+    try:
+        first = _workflow_mapping(steps[0], "producer admission step")
+    except ValueError:
+        return False
+    expected = {
+        "build-test": {
+            "name": "Require successful build producer",
+            "shell": "bash",
+            "env": {
+                "BASH_ENV": "/dev/null",
+                "PRODUCER_RESULT": "${{ needs.dotnet-build.result }}",
+                "ROUTE_BACKEND": "${{ needs.dotnet-build.outputs.backend }}",
+                "ROUTE_BACKEND_EF": "${{ needs.dotnet-build.outputs.backend_ef }}",
+                "ROUTE_BACKEND_TESTS": "${{ needs.dotnet-build.outputs.backend_tests }}"
+            },
+            "run": "set -euo pipefail\ntest \"$PRODUCER_RESULT\" = success\nfor route_key in ROUTE_BACKEND ROUTE_BACKEND_EF ROUTE_BACKEND_TESTS; do\n  case \"${!route_key}\" in\n    true|false) ;;\n    *) echo \"::error::Missing or invalid boolean route output: $route_key\"; exit 1 ;;\n  esac\ndone\n"
+        },
+        "frontend-test": {
+            "name": "Require successful frontend producer",
+            "shell": "bash",
+            "env": {
+                "BASH_ENV": "/dev/null",
+                "PRODUCER_RESULT": "${{ needs.frontend-build.result }}",
+                "ROUTE_FRONTEND": "${{ needs.frontend-build.outputs.frontend }}",
+                "ROUTE_FRONTEND_BUILD": "${{ needs.frontend-build.outputs.frontend_build }}",
+                "ROUTE_FRONTEND_UNIT": "${{ needs.frontend-build.outputs.frontend_unit }}",
+                "ROUTE_FRONTEND_ARCHITECTURE": "${{ needs.frontend-build.outputs.frontend_architecture }}",
+                "ROUTE_FRONTEND_LICENSE_GUARD": "${{ needs.frontend-build.outputs.frontend_license_guard }}",
+                "ROUTE_FRONTEND_STORYBOOK": "${{ needs.frontend-build.outputs.frontend_storybook }}",
+                "ROUTE_FRONTEND_PLAYWRIGHT": "${{ needs.frontend-build.outputs.frontend_playwright }}"
+            },
+            "run": "set -euo pipefail\ntest \"$PRODUCER_RESULT\" = success\nfor route_key in ROUTE_FRONTEND ROUTE_FRONTEND_BUILD ROUTE_FRONTEND_UNIT \\\n  ROUTE_FRONTEND_ARCHITECTURE ROUTE_FRONTEND_LICENSE_GUARD \\\n  ROUTE_FRONTEND_STORYBOOK ROUTE_FRONTEND_PLAYWRIGHT; do\n  case \"${!route_key}\" in\n    true|false) ;;\n    *) echo \"::error::Missing or invalid boolean route output: $route_key\"; exit 1 ;;\n  esac\ndone\n"
+        },
+        "security-scan": {
+            "name": "Require successful build producer",
+            "shell": "bash",
+            "env": {
+                "BASH_ENV": "/dev/null",
+                "PRODUCER_RESULT": "${{ needs.dotnet-build.result }}",
+                "ROUTE_SECURITY": "${{ needs.dotnet-build.outputs.security }}",
+                "ROUTE_SECURITY_DOTNET": "${{ needs.dotnet-build.outputs.security_dotnet }}",
+                "ROUTE_SECURITY_COMPOSE": "${{ needs.dotnet-build.outputs.security_compose }}",
+                "ROUTE_SECURITY_IMAGE": "${{ needs.dotnet-build.outputs.security_image }}",
+                "ROUTE_AVMIG_CONTRACT": "${{ needs.dotnet-build.outputs.avmig_contract }}",
+                "ROUTE_AVMIG_SELFTESTS": "${{ needs.dotnet-build.outputs.avmig_selftests }}"
+            },
+            "run": "set -euo pipefail\ntest \"$PRODUCER_RESULT\" = success\nfor route_key in ROUTE_SECURITY ROUTE_SECURITY_DOTNET ROUTE_SECURITY_COMPOSE \\\n  ROUTE_SECURITY_IMAGE ROUTE_AVMIG_CONTRACT ROUTE_AVMIG_SELFTESTS; do\n  case \"${!route_key}\" in\n    true|false) ;;\n    *) echo \"::error::Missing or invalid boolean route output: $route_key\"; exit 1 ;;\n  esac\ndone\n"
+        }
+    }
+    return first == expected[job]
+
+
 def required_check_errors(relative: str, text: str, registry: dict[str, Any] | None = None) -> list[str]:
     registry = registry or load_required_check_registry()
     entries = [c for c in expanded_checks(registry) if c["workflow"] == relative]
@@ -451,8 +516,15 @@ def required_check_errors(relative: str, text: str, registry: dict[str, Any] | N
                 errors.append(f"{relative}: required check job '{item['job']}' must keep name {item['context']!r}")
             condition = block.get("if")
             unconditional = ("always()", "${{ always() }}")
-            if "if" in block and condition not in unconditional:
+            cancellable = (
+                relative == ".github/workflows/ci.yml"
+                and item["job"] in CANCELLABLE_PR_CONSUMERS
+                and condition == "${{ !cancelled() }}"
+            )
+            if "if" in block and condition not in unconditional and not cancellable:
                 errors.append(f"{relative}: required check job '{item['job']}' must not use job-level if")
+            if cancellable and not _cancellable_consumer_guard(block, item["job"]):
+                errors.append(f"{relative}: cancellable consumer '{item['job']}' must retain its first-step producer refusal")
             conditional = item.get("conditional_prerequisites", {})
             if conditional and condition not in unconditional:
                 errors.append(f"{relative}: routed aggregate must use always() to reject failed/cancelled/missing prerequisites")

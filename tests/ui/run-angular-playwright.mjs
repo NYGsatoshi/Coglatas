@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { staticPlaywrightWorkerArgs } from './static-playwright-workers.mjs';
+import { staticPlaywrightShardArgs } from './static-playwright-shard.mjs';
 import { assertStaticEvidenceInvocation, runWithExecutionEvidence, staticSuiteFiles } from './frontend-execution-evidence.mjs';
 
 const port = Number(process.env.PLAYWRIGHT_PORT ?? 4173);
@@ -16,6 +18,9 @@ const playwrightArgs = process.argv.slice(2);
 const evidenceEnabled = process.env.COGLATAS_FRONTEND_EXECUTION_EVIDENCE === '1';
 if (evidenceEnabled) {
   assertStaticEvidenceInvocation(process.env, playwrightArgs);
+  if (process.env.COGLATAS_STATIC_PLAYWRIGHT_SHARD || (process.env.COGLATAS_STATIC_PLAYWRIGHT_SHARD_AUTH || '0') !== '0') {
+    throw new Error('Frontend execution evidence requires the complete static suite.');
+  }
   if (distRoot !== path.resolve('frontend/dist/coglatas-web')) {
     throw new Error('Frontend execution evidence requires the standard static build directory.');
   }
@@ -30,8 +35,12 @@ try {
     'tests/ui/student-council-pilot-helpers.node-test.mjs',
     'tests/ui/group-keyboard-observation.node-test.mjs',
     'tests/ui/search-drawer-observation.node-test.mjs',
+    'tests/ui/image-keyboard-observation.node-test.mjs',
     'tests/ui/public-https-golden-path-helpers.node-test.mjs',
-    'tests/ui/student-council-pilot-origin-guard.node-test.mjs'
+    'tests/ui/student-council-pilot-origin-guard.node-test.mjs',
+    'tests/ui/static-playwright-workers.node-test.mjs',
+    'tests/ui/static-playwright-shard.node-test.mjs',
+    'tests/ui/settled-scroll-position.node-test.mjs'
   ]);
   if (helperExitCode !== 0) {
     throw new Error(`Angular Playwright helper tests failed with exit code ${helperExitCode}.`);
@@ -58,7 +67,13 @@ process.exit(exitCode);
 function runPlaywright(phase = 'execution', environment = process.env) {
   return new Promise((resolve) => {
     const discoveryArgs = phase === 'discovery' ? ['--list', `--reporter=${evidenceReporter}`] : [];
-    const child = spawn(process.execPath, [playwrightCli, 'test', ...staticSuiteFiles, ...playwrightArgs, ...discoveryArgs], {
+    // CLI override applies only to the exact full static, prebuilt CI suite.
+    // The canonical config keeps workers: 1 for all other test entrypoints.
+    const child = spawn(process.execPath, [
+      playwrightCli, 'test', ...staticSuiteFiles, ...playwrightArgs, ...discoveryArgs,
+      ...(phase === 'execution' ? staticPlaywrightWorkerArgs(process.env, playwrightArgs) : []),
+      ...(phase === 'execution' && !evidenceEnabled ? staticPlaywrightShardArgs(process.env, playwrightArgs) : []),
+    ], {
       cwd: process.cwd(),
       env: { ...environment, PLAYWRIGHT_BASE_URL: baseURL },
       stdio: 'inherit'

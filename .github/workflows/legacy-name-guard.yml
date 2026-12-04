@@ -1,6 +1,8 @@
 name: LegacyNameGuard
 
 on:
+  # PR CI also audits the changed content; avoid a duplicate standalone run on
+  # every feature-branch push. Preserve PR, merge-queue, Main and security-integration coverage.
   pull_request:
   push:
     # Queue candidates have their own merge_group run for the exact same SHA.
