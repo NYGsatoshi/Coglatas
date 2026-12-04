@@ -44,6 +44,17 @@ GUARDS = {
 }
 
 
+SECURITY_BUILD_METADATA = {
+    "security_build_id": "${{ steps.publish-dotnet.outputs.artifact-id }}",
+    "security_build_digest": "${{ steps.publish-dotnet.outputs.artifact-digest }}",
+    "security_build_tar_digest": "${{ steps.security-build-receipt.outputs.security_tar_digest }}",
+    "security_build_source": "${{ steps.security-build-receipt.outputs.security_source }}",
+    "security_build_attempt": "${{ steps.security-build-receipt.outputs.security_attempt }}",
+    "security_build_sdk": "${{ steps.security-build-receipt.outputs.security_sdk }}",
+    "security_build_platform": "${{ steps.security-build-receipt.outputs.security_platform }}",
+}
+
+
 @lru_cache(maxsize=None)
 def workflow_jobs(relative: str) -> dict:
     return contract._jobs((ROOT / relative).read_text(encoding="utf-8"))
@@ -168,7 +179,61 @@ class ProducerGateTests(WorkflowBashTests):
                 consumed = set(re.findall(rf"needs\.{re.escape(producer)}\.outputs\.([a-z_]+)",
                                           json.dumps(job["steps"][1:])))
                 consumed -= {"backend_test_scope", "backend_test_filter"}
-                self.assertEqual(set(flags), consumed)
+                # Runtime admission consumes typed producer identity, not
+                # routing booleans. The exact inventory/bindings have their
+                # own fail-closed test below; unknown outputs still fail.
+                metadata = set(SECURITY_BUILD_METADATA) if context == "security-scan" else set()
+                self.assertEqual(set(flags) | metadata, consumed)
+
+    def test_security_metadata_is_bound_to_exact_producer_and_admission_steps(self) -> None:
+        jobs = workflow_jobs(CI)
+        producer = jobs["dotnet-build"]
+        self.assertEqual(
+            SECURITY_BUILD_METADATA,
+            {key: value for key, value in producer["outputs"].items() if key.startswith("security_build_")},
+        )
+        receipt = workflow_step(CI, "dotnet-build", "Record Security build input identity")
+        upload = workflow_step(CI, "dotnet-build", "Publish shared .NET build artifact")
+        self.assertEqual("security-build-receipt", receipt["id"])
+        self.assertEqual("steps.scope.outputs.built == 'true' && needs.changes.outputs.security_compose == 'true'",
+                         receipt["if"])
+        self.assertEqual("publish-dotnet", upload["id"])
+        self.assertEqual("steps.scope.outputs.built == 'true'", upload["if"])
+        for step in (receipt, upload):
+            self.assertNotIn("continue-on-error", step)
+        metadata_step = workflow_step(CI, "security-scan", "Bind exact same-run Security build producer")
+        download = workflow_step(CI, "security-scan", "Download exact same-run Security build")
+        restore = workflow_step(CI, "security-scan", "Admit Security build and prepare prebuilt image context")
+        self.assertEqual({
+            "GH_TOKEN": "${{ github.token }}",
+            "PRODUCER_ARTIFACT_ID": "${{ needs.dotnet-build.outputs.security_build_id }}",
+            "PRODUCER_ATTEMPT": "${{ needs.dotnet-build.outputs.security_build_attempt }}",
+            "PRODUCER_ZIP_DIGEST": "${{ needs.dotnet-build.outputs.security_build_digest }}",
+            "PRODUCER_SOURCE": "${{ needs.dotnet-build.outputs.security_build_source }}",
+            "PRODUCER_SDK": "${{ needs.dotnet-build.outputs.security_build_sdk }}",
+            "PRODUCER_PLATFORM": "${{ needs.dotnet-build.outputs.security_build_platform }}",
+            "EVENT_HEAD": "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}",
+            "AVMIG_REQUIRED": "${{ needs.dotnet-build.outputs.avmig_contract }}",
+        }, metadata_step["env"])
+        self.assertEqual({
+            "PRODUCER_TAR_DIGEST": "${{ needs.dotnet-build.outputs.security_build_tar_digest }}",
+            "PRODUCER_SOURCE": "${{ needs.dotnet-build.outputs.security_build_source }}",
+        }, restore["env"])
+        self.assertEqual("${{ needs.dotnet-build.outputs.security_build_id }}", download["with"]["artifact-ids"])
+        self.assertEqual("error", download["with"]["digest-mismatch"])
+        self.assertIn('python3 -B scripts/ci/pr_security_build_evidence.py metadata "$metadata"',
+                      metadata_step["run"])
+        self.assertEqual('python3 -B scripts/ci/pr_security_build_evidence.py restore "$RUNNER_TEMP/security-dotnet-build" "$RUNNER_TEMP/security-runtime-context"',
+                         restore["run"])
+        steps = jobs["security-scan"]["steps"]
+        for step in (metadata_step, download, restore):
+            self.assertEqual("needs.dotnet-build.outputs.security_compose == 'true'", step["if"])
+            self.assertNotIn("continue-on-error", step)
+        self.assertLess(steps.index(metadata_step), steps.index(download))
+        self.assertLess(steps.index(download), steps.index(restore))
+        for step in steps:
+            if step not in (metadata_step, download, restore):
+                self.assertNotRegex(json.dumps(step), r"needs\.dotnet-build\.outputs\.security_build_")
 
 
 class FunctionalGateTests(WorkflowBashTests):

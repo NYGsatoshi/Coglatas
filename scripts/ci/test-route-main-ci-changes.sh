@@ -266,6 +266,22 @@ assert_eq true "$(value_of "$output" security_compose)" "security harness compos
 assert_eq true "$(value_of "$output" avmig_contract)" "security harness same-revision OpenAPI producer"
 assert_eq false "$(value_of "$output" security_dotnet)" "security harness dependency scan"
 
+# Changes to the reused image or its admission contract must run live Security.
+for security_input in infra/docker/security-runtime-prebuilt.Dockerfile \
+  scripts/ci/pr_security_build_evidence.py scripts/ci/test-pr-security-build-evidence.py; do
+  slug="${security_input//\//-}"
+  repo="$tmp_root/mq06-${slug//./-}"
+  init_repo "$repo"
+  printf 'base\n' > "$repo/README.md"
+  base="$(commit_all "$repo" base)"
+  mkdir -p "$(dirname "$repo/$security_input")"
+  printf 'changed\n' > "$repo/$security_input"
+  head="$(commit_all "$repo" head)"
+  output="$(route_repo "$repo" "$base" "$head")"
+  assert_eq true "$(value_of "$output" security_compose)" "MQ-06 runtime route $security_input"
+  assert_eq true "$(value_of "$output" avmig_contract)" "MQ-06 producer route $security_input"
+done
+
 # AV-MIG contract verification depends on the effective .NET SDK/build
 # configuration as well as source files. Each of these inputs must route the
 # client-independent contract gate even when it is the only changed file.
