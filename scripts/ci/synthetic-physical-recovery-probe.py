@@ -51,6 +51,13 @@ def run(args: list[str], *, data: bytes | None = None, expected: int = 0,
 
 
 DOCKER = ["docker", "--host=unix:///var/run/docker.sock"]
+# Mask the Docker socket (/var/run is a symlink to /run on the hosted runner) inside a private
+# mount namespace, then drop every capability and set no_new_privs before executing the command.
+APPLICATION_ISOLATION = [
+    "unshare", "--user", "--map-root-user", "--mount", "--", "sh", "-c",
+    ('mount --bind /dev/null /run/docker.sock && exec setpriv --no-new-privs '
+     + '--bounding-set=-all --inh-caps=-all "$@"'), "sh",
+]
 
 
 def docker(*args: str, data: bytes | None = None) -> bytes:
@@ -202,7 +209,11 @@ class SyntheticApplication:
         environment.pop("BootstrapAdmin__Email", None)
         dll = self.root / "src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll"
         self.log = (self.evidence / (phase + "-application.log")).open("wb")
-        self.process = subprocess.Popen(["dotnet", str(dll)], env=environment,
+        # The pull-request-built application is untrusted. Run it in a private user and mount
+        # namespace in which the runner's root-capable Docker socket is masked and all
+        # capabilities and privilege escalation are removed. The wrapper fails closed: if
+        # the namespace cannot be created, the application does not start.
+        self.process = subprocess.Popen(APPLICATION_ISOLATION + ["dotnet", str(dll)], env=environment,
                                         cwd=self.root / "src/Coglatas.Web", stdout=self.log, stderr=self.log)
         # A bounded 90-second startup window is stricter than security runtime's
         # existing 90 x 2-second budget and Functional's 240-second setup budget.
