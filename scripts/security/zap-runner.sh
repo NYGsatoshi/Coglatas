@@ -151,15 +151,42 @@ security_zap_redact_stream() {
   security_scan_redact_stream | python3 -c '
 import json
 import os
+import re
 import sys
+from urllib.parse import unquote, unquote_plus
 text = sys.stdin.read()
 raw = os.environ.get("COGLATAS_SECURITY_ZAP_FORBIDDEN_VALUES", "")
 values = json.loads(raw) if raw else []
 if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
     raise SystemExit("COGLATAS_SECURITY_ZAP_FORBIDDEN_VALUES must be a JSON array of strings")
+values = [value for value in values if value]
+max_layers = 16
+def layers(token):
+    found = [token]
+    for decoder in (unquote, unquote_plus):
+        current = token
+        for _ in range(max_layers):
+            decoded = decoder(current)
+            if decoded == current:
+                break
+            found.append(decoded)
+            current = decoded
+        else:
+            if decoder(current) != current:
+                return None
+    return found
+def redact_encoded(match):
+    token = match.group(0)
+    decoded_layers = layers(token)
+    if decoded_layers is None:
+        return "[REDACTED]"
+    for value in values:
+        if any(value in layer for layer in decoded_layers):
+            return "[REDACTED]"
+    return token
+text = re.sub(r"[^\s\x22\x27<>]*%[0-9A-Fa-f]{2}[^\s\x22\x27<>]*", redact_encoded, text)
 for value in values:
-    if value:
-        text = text.replace(value, "[REDACTED]")
+    text = text.replace(value, "[REDACTED]")
 sys.stdout.write(text)
 ' || return 1
   return 0
