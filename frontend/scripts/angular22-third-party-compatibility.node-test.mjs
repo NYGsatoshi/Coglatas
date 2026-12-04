@@ -23,9 +23,9 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
   qualifiedJsdomRanges = Object.freeze({ '30.1.3': '^30.1.3', '31.0.0': '^31.0.0', '31.0.1': '^31.0.0' }),
   expectedDevDependencies = {
     '@angular-devkit/build-angular': '22.3.0',
-    '@storybook/angular': '10.6.7',
+    '@storybook/angular': '11.0.2',
     jsdom: '30.1.3',
-    storybook: '10.6.7',
+    storybook: '11.0.2',
     vitest: '5.1.1',
   },
   packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -75,8 +75,8 @@ void test('keeps the reviewed Angular 22 third-party versions pinned in manifest
 });
 
 
-test('keeps the coordinated Storybook 10.6.7 dependency graph pinned in both workspaces', () => {
-  const version = '10.6.7';
+test('keeps the coordinated Storybook 11.0.2 dependency graph pinned in both workspaces', () => {
+  const version = '11.0.2';
   const core = ['storybook', '@storybook/angular'];
   const addons = ['@storybook/addon-a11y', '@storybook/addon-docs', '@storybook/addon-onboarding'];
   for (const [workspace, manifest, lockfile, direct] of [
@@ -99,9 +99,19 @@ test('keeps the coordinated Storybook 10.6.7 dependency graph pinned in both wor
     assert.equal(lockfile.packages['node_modules/@storybook/builder-webpack5'].dependencies['@storybook/core-webpack'],
       version, `${workspace}: webpack core dependency`);
   }
-  assert.equal(coglatasPackageLock.packages['node_modules/@storybook/addon-docs']
-    .dependencies['@storybook/react-dom-shim'], version);
-  assert.equal(coglatasPackageLock.packages['node_modules/@storybook/react-dom-shim']?.version, version);
+  // Storybook 11 Docs uses React and React DOM directly instead of the v10 shim.
+  const docs = coglatasPackageLock.packages['node_modules/@storybook/addon-docs'];
+  assert.equal(docs.dependencies['react'], '^18.0.0 || ^19.0.0');
+  assert.equal(docs.dependencies['react-dom'], '^18.0.0 || ^19.0.0');
+  assert.equal(Object.hasOwn(docs.dependencies, '@storybook/react-dom-shim'), false);
+  assert.equal(Object.keys(coglatasPackageLock.packages).some(
+    (name) => name.endsWith('/@storybook/react-dom-shim')), false);
+  const react = coglatasPackageLock.packages['node_modules/react'];
+  const reactDom = coglatasPackageLock.packages['node_modules/react-dom'];
+  assert.match(react?.version ?? '', /^(18|19)\.\d+\.\d+$/u);
+  assert.equal(reactDom?.version, react.version);
+  assert.match(react?.integrity ?? '', /^sha512-/u);
+  assert.match(reactDom?.integrity ?? '', /^sha512-/u);
 });
 
 void test('retains one explicitly qualified jsdom version across both Angular workspaces', () => {
