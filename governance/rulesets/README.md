@@ -75,3 +75,12 @@ check results on the generated merge-group SHA. Once they pass, GitHub can merge
 that PR automatically. To suspend the queue, disable only **Coglatas main merge
 queue** in Settings. Leaving it disabled also prevents the installer from
 silently reactivating it.
+
+
+### MQ-07: measured single-field trial (planning only)
+
+The observed live settings may differ from the bootstrap file. Do not use
+`--apply` to reconcile drift; the bootstrap's refusal remains unchanged.
+See [the offline trial planner runbook](../../docs/ci/merge-queue-trial-plan.md).
+The planner does not contact GitHub or modify a ruleset. Current live
+configuration is retained pending an independently reviewed measured decision.
