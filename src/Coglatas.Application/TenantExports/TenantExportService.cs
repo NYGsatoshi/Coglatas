@@ -36,6 +36,15 @@ public sealed class TenantExportService(
             return Result<TenantExportFileResponse>.Failure("Tenant not found.");
         }
 
+        // Bound concurrent in-memory exports per tenant and per process before any
+        // job row is persisted or any tenant data is materialized.
+        using var admission = TenantExportAdmission.TryAcquire(tenantId);
+        if (admission is null)
+        {
+            return Result<TenantExportFileResponse>.Failure(
+                "A tenant export is already in progress. Retry later.");
+        }
+
         var exportJob = new ExportJob
         {
             TenantId = tenantId,
