@@ -12,6 +12,7 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 from merge_queue_metrics import analyze, render_markdown
+from merge_queue_monitoring import assess
 
 
 FIXTURES = Path(__file__).with_name("fixtures") / "merge-queue"
@@ -738,6 +739,442 @@ class CliReplayTests(unittest.TestCase):
             result, json_path, _ = self.replay(directory, source, "conflict")
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertFalse(json.loads(json_path.read_text())["coverage"]["complete"])
+
+
+
+class MonitoringReplayTests(unittest.TestCase):
+    def test_healthy_and_empty_replay(self):
+        healthy = assess(fixture())
+        self.assertEqual(healthy["status"], "observed_green_before_landing")
+        self.assertEqual(len(healthy["landings"][0]["checks"]), 6)
+        self.assertEqual(assess(fixture("empty"))["status"], "no_landing_observed")
+
+    def test_failed_required_check_and_landing_remain_visible(self):
+        snapshot = fixture()
+        snapshot["runs"][0]["conclusion"] = "failure"
+        snapshot["jobs"][2]["conclusion"] = "failure"
+        snapshot["check_runs"][2]["conclusion"] = "failure"
+        original = copy.deepcopy(snapshot)
+        result = assess(snapshot)
+        self.assertEqual(result["status"], "observed_non_green_landing")
+        self.assertEqual(result["landings"][0]["landed_sha"], GROUP_SHA)
+        self.assertEqual(result, assess(snapshot))
+        self.assertEqual(snapshot, original)
+
+    def test_failure_before_landing_cannot_reuse_first_green(self):
+        snapshot = fixture()
+        add_rerun(snapshot, conclusion="failure", start="04:01:11", end="04:01:19")
+        self.assertEqual(find_group(analyze(snapshot))["first_green_at"], "2026-12-01T04:01:10Z")
+        self.assertEqual(assess(snapshot)["status"], "observed_non_green_landing")
+
+    def test_failure_after_landing_does_not_rewrite_past_evidence(self):
+        snapshot = fixture()
+        add_rerun(snapshot, conclusion="failure")
+        self.assertEqual(find_group(analyze(snapshot))["status"], "failed")
+        self.assertEqual(assess(snapshot)["status"], "observed_green_before_landing")
+
+    def test_missing_or_wrong_producer_remains_an_investigation(self):
+        for mismatch in ("missing", "app", "sha"):
+            with self.subTest(mismatch=mismatch):
+                snapshot = fixture()
+                if mismatch == "missing":
+                    snapshot["check_runs"].pop(0)
+                elif mismatch == "app":
+                    snapshot["check_runs"][0]["app"]["id"] = 1
+                else:
+                    snapshot["check_runs"][0]["head_sha"] = "f" * 40
+                self.assertEqual(assess(snapshot)["status"], "investigation_required")
+
+    def test_equal_timestamps_do_not_prove_ordering(self):
+        snapshot = fixture()
+        snapshot["jobs"][-1]["completed_at"] = snapshot["pull_requests"][0]["merged_at"]
+        snapshot["check_runs"][-1]["completed_at"] = snapshot["pull_requests"][0]["merged_at"]
+        self.assertEqual(assess(snapshot)["status"], "investigation_required")
+
+    def test_different_landed_sha_remains_unattributed(self):
+        snapshot = fixture()
+        snapshot["pull_requests"][0]["merge_commit_sha"] = "d" * 40
+        snapshot["timeline"][2]["commit_id"] = "d" * 40
+        self.assertEqual(assess(snapshot)["status"], "investigation_required")
+
+    def test_incomplete_empty_capture_is_not_healthy(self):
+        snapshot = fixture("empty")
+        snapshot["coverage"].update(complete=False, errors=[{"endpoint": "actions/runs", "status": 403}])
+        self.assertEqual(assess(snapshot)["status"], "investigation_required")
+
+    def test_cli_reports_distinct_incident_and_empty_exit_codes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "incident.json"
+            snapshot = fixture()
+            snapshot["runs"][0]["conclusion"] = "failure"
+            snapshot["jobs"][2]["conclusion"] = "failure"
+            snapshot["check_runs"][2]["conclusion"] = "failure"
+            source.write_text(json.dumps(snapshot), encoding="utf-8")
+            entrypoint = Path(__file__).with_name("merge_queue_monitoring.py")
+            for path, code, state in (
+                (FIXTURES / "landed.json", 0, "observed_green_before_landing"),
+                (FIXTURES / "empty.json", 0, "no_landing_observed"),
+                (source, 3, "observed_non_green_landing"),
+            ):
+                with self.subTest(state=state):
+                    result = subprocess.run(
+                        [sys.executable, "-B", str(entrypoint), "--capture", str(path)],
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertEqual(json.loads(result.stdout)["status"], state)
+
+
+    def test_candidate_execution_preserves_landing_and_other_group_cost(self):
+        snapshot = fixture()
+        alternate = copy.deepcopy(snapshot["runs"][0])
+        alternate.update(id=900, head_sha="d" * 40,
+                         head_branch=alternate["head_branch"].replace("pr-11-", "pr-99-"))
+        snapshot["runs"].append(alternate)
+        job = copy.deepcopy(snapshot["jobs"][0])
+        job.update(id=1900, run_id=900, head_sha="d" * 40,
+                   completed_at="2026-12-01T04:01:10Z")
+        snapshot["jobs"].append(job)
+        # Same SHA on a Main push is separate work, not another group cost.
+        add_execution(snapshot, job_id=5000, event="push",
+                      start="2026-12-01T04:02:00Z", end="2026-12-01T04:03:00Z")
+        snapshot["runs"][-1]["head_sha"] = GROUP_SHA
+        snapshot["jobs"][-1]["head_sha"] = GROUP_SHA
+        result = assess(snapshot)["candidate_execution"]
+        self.assertTrue(result["binding_complete"])
+        self.assertTrue(result["reconciles_collector_group_total"])
+        self.assertEqual(result["collector_group_execution_minutes"], 2)
+        self.assertEqual(result["by_attribution"]["exact_landing_observed"],
+                         {"candidates": 1, "completed_execution_minutes": 1})
+        self.assertEqual(result["by_attribution"]["no_exact_landing_observed"],
+                         {"candidates": 1, "completed_execution_minutes": 1})
+
+    def test_candidate_execution_deduplicates_repeated_pages_and_preserves_retries(self):
+        snapshot = fixture()
+        add_rerun(snapshot, conclusion="success")
+        for key in ("runs", "jobs", "check_runs", "pull_requests", "timeline", "commit_pulls"):
+            snapshot[key] += copy.deepcopy(snapshot[key])
+        result = assess(snapshot)["candidate_execution"]
+        self.assertTrue(result["binding_complete"])
+        self.assertEqual(result["bound_group_execution_minutes"], 1.5)
+        self.assertEqual(result["candidates"][0]["rerun_minutes"], 0.5)
+        self.assertEqual(result["candidates"][0]["counted_jobs"], 7)
+
+    def test_inherited_retry_jobs_are_not_counted_as_new_execution(self):
+        snapshot = fixture()
+        add_rerun(snapshot)
+        alias = copy.deepcopy(snapshot["jobs"][0])
+        alias.update(id=1200, run_attempt=2,
+                     html_url="https://github.com/example/merge-queue/actions/runs/100/job/1200",
+                     check_run_url="https://api.github.com/repos/example/merge-queue/check-runs/1200")
+        snapshot["jobs"].append(alias)
+        check = copy.deepcopy(snapshot["check_runs"][0])
+        check.update(id=1200, html_url=alias["html_url"], details_url=alias["html_url"])
+        snapshot["check_runs"].append(check)
+        original = copy.deepcopy(snapshot)
+        report = analyze(snapshot)
+        usage = report["runner_usage"]
+        self.assertEqual(usage["total_minutes"], 1.5)
+        self.assertEqual(usage["rerun_minutes"], 0.5)
+        self.assertEqual(usage["counted_jobs"], 7)
+        self.assertEqual(usage["inherited_job_aliases"], [{"job_id": 1200, "original_job_id": 1100}])
+        self.assertAlmostEqual(usage["inherited_minutes_excluded"], 10 / 60, places=6)
+        self.assertEqual(usage["unresolved_retry_job_ids"], [])
+        self.assertEqual(snapshot, original)
+        candidate = assess(snapshot)["candidate_execution"]
+        self.assertTrue(candidate["reconciles_collector_group_total"])
+        self.assertEqual(candidate["bound_group_execution_minutes"], 1.5)
+        self.assertEqual(candidate["candidates"][0]["inherited_job_aliases"], usage["inherited_job_aliases"])
+        snapshot["jobs"].reverse()
+        self.assertEqual(analyze(snapshot)["runner_usage"], usage)
+
+    def test_retry_execution_aliases_resolve_to_original_across_three_attempts(self):
+        snapshot = fixture()
+        add_rerun(snapshot)
+        first = copy.deepcopy(snapshot["jobs"][0])
+        first.update(id=1200, run_attempt=2)
+        second = copy.deepcopy(first)
+        second.update(id=1300, run_attempt=3)
+        third = copy.deepcopy(snapshot["runs"][-1])
+        third.update(run_attempt=3, run_started_at="2026-12-01T04:03:00Z",
+                     updated_at="2026-12-01T04:04:00Z")
+        snapshot["runs"].append(third)
+        snapshot["jobs"].extend([second, first])
+        usage = analyze(snapshot)["runner_usage"]
+        self.assertEqual(usage["inherited_job_aliases"], [
+            {"job_id": 1200, "original_job_id": 1100},
+            {"job_id": 1300, "original_job_id": 1100},
+        ])
+        self.assertEqual(usage["total_minutes"], 1.5)
+        self.assertEqual(usage["rerun_minutes"], 0.5)
+
+    def test_unmatched_retry_rows_cannot_qualify_complete_execution_accounting(self):
+        for mutation in ("step", "label", "status", "time", "missing-start", "wrong-source", "duplicate"):
+            with self.subTest(mutation=mutation):
+                snapshot = fixture()
+                add_rerun(snapshot)
+                alias = copy.deepcopy(snapshot["jobs"][0])
+                alias.update(id=1200, run_attempt=2)
+                snapshot["jobs"].append(alias)
+                if mutation == "step":
+                    alias["steps"][0]["name"] = "Different operation"
+                elif mutation == "label":
+                    alias["labels"] = ["different-runner"]
+                elif mutation == "status":
+                    alias["conclusion"] = "failure"
+                elif mutation == "time":
+                    alias["completed_at"] = "2026-12-01T04:01:30Z"
+                elif mutation == "missing-start":
+                    snapshot["runs"][-1].pop("run_started_at")
+                elif mutation == "wrong-source":
+                    alias["head_sha"] = "f" * 40
+                else:
+                    snapshot["jobs"].append(dict(alias, id=1201))
+                report = analyze(snapshot)
+                self.assertFalse(report["coverage"]["complete"])
+                self.assertTrue(report["runner_usage"]["unresolved_retry_job_ids"])
+                self.assertTrue(any("unresolved retry execution provenance" in error
+                                    for error in report["coverage"]["data_errors"]))
+                self.assertFalse(assess(snapshot)["candidate_execution"]["binding_complete"])
+
+    def test_matching_incomplete_retry_signatures_are_not_identity_proof(self):
+        for mutation in ("missing-name", "empty-name", "missing-labels", "empty-labels",
+                         "empty-label", "missing-steps", "empty-steps", "missing-number",
+                         "duplicate-number", "missing-step-name", "missing-step-result",
+                         "missing-step-start", "invalid-step-interval", "open-step"):
+            with self.subTest(mutation=mutation):
+                snapshot = fixture()
+                add_rerun(snapshot)
+                original = snapshot["jobs"][0]
+                if mutation == "missing-name":
+                    original.pop("name")
+                elif mutation == "empty-name":
+                    original["name"] = ""
+                elif mutation == "missing-labels":
+                    original.pop("labels")
+                elif mutation == "empty-labels":
+                    original["labels"] = []
+                elif mutation == "empty-label":
+                    original["labels"] = [""]
+                elif mutation == "missing-steps":
+                    original.pop("steps")
+                elif mutation == "empty-steps":
+                    original["steps"] = []
+                elif mutation == "missing-number":
+                    original["steps"][0].pop("number")
+                elif mutation == "duplicate-number":
+                    original["steps"].append(copy.deepcopy(original["steps"][0]))
+                elif mutation == "missing-step-name":
+                    original["steps"][0].pop("name")
+                elif mutation == "missing-step-result":
+                    original["steps"][0].pop("conclusion")
+                elif mutation == "missing-step-start":
+                    original["steps"][0].pop("started_at")
+                elif mutation == "invalid-step-interval":
+                    original["steps"][0]["completed_at"] = "2026-12-01T04:00:09Z"
+                else:
+                    original["steps"][0]["status"] = "in_progress"
+                alias = copy.deepcopy(original)
+                alias.update(id=1200, run_attempt=2)
+                snapshot["jobs"].append(alias)
+                report = analyze(snapshot)
+                self.assertFalse(report["coverage"]["complete"])
+                usage = report["runner_usage"]
+                self.assertEqual(usage["inherited_job_aliases"], [])
+                self.assertEqual(usage["unresolved_retry_job_ids"], [1200])
+                self.assertEqual(usage["inherited_minutes_excluded"], 0)
+                self.assertEqual(usage["rerun_minutes"], 0.5)
+                self.assertFalse(assess(snapshot)["candidate_execution"]["binding_complete"])
+
+    def test_candidate_execution_cannot_attribute_wrong_sha_or_missing_attempt(self):
+        for mutation in ("sha", "attempt"):
+            with self.subTest(mutation=mutation):
+                snapshot = fixture()
+                if mutation == "sha":
+                    snapshot["jobs"][0]["head_sha"] = "e" * 40
+                else:
+                    snapshot["jobs"][0]["run_attempt"] = 9
+                result = assess(snapshot)["candidate_execution"]
+                self.assertFalse(result["binding_complete"])
+                self.assertEqual(result["unbound_job_ids"], [1100])
+                self.assertEqual(result["by_attribution"]["exact_landing_observed"]["candidates"], 0)
+                self.assertEqual(result["by_attribution"]["unresolved"]["candidates"], 1)
+
+    def test_candidate_execution_partial_capture_remains_unresolved(self):
+        snapshot = fixture()
+        snapshot["coverage"].update(complete=False, errors=[{"endpoint": "actions/runs", "status": 403}])
+        result = assess(snapshot)["candidate_execution"]
+        self.assertFalse(result["binding_complete"])
+        self.assertEqual(result["bound_group_execution_minutes"], 1)
+        self.assertEqual(result["by_attribution"]["unresolved"]["completed_execution_minutes"], 1)
+
+    def test_candidate_execution_empty_and_incomplete_jobs_are_distinct(self):
+        result = assess(fixture("empty"))["candidate_execution"]
+        self.assertTrue(result["binding_complete"])
+        self.assertEqual(result["candidates"], [])
+        snapshot = fixture()
+        add_execution(snapshot, job_id=5100, event="merge_group",
+                      start="2026-12-01T04:59:30Z", end=None)
+        snapshot["runs"][-1]["head_branch"] = snapshot["runs"][0]["head_branch"]
+        snapshot["runs"][-1]["head_sha"] = GROUP_SHA
+        snapshot["jobs"][-1]["head_sha"] = GROUP_SHA
+        result = assess(snapshot)["candidate_execution"]
+        self.assertEqual(result["candidates"][0]["completed_execution_minutes"], 1)
+        self.assertEqual(result["candidates"][0]["incomplete_jobs"], 1)
+        self.assertEqual(result["candidates"][0]["incomplete_lower_bound_minutes"], 0.5)
+
+    def test_candidate_execution_is_window_clipped_and_does_not_infer_waste(self):
+        snapshot = fixture()
+        snapshot["window"]["to"] = "2026-12-01T04:00:35Z"
+        result = assess(snapshot)["candidate_execution"]
+        self.assertTrue(result["binding_complete"])
+        self.assertAlmostEqual(result["bound_group_execution_minutes"], 25 / 60, places=6)
+        self.assertEqual(result["candidates"][0]["attribution"], "no_exact_landing_observed")
+        self.assertIn("not proof", result["limitation"])
+
+
+class ObservedPartialRetryReplayTests(unittest.TestCase):
+    """Replay selected actual API listings, not a complete live queue capture."""
+
+    CASES = {
+        46874193900: ("main", 4398, 1213, 3322, 0),
+        46982883363: ("ci/mq05-observation-comparison", 2373, 920, 1182, 0),
+        47039876946: ("main", 4789, 0, 3700, 1),
+    }
+    DIRECTORY = Path(__file__).resolve().parents[2] / "docs/verification/merge-queue-retry-accounting"
+    START = "2026-12-02T11:44:36Z"
+    # All completed executions used by the fixtures precede this cutoff.
+    # The Security retry was observed still running; do not invent an end time
+    # or assert an authenticated capture time for an elapsed lower bound.
+    END = "2026-12-03T09:07:01Z"
+
+    def read_case(self, run_id):
+        payload = json.loads((self.DIRECTORY / f"run-{run_id}.json").read_text(encoding="utf-8"))
+        self.assertEqual(payload["schema_version"], 1)
+        self.assertEqual(payload["scope"], "SELECTED_PR_CI_ATTEMPTS_ONLY")
+        self.assertEqual(payload["source_run_id"], run_id)
+        self.assertEqual(payload["repository"], "Coglatate/Coglatas")
+        self.assertEqual(len(payload["runs"]), 2)
+        self.assertEqual(len(payload["jobs"]), 34)
+        self.assertEqual(len({job["id"] for job in payload["jobs"]}), 34)
+        for attempt in (1, 2):
+            self.assertEqual(sum(job["run_attempt"] == attempt for job in payload["jobs"]), 17)
+        self.assertTrue(all(job["run_id"] == run_id for job in payload["jobs"]))
+        self.assertEqual(len({job["head_sha"] for job in payload["jobs"]}), 1)
+        return payload
+
+    def selected_snapshot(self, cases, branch):
+        snapshot = fixture("empty")
+        snapshot.update(repository="Coglatate/Coglatas", branch=branch,
+                        window={"from": self.START, "to": self.END},
+                        collector_revision="selected-pr-ci-attempt-replay", collected_at=None,
+                        runs=[run for case in cases for run in case["runs"]],
+                        jobs=[job for case in cases for job in case["jobs"]])
+        snapshot["coverage"] = {
+            "complete": True, "errors": [], "scan_from": self.START,
+            "boundary_note": "Complete selected run-attempt listings only; not repository-wide capture.",
+        }
+        return snapshot
+
+    def test_observed_partial_retries_count_only_real_execution(self):
+        for run_id, (branch, initial, retry, duplicates, incomplete) in self.CASES.items():
+            with self.subTest(run_id=run_id):
+                case = self.read_case(run_id)
+                self.assertEqual(case["base"], branch)
+                expected = case["expected"]
+                self.assertEqual((expected["original_seconds"], expected["actual_rerun_seconds"],
+                                  expected["duplicate_seconds"]), (initial, retry, duplicates))
+                snapshot = self.selected_snapshot([case], branch)
+                original = copy.deepcopy(snapshot)
+                result = analyze(snapshot)
+                usage = result["runner_usage"]
+                self.assertTrue(result["coverage"]["complete"], result["coverage"]["data_errors"])
+                self.assertEqual(usage["inherited_job_aliases"], expected["aliases"])
+                self.assertEqual(len(usage["inherited_job_aliases"]), 16)
+                self.assertEqual(usage["unresolved_retry_job_ids"], [])
+                self.assertAlmostEqual(usage["total_minutes"], (initial + retry) / 60, places=6)
+                self.assertAlmostEqual(usage["rerun_minutes"], retry / 60, places=6)
+                self.assertAlmostEqual(usage["inherited_minutes_excluded"], duplicates / 60, places=6)
+                self.assertEqual(usage["counted_jobs"], 18 - incomplete)
+                self.assertEqual(usage["incomplete_jobs"], incomplete)
+                self.assertEqual(usage["incomplete_lower_bound_minutes"], 0)
+                self.assertEqual(snapshot, original)
+
+    def test_observed_main_scope_excludes_stacked_pr_and_keeps_real_retry(self):
+        cases = [self.read_case(run_id) for run_id in self.CASES]
+        snapshot = self.selected_snapshot(cases, "main")
+        report = analyze(snapshot)
+        usage = report["runner_usage"]
+        self.assertTrue(report["coverage"]["complete"], report["coverage"]["data_errors"])
+        self.assertAlmostEqual(usage["total_minutes"], 10400 / 60, places=6)
+        self.assertAlmostEqual(usage["rerun_minutes"], 1213 / 60, places=6)
+        self.assertAlmostEqual(usage["inherited_minutes_excluded"], 7022 / 60, places=6)
+        self.assertEqual(len(usage["inherited_job_aliases"]), 32)
+        self.assertEqual(usage["counted_jobs"], 35)
+        self.assertEqual(usage["excluded_jobs"], 34)
+        self.assertEqual(usage["incomplete_jobs"], 1)
+        self.assertEqual(usage["unresolved_retry_job_ids"], [])
+        self.assertIsNone(report["metrics"]["runner_minutes_per_landed_pr"])
+        self.assertIn("Inherited retry rows", render_markdown(report))
+        snapshot["jobs"].reverse()
+        self.assertEqual(analyze(snapshot)["runner_usage"], usage)
+
+    def test_observed_security_retry_completion_preserves_prior_capture_and_aliases(self):
+        cases = [self.read_case(run_id) for run_id in self.CASES]
+        original = copy.deepcopy(cases)
+        security = next(case for case in cases if case["source_run_id"] == 47039876946)
+        delta = json.loads((self.DIRECTORY / "run-47039876946-completed.json").read_text(encoding="utf-8"))
+        self.assertEqual(delta["schema_version"], 1)
+        self.assertEqual(delta["scope"], "COMPLETION_DELTA_FOR_SELECTED_PR_CI_ATTEMPT")
+        self.assertEqual(delta["source_run_id"], 47039876946)
+        self.assertEqual(delta["base_fixture_blob"], "2e2222832f8af97654ed1e63ea70231cadf84682")
+        self.assertEqual(delta["unchanged_attempt2_jobs"], 16)
+        self.assertEqual(delta["expected"], {
+            "actual_rerun_seconds": 1508, "completed_seconds": 6297, "duplicate_seconds": 3700,
+        })
+        before_run = security["runs"][1]
+        after_run = delta["run"]
+        self.assertEqual(before_run["status"], "in_progress")
+        self.assertEqual((after_run["status"], after_run["conclusion"]), ("completed", "success"))
+        stable_run_fields = set(before_run) - {"status", "conclusion", "updated_at"}
+        self.assertEqual({key: before_run[key] for key in stable_run_fields},
+                         {key: after_run[key] for key in stable_run_fields})
+        before_job = next(job for job in security["jobs"] if job["id"] == 144133335733)
+        after_job = delta["job"]
+        self.assertEqual((before_job["status"], before_job["completed_at"]), ("in_progress", None))
+        self.assertEqual((after_job["status"], after_job["conclusion"]), ("completed", "success"))
+        for key in ("id", "run_id", "run_attempt", "name", "head_sha", "started_at", "labels",
+                    "html_url", "check_run_url"):
+            self.assertEqual(before_job[key], after_job[key])
+        snapshot = self.selected_snapshot(cases, "main")
+        snapshot["window"]["to"] = "2026-12-03T09:26:47Z"
+        snapshot["runs"] = [after_run if run["id"] == 47039876946 and run["run_attempt"] == 2
+                            else run for run in snapshot["runs"]]
+        snapshot["jobs"] = [after_job if job["id"] == before_job["id"] else job
+                            for job in snapshot["jobs"]]
+        report = analyze(snapshot)
+        usage = report["runner_usage"]
+        self.assertTrue(report["coverage"]["complete"], report["coverage"]["data_errors"])
+        self.assertAlmostEqual(usage["total_minutes"], 11908 / 60, places=6)
+        self.assertAlmostEqual(usage["rerun_minutes"], 2721 / 60, places=6)
+        self.assertAlmostEqual(usage["inherited_minutes_excluded"], 7022 / 60, places=6)
+        self.assertEqual(len(usage["inherited_job_aliases"]), 32)
+        self.assertEqual(usage["counted_jobs"], 36)
+        self.assertEqual(usage["incomplete_jobs"], 0)
+        self.assertEqual(usage["unresolved_retry_job_ids"], [])
+        self.assertEqual(cases, original)
+
+    def test_observed_alias_with_changed_step_is_not_silently_excluded_as_verified(self):
+        case = self.read_case(46874193900)
+        alias_id = next(row["job_id"] for row in case["expected"]["aliases"]
+                        if next(job for job in case["jobs"] if job["id"] == row["job_id"])["steps"])
+        snapshot = self.selected_snapshot([case], "main")
+        alias = next(job for job in snapshot["jobs"] if job["id"] == alias_id)
+        alias["steps"][0]["name"] = "Synthetic different step"
+        report = analyze(snapshot)
+        self.assertFalse(report["coverage"]["complete"])
+        self.assertEqual(report["runner_usage"]["unresolved_retry_job_ids"], [alias_id])
+        self.assertEqual(len(report["runner_usage"]["inherited_job_aliases"]), 15)
 
 
 if __name__ == "__main__":
