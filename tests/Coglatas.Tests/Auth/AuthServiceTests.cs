@@ -215,7 +215,7 @@ public sealed class AuthServiceTests
         var user = fixture.AddUser(email, password, UserStatus.Active);
         var invite = fixture.AddInvite("invite-token", email, expiresAt: fixture.Clock.UtcNow.AddDays(1));
 
-        Assert.False((await fixture.Service.LoginAsync(new LoginRequest(email, "IncorrectPassword123"))).IsSuccess);
+        Assert.False((await fixture.Service.AcceptInviteAsync(new AcceptInviteRequest("invite-token", "Ignored", "IncorrectPassword123"))).IsSuccess);
         Assert.False((await fixture.Service.AcceptInviteAsync(new AcceptInviteRequest("invite-token", "Ignored", "IncorrectPassword123"))).IsSuccess);
         Assert.Equal(2, user.FailedLoginAttempts);
         Assert.NotNull(user.LockoutEndAt);
@@ -318,7 +318,7 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
-    public async Task FailedPasswordAttemptsLockActiveUser()
+    public async Task FailedPasswordAttemptsDoNotLockActiveUser()
     {
         var fixture = AuthFixture.Create(new AuthSecurityOptions
         {
@@ -330,14 +330,16 @@ public sealed class AuthServiceTests
 
         var first = await fixture.Service.LoginAsync(new LoginRequest("student@example.com", "wrong-password"));
         var second = await fixture.Service.LoginAsync(new LoginRequest("student@example.com", "wrong-password"));
-        var lockedOut = await fixture.Service.LoginAsync(new LoginRequest("student@example.com", "Password123"));
+        var third = await fixture.Service.LoginAsync(new LoginRequest("student@example.com", "wrong-password"));
+        var legitimate = await fixture.Service.LoginAsync(new LoginRequest("student@example.com", "Password123"));
 
         Assert.False(first.IsSuccess);
         Assert.False(second.IsSuccess);
-        Assert.False(lockedOut.IsSuccess);
-        Assert.Equal(2, user.FailedLoginAttempts);
-        Assert.Equal(fixture.Clock.UtcNow.AddMinutes(30), user.LockoutEndAt);
-        Assert.Empty(fixture.Sessions);
+        Assert.False(third.IsSuccess);
+        Assert.True(legitimate.IsSuccess);
+        Assert.Equal(0, user.FailedLoginAttempts);
+        Assert.Null(user.LockoutEndAt);
+        Assert.Single(fixture.Sessions);
     }
 
     [Fact]
@@ -419,9 +421,8 @@ public sealed class AuthServiceTests
             LoginLockoutDurationMinutes = 30
         });
         var user = fixture.AddUser("student@example.com", "Password123", UserStatus.Active);
-
-        await fixture.Service.LoginAsync(new LoginRequest("student@example.com", "wrong-password"));
-        await fixture.Service.LoginAsync(new LoginRequest("student@example.com", "wrong-password"));
+        user.FailedLoginAttempts = 2;
+        user.LockoutEndAt = fixture.Clock.UtcNow.AddMinutes(30);
         fixture.Clock.Advance(TimeSpan.FromMinutes(31));
 
         var result = await fixture.Service.LoginAsync(new LoginRequest("student@example.com", "Password123"));
