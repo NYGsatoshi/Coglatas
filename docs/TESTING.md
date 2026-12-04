@@ -102,6 +102,17 @@ When the variable is absent locally, they are explicitly reported as skipped at 
 when `CI=true` or `GITHUB_ACTIONS=true`, the missing variable is a test failure. This
 prevents an unconfigured PostgreSQL suite from being reported as a pass.
 
+The optional `COGLATAS_TEST_USE_MIGRATED_TEMPLATE=true` mode is for disposable
+PostgreSQL test servers only. Each test process owns one uniquely named migrated
+template and each scenario owns its separate database. The helper drops only its
+exact template on normal process exit using a bounded, non-pooled connection.
+Abrupt termination or database unavailability can prevent shutdown cleanup; discard
+the disposable test server/volume in that case. Do not enable template mode against
+a persistent/shared or production database. The default mode still creates and
+migrates a fresh database per scenario. The native .NET proof and SEC-17 lanes
+fail if a template survives test-host exit on their isolated PostgreSQL service;
+there is no prefix-based database deletion or suppression of cleanup failures.
+
 ### Conversation participant admission
 
 `ConversationAdmissionPostgreSqlTests` exercises actual migrated PostgreSQL

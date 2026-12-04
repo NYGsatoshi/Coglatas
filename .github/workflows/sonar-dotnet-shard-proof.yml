@@ -213,6 +213,18 @@ jobs:
       - name: Generate native baseline or shard coverage
         run: python3 -B scripts/ci/verify-sonar-dotnet-coverage.py shard-run --lane "$PROOF_LANE"
 
+      - name: Require no migrated templates after test host exits
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          remaining="$(docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U coglatas_ci -d coglatas_ci -Atc "SELECT count(*) FROM pg_catalog.pg_database WHERE starts_with(datname, 'coglatas_test_template_')")"
+          if [[ "$remaining" != "0" ]]; then
+            echo "::error::A process-owned PostgreSQL test template survived test host exit"
+            exit 1
+          fi
+
       - name: Record actual collector report layout
         if: always()
         shell: bash
