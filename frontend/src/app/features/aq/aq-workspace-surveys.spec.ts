@@ -4,11 +4,12 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { of, Subject } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
-import { AqApi } from './aq-api';
+import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi } from './aq-api';
 import { AqWorkspaceSurveys } from './aq-workspace-surveys';
 
 describe('AQ workspace survey forms', () => {
-  it('creates a workspace draft through the existing survey command without an event', () => {
+  it.each(['', AQ_PRESENTATION_FEEDBACK_TEMPLATE])(
+    'creates a Workspace survey draft without an Event for template version "%s"', template => {
     const read = vi.fn()
       .mockReturnValueOnce(of({ items: [] }))
       .mockReturnValueOnce(of({ items: [{ id: 'survey', title: 'A workspace survey' }] }));
@@ -29,11 +30,17 @@ describe('AQ workspace survey forms', () => {
     const input: HTMLInputElement = fixture.nativeElement.querySelector('input');
     input.value = '  A workspace survey  ';
     input.dispatchEvent(new Event('input'));
+    const select: HTMLSelectElement = fixture.nativeElement.querySelector('select');
+    select.value = template;
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
     fixture.nativeElement.querySelector('form').dispatchEvent(new Event('submit'));
     fixture.detectChanges();
 
     expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms',
-      { owner: { scopeType: 'workspace', scopeId: 'workspace' }, purpose: 'survey', title: 'A workspace survey' });
+      { owner: { scopeType: 'workspace', scopeId: 'workspace' }, purpose: 'survey', title: 'A workspace survey',
+        ...(template ? { standardTemplateVersion: template } : {}) });
+    expect(select.value).toBe('');
     expect(fixture.nativeElement.querySelector('li').textContent).toContain('A workspace survey');
     expect(read).toHaveBeenCalledTimes(2);
   });

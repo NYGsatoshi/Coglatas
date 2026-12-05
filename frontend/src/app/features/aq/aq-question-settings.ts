@@ -1,4 +1,5 @@
-import { Component, input, output } from '@angular/core';
+import { Component, computed, input, output } from '@angular/core';
+import type { AppLocale } from '../../core/i18n/i18n.service';
 import { SurveyField } from './aq-api';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 
@@ -40,6 +41,22 @@ const NUMERIC_SETTINGS: Partial<Record<SurveyField['type'], readonly NumericSett
     { key: 'minChoices', label: 'minimumChoices', integer: true },
     { key: 'maxChoices', label: 'maximumChoices', integer: true },
   ],
+};
+
+const ENGLISH_SETTINGS_COPY = {
+  questionSettings: 'Question settings',
+  required: 'Required',
+  constraintLabels: {
+    minimumLength: 'Minimum length',
+    maximumLength: 'Maximum length',
+    minimum: 'Minimum value',
+    maximum: 'Maximum value',
+    step: 'Step',
+    minimumDate: 'Earliest date',
+    maximumDate: 'Latest date',
+    minimumChoices: 'Minimum selections',
+    maximumChoices: 'Maximum selections',
+  },
 };
 
 function validInteger(value: number | undefined, minimum: number, maximum = 2_147_483_647): boolean {
@@ -89,26 +106,26 @@ export function validQuestionSettings(field: SurveyField): boolean {
   selector: 'app-aq-question-settings',
   template: `
     <details>
-      <summary>{{ copy.questionSettings }}</summary>
+      <summary>{{ copy().questionSettings }}</summary>
       <label>
         <input type="checkbox" [checked]="field().required" [disabled]="busy()"
           (change)="changed.emit({ key: 'required', value: $any($event.target).checked })">
-        {{ copy.required }}
+        {{ copy().required }}
       </label>
       @for (setting of numericSettings(); track setting.key) {
         <label>
-          {{ copy.constraintLabels[setting.label] }}
+          {{ copy().constraintLabels[setting.label] }}
           <input type="number" [attr.data-setting]="setting.key" [attr.step]="setting.integer ? 1 : 'any'"
             [value]="field().constraints?.[setting.key] ?? ''" [disabled]="busy()"
             (input)="setNumeric(setting.key, $any($event.target))">
         </label>
       }
       @if (field().type === 'date') {
-        <label>{{ copy.constraintLabels.minimumDate }}
+        <label>{{ copy().constraintLabels.minimumDate }}
           <input type="date" [value]="field().constraints?.minimumDate ?? ''" [disabled]="busy()"
             (input)="setDate('minimumDate', $any($event.target).value)">
         </label>
-        <label>{{ copy.constraintLabels.maximumDate }}
+        <label>{{ copy().constraintLabels.maximumDate }}
           <input type="date" [value]="field().constraints?.maximumDate ?? ''" [disabled]="busy()"
             (input)="setDate('maximumDate', $any($event.target).value)">
         </label>
@@ -135,7 +152,8 @@ export class AqQuestionSettings {
   readonly field = input.required<SurveyField>();
   readonly busy = input(false);
   readonly changed = output<AqQuestionSettingChange>();
-  protected readonly copy = AQ_WORKSPACE_COPY;
+  readonly language = input<AppLocale>('ja');
+  protected readonly copy = computed(() => this.language() === 'en' ? ENGLISH_SETTINGS_COPY : AQ_WORKSPACE_COPY);
 
   protected numericSettings(): readonly NumericSetting[] {
     return NUMERIC_SETTINGS[this.field().type] ?? [];

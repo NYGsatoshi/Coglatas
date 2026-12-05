@@ -7,6 +7,7 @@ if (!rawOrigin) {
 }
 
 const origin = new URL(rawOrigin);
+const suite = process.env.COGLATAS_AQ_BROWSER_SUITE;
 if (
   origin.protocol !== 'http:' ||
   origin.hostname !== '127.0.0.1' ||
@@ -20,8 +21,8 @@ if (
 
 export default defineConfig({
   testDir: '.',
-  testMatch: process.env.COGLATAS_AQ_BROWSER_SUITE === 'protected'
-    ? 'protected-feedback.spec.ts' : 'public-survey.spec.ts',
+  testMatch: suite === 'authoring' ? 'survey-authoring.spec.ts'
+    : suite === 'protected' ? 'protected-feedback.spec.ts' : 'public-survey.spec.ts',
   timeout: 45_000,
   workers: 1,
   forbidOnly: true,

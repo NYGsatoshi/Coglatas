@@ -4,17 +4,19 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
-import { AqApi, Page, aqSegment, surveyFormCreateBody } from './aq-api';
+import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, Page, aqSegment, surveyFormCreateBody } from './aq-api';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
 
 interface SurveySummary { id: string; title: string; versionNo?: number; canPublishFirstVersion?: boolean }
 
 const copy = {
   en: { back: 'Presentation event management', heading: 'Workspace survey forms', title: 'Survey title',
-    create: 'Create survey draft', loading: 'Loading…', error: 'The survey drafts could not be loaded or changed.',
+    create: 'Create survey draft', template: 'Form template', blank: 'Blank form',
+    standard: 'Standard templates', presentationFeedback: 'Presentation feedback', loading: 'Loading…', error: 'The survey drafts could not be loaded or changed.',
     edit: 'Edit draft', empty: 'No survey forms in this workspace.', more: 'Load more', retry: 'Reload', created: 'Survey draft created.', published: 'Survey version published.' },
   ja: { back: '発表イベントの運営', heading: 'ワークスペースのアンケート', title: 'アンケート名',
-    create: '下書きを作成', loading: '読み込み中…', error: 'アンケートを読み込めないか、変更できませんでした。',
+    create: '下書きを作成', template: 'フォームのテンプレート', blank: '空のフォーム',
+    standard: '標準テンプレート', presentationFeedback: '発表へのフィードバック', loading: '読み込み中…', error: 'アンケートを読み込めないか、変更できませんでした。',
     edit: '下書きを編集', empty: 'このワークスペースにはアンケートがありません。', more: 'さらに表示', retry: '再読み込み', created: '下書きを作成しました。', published: 'アンケートの版を公開しました。' },
 } as const;
 
@@ -40,6 +42,16 @@ const copy = {
         <form (submit)="create($event)">
           <label>{{ labels().title }}
             <input type="text" required maxlength="200" [value]="title()" (input)="title.set($any($event.target).value)">
+          </label>
+          <label>{{ labels().template }}
+            <select [value]="templateVersion()" [disabled]="busy()" (change)="templateVersion.set($any($event.target).value)">
+              <option value="">{{ labels().blank }}</option>
+              <optgroup [label]="labels().standard">
+                <option [value]="presentationFeedbackTemplate">
+                  {{ labels().presentationFeedback }}
+                </option>
+              </optgroup>
+            </select>
           </label>
           <button type="submit" [disabled]="busy()">{{ labels().create }}</button>
         </form>
@@ -74,6 +86,8 @@ export class AqWorkspaceSurveys {
   private revision = 0;
   protected readonly page = signal<Page<SurveySummary> | null>(null);
   protected readonly title = signal('');
+  protected readonly presentationFeedbackTemplate = AQ_PRESENTATION_FEEDBACK_TEMPLATE;
+  protected readonly templateVersion = signal('');
   protected readonly editing = signal<SurveySummary | null>(null);
   protected readonly busy = signal(false);
   protected readonly failed = signal(false);
@@ -87,6 +101,7 @@ export class AqWorkspaceSurveys {
       this.page.set(null);
       this.editing.set(null);
       this.title.set('');
+      this.templateVersion.set('');
       this.failed.set(false);
       this.created.set(false);
       this.publishedVersion.set(null);
@@ -131,11 +146,12 @@ export class AqWorkspaceSurveys {
     this.busy.set(true);
     this.failed.set(false);
     this.created.set(false);
-    this.api.command<{ id: string; versionNo: number }>('POST', 'forms', surveyFormCreateBody('workspace', scope, title))
+    this.api.command<{ id: string; versionNo: number }>('POST', 'forms', surveyFormCreateBody('workspace', scope, title, this.templateVersion()))
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: () => {
           if (!this.current(scope, revision)) return;
           this.title.set('');
+          this.templateVersion.set('');
           this.created.set(true);
           this.busy.set(false);
           this.load();

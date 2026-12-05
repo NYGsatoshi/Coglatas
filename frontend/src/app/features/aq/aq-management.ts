@@ -1,12 +1,12 @@
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
-import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
-import { DatePipe } from '@angular/common';
+import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, linkedSignal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
 import { catchError, distinctUntilChanged, firstValueFrom, forkJoin, map, Observable, of, switchMap } from 'rxjs';
-import { AqApi, ManageableEventCandidate, Page, SurveyField, SurveyLabelTranslations, aqSegment, surveyFormCreateBody } from './aq-api';
+import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, ManageableEventCandidate, Page, SurveyField, SurveyLabelTranslations, aqSegment, surveyFormCreateBody } from './aq-api';
 import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { createCryptographicUuid, createLocalOpaqueId } from '../../core/security/client-id';
@@ -15,6 +15,8 @@ import { AqParticipantEditor } from './aq-participant-editor';
 import { AQ_PARTICIPANT_COPY } from './aq-participant-copy';
 import { AQ_PRESENTATION_COPY } from './aq-presentation-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
+import { AqCommonQuestionRow } from './aq-common-question-row';
+import { updateLabelTranslation, updateQuestionLabelTranslation } from './aq-label-translations';
 import { AqDesignPreview } from './aq-design-preview';
 import { AqWorkspaceSurveyLink } from './aq-workspace-survey-link';
 import { aqBuiltInThemes, AqSurveyThemeStyle, type AqBuiltInTheme } from './aq-survey-theme';
@@ -27,6 +29,7 @@ import { AqReceptionCountdown } from './aq-reception-countdown';
 import { AqTargetReportCount } from './aq-target-report-count';
 import { formatReceptionTime, receptionInstant } from './aq-reception-time';
 import { AqQuestionSettingChange, AqQuestionSettings, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
+import { reordered, restoreReorderFocus } from './aq-reorder';
 
 type PresentationFeedback = 'presentationCreated' | 'presentationSaved' | 'presentationDuplicated'
   | 'presentationReloaded' | 'presentationInvalid' | 'presentationFailed';
@@ -157,20 +160,6 @@ function sameQuestion(previous: SurveyField, next: SurveyField): boolean {
     });
 }
 
-function reordered<T>(items: T[], from: number, destination: number): T[] {
-  if (from < 0 || destination < 0 || destination >= items.length || from === destination) return items;
-  const updated = [...items];
-  moveItemInArray(updated, from, destination);
-  return updated;
-}
-
-function updateLabelTranslation(translations: SurveyLabelTranslations | undefined, locale: AppLocale, label: string): SurveyLabelTranslations | undefined {
-  const updated = { ...translations };
-  if (label.trim()) updated[locale] = label;
-  else delete updated[locale];
-  return updated.ja == null && updated.en == null ? undefined : updated;
-}
-
 function utcDateTime(value: string): string {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return '';
@@ -236,7 +225,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AqDescriptionView, AqDesignPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, RouterLink],
+  imports: [AqCommonQuestionRow, AqDescriptionView, AqDesignPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })
@@ -301,6 +290,7 @@ export class AqManagement {
   protected readonly presentationConflict = signal(false);
   protected readonly projectId = signal('');
   protected readonly formTitle = signal('');
+  protected readonly presentationFeedbackTemplate = AQ_PRESENTATION_FEEDBACK_TEMPLATE;
   protected readonly standardTemplateVersion = signal('');
   protected readonly copyFormTitle = signal<string | null>(null);
   protected readonly loadedCommonVersionId = signal('');
@@ -1169,14 +1159,8 @@ export class AqManagement {
 
   protected translateField(key: string, locale: AppLocale, label: string): void {
     if (this.busy()) return;
-    this.updateQuestions(fields => fields.map(field => {
-      if (field.fieldKey !== key) return field;
-      const constraints = { ...field.constraints };
-      const translated = updateLabelTranslation(constraints.labelTranslations, locale, label);
-      if (translated) constraints.labelTranslations = translated;
-      else delete constraints.labelTranslations;
-      return { ...field, constraints: Object.keys(constraints).length ? constraints : undefined };
-    }));
+    this.updateQuestions(fields => fields.map(field =>
+      field.fieldKey === key ? updateQuestionLabelTranslation(field, locale, label) : field));
   }
 
   protected setChoiceOrder(key: string, enabled: boolean): void {
@@ -1243,7 +1227,7 @@ export class AqManagement {
       const index = options.findIndex(option => option.optionKey === optionKey);
       return reordered(options, index, index + offset);
     });
-    this.restoreReorderFocus(trigger, opposite);
+    restoreReorderFocus(trigger, opposite, this.injector);
   }
 
   protected dropOption(fieldKey: string,
@@ -1274,19 +1258,7 @@ export class AqManagement {
       const index = items.findIndex(item => item.fieldKey === key);
       return reordered(items, index, index + offset);
     });
-    this.restoreReorderFocus(trigger, opposite);
-  }
-
-  private restoreReorderFocus(trigger: HTMLButtonElement, opposite: HTMLButtonElement): void {
-    const document = trigger.ownerDocument;
-    if (document.activeElement !== trigger) return;
-    afterNextRender(() => {
-      const destination = trigger.disabled ? opposite : trigger;
-      if (destination.isConnected && !destination.disabled &&
-          (document.activeElement === trigger || document.activeElement === document.body)) {
-        destination.focus();
-      }
-    }, { injector: this.injector });
+    restoreReorderFocus(trigger, opposite, this.injector);
   }
 
   protected dropField(event: CdkDragDrop<SurveyField[], SurveyField[], string>): void {

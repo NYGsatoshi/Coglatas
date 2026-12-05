@@ -1,18 +1,30 @@
-import { Component, DestroyRef, OnInit, computed, inject, input, output, signal } from '@angular/core';
+import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
+import { Component, DestroyRef, Injector, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { I18nService } from '../../core/i18n/i18n.service';
+import { LucideGripVertical } from '@lucide/angular';
+import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import { createLocalOpaqueId } from '../../core/security/client-id';
+import { AqCommonQuestionRow } from './aq-common-question-row';
+import { updateLabelTranslation, updateQuestionLabelTranslation } from './aq-label-translations';
 import { AqApi, Page, SurveyField, aqSegment } from './aq-api';
-import { AqQuestionSettingChange, AqQuestionSettings, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
+import { AqQuestionSettingChange, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
+import { reordered, restoreReorderFocus } from './aq-reorder';
 
 interface QuestionDraft { revision: number; questions: { field: SurveyField }[] }
 interface SurveyVersion { id: string; versionNo: number }
 type DraftStatus = 'loading' | 'ready' | 'saving' | 'publishing' | 'failed' | 'conflict' | 'unavailable';
+const DRAFT_AUTOSAVE_DELAY_MS = 650;
 
 const labels = {
   en: {
-    question: 'Question', add: 'Add text question', save: 'Save draft', saved: 'Draft saved.',
+    moveUp: 'Move up', moveDown: 'Move down',
+    question: 'Question', addText: 'Add text question', addQuestion: 'Add question',
+    questionType: 'Question type', option: 'Option', addOption: 'Add option', removeOption: 'Remove option',
+    translations: 'Optional translations', languages: { ja: 'Japanese', en: 'English' },
+    types: { text: 'Text', number: 'Number', scale: 'Scale', date: 'Date', boolean: 'Yes or no',
+      singleChoice: 'Single choice', multipleChoice: 'Multiple choice' }, save: 'Save draft', saved: 'Draft saved.',
+    saving: 'Saving draft…', unsaved: 'Unsaved changes.',
     close: 'Back to survey forms', discard: 'Discard edits and go back', loading: 'Loading draft…',
     conflict: 'Another editor changed this draft. Your edits are still here.',
     reload: 'Discard edits and reload', retry: 'Reload draft',
@@ -24,7 +36,13 @@ const labels = {
     cancelPublish: 'Cancel', publishConflict: 'This publication changed. Return to the survey list and reopen the form.',
   },
   ja: {
-    question: '設問', add: '自由記述の設問を追加', save: '下書きを保存', saved: '下書きを保存しました。',
+    moveUp: '上へ移動', moveDown: '下へ移動',
+    question: '設問', addText: '自由記述の設問を追加', addQuestion: '設問を追加',
+    questionType: '設問の種類', option: '選択肢', addOption: '選択肢を追加', removeOption: '選択肢を削除',
+    translations: '翻訳（任意）', languages: { ja: '日本語', en: '英語' },
+    types: { text: '自由記述', number: '数値', scale: '評価', date: '日付', boolean: 'はい・いいえ',
+      singleChoice: '単一選択', multipleChoice: '複数選択' }, save: '下書きを保存', saved: '下書きを保存しました。',
+    saving: '下書きを保存中…', unsaved: '未保存の変更があります。',
     close: 'アンケート一覧に戻る', discard: '変更を破棄して戻る', loading: '下書きを読み込み中…',
     conflict: '別の編集者が下書きを変更しました。入力内容は画面に残っています。',
     reload: '変更を破棄して再読み込み', retry: '下書きを再読み込み',
@@ -39,7 +57,7 @@ const labels = {
 
 @Component({
   selector: 'app-aq-workspace-draft-editor',
-  imports: [AqQuestionSettings],
+  imports: [AqCommonQuestionRow, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical],
   styleUrl: './aq-page.css',
   template: `
     <section class="aq-page" [attr.lang]="i18n.localeTag()">
@@ -57,6 +75,8 @@ const labels = {
         @if (!readyToEdit() && !versions().items.length) { <button type="button" (click)="load()">{{ copy().retry }}</button> }
       }
       @if (status() === 'unavailable') { <p role="alert">{{ copy().unavailable }}</p> }
+      @if (status() === 'saving') { <p role="status">{{ copy().saving }}</p> }
+      @else if (changed() && status() !== 'conflict') { <p role="status">{{ copy().unsaved }}</p> }
       @if (saved()) { <p role="status">{{ copy().saved }}</p> }
       @if (revision() === 0 && versions().items.length) {
         <h3>{{ copy().history }}</h3>
@@ -74,20 +94,71 @@ const labels = {
         }
       } @else if (readyToEdit()) {
         <form (submit)="save($event)">
-          <fieldset [disabled]="busy() || status() === 'conflict'">
-            @for (field of fields(); track field.fieldKey; let index = $index) {
-              <section class="aq-management-section">
-                <label>{{ copy().question }} {{ index + 1 }}
-                  <input type="text" maxlength="1000" [value]="field.label"
-                    (input)="rename(field.fieldKey, $any($event.target).value)">
-                </label>
-                <app-aq-question-settings lang="ja" [field]="field" [busy]="busy()"
-                  (changed)="setQuestionSetting(field.fieldKey, $event)" />
-              </section>
-            } @empty { <p>{{ copy().empty }}</p> }
+          <fieldset [disabled]="editingBlocked()">
+            <div cdkDropList [cdkDropListData]="fields()" [cdkDropListDisabled]="editingBlocked()"
+              (cdkDropListDropped)="dropQuestion($event)">
+              @for (field of fields(); track field.fieldKey; let index = $index) {
+                <section class="aq-management-section" cdkDrag [cdkDragData]="field.fieldKey">
+                  <span cdkDragHandle class="aq-drag-handle" aria-hidden="true">
+                    <svg lucideGripVertical width="20" height="20" aria-hidden="true"></svg>
+                  </span>
+                  <div class="aq-actions">
+                    <button #up type="button" [disabled]="$first"
+                      [attr.aria-label]="copy().question + ' ' + (index + 1) + ' ' + copy().moveUp"
+                      (click)="moveQuestion(field.fieldKey, -1, up, down)">{{ copy().moveUp }}</button>
+                    <button #down type="button" [disabled]="$last"
+                      [attr.aria-label]="copy().question + ' ' + (index + 1) + ' ' + copy().moveDown"
+                      (click)="moveQuestion(field.fieldKey, 1, down, up)">{{ copy().moveDown }}</button>
+                  </div>
+                  <app-aq-common-question-row [label]="copy().question + ' ' + (index + 1)"
+                    [field]="field" [busy]="editingBlocked()" [settingsLanguage]="i18n.locale()"
+                    (labelChanged)="rename(field.fieldKey, $event)" (settingChanged)="setQuestionSetting(field.fieldKey, $event)" />
+                  <p class="aq-meta">{{ copy().types[field.type] }}</p>
+                  @if (field.type === 'singleChoice' || field.type === 'multipleChoice') {
+                    @for (option of field.options; track option.optionKey; let optionIndex = $index) {
+                      <label>{{ copy().option }} {{ optionIndex + 1 }}
+                        <input type="text" maxlength="1000" [value]="option.label"
+                          (input)="renameOption(field.fieldKey, option.optionKey, $any($event.target).value)">
+                      </label>
+                      <button type="button" [disabled]="!canRemoveOption(field)"
+                        [attr.aria-label]="copy().removeOption + ' ' + (optionIndex + 1)"
+                        (click)="removeOption(field.fieldKey, option.optionKey)">{{ copy().removeOption }}</button>
+                    }
+                    <button type="button" [disabled]="(field.options?.length ?? 0) >= 100"
+                      (click)="addOption(field.fieldKey)">{{ copy().addOption }}</button>
+                  }
+                  <details>
+                    <summary>{{ copy().translations }}</summary>
+                    @for (language of translationLanguages; track language) {
+                      <label>{{ copy().question }} {{ index + 1 }} ({{ copy().languages[language] }})
+                        <input type="text" [attr.lang]="language" maxlength="1000"
+                          [attr.data-question-translation]="language" [value]="field.constraints?.labelTranslations?.[language] ?? ''"
+                          (input)="translateQuestion(field.fieldKey, language, $any($event.target).value)">
+                      </label>
+                    }
+                    @for (option of field.options; track option.optionKey; let optionIndex = $index) {
+                      @for (language of translationLanguages; track language) {
+                        <label>{{ copy().option }} {{ optionIndex + 1 }} ({{ copy().languages[language] }})
+                          <input type="text" [attr.lang]="language" maxlength="1000"
+                            [attr.data-option-translation]="language" [value]="option.labelTranslations?.[language] ?? ''"
+                            (input)="translateOption(field.fieldKey, option.optionKey, language, $any($event.target).value)">
+                        </label>
+                      }
+                    }
+                  </details>
+                </section>
+              } @empty { <p>{{ copy().empty }}</p> }
+            </div>
             <div class="aq-actions">
-              <button type="button" [disabled]="fields().length >= 200" (click)="addText()">{{ copy().add }}</button>
-              <button type="submit" [disabled]="!changed() || invalid()">{{ copy().save }}</button>
+              <label>{{ copy().questionType }}
+                <select [value]="questionType()" (change)="questionType.set($any($event.target).value)">
+                  @for (type of questionTypes; track type) { <option [value]="type">{{ copy().types[type] }}</option> }
+                </select>
+              </label>
+              <button type="button" [disabled]="fields().length >= 200" (click)="addQuestion()">
+                {{ questionType() === 'text' ? copy().addText : copy().addQuestion }}
+              </button>
+              <button type="submit" [disabled]="busy() || !changed() || invalid()">{{ copy().save }}</button>
             </div>
             @if (invalid()) { <p role="status">{{ copy().invalid }}</p> }
           </fieldset>
@@ -118,10 +189,16 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected readonly copy = computed(() => labels[this.i18n.locale()]);
   private readonly api = inject(AqApi);
   private readonly destroy = inject(DestroyRef);
+  private readonly injector = inject(Injector);
   private readonly path = computed(() => 'forms/' + aqSegment(this.formId()));
   protected readonly status = signal<DraftStatus>('loading');
   protected readonly busy = computed(() => ['loading', 'saving', 'publishing'].includes(this.status()));
+  protected readonly editingBlocked = computed(() => ['loading', 'publishing', 'conflict', 'unavailable'].includes(this.status()));
+  private autosaveTimer: ReturnType<typeof setTimeout> | undefined;
   protected readonly fields = signal<SurveyField[]>([]);
+  protected readonly questionType = signal<SurveyField['type']>('text');
+  protected readonly questionTypes = Object.keys(labels.en.types) as SurveyField['type'][];
+  protected readonly translationLanguages = ['ja', 'en'] as const;
   protected readonly revision = signal<number | null>(null);
   protected readonly versions = signal<Page<SurveyVersion>>({ items: [] });
   private readonly historyLoaded = signal(false);
@@ -138,10 +215,12 @@ export class AqWorkspaceDraftEditor implements OnInit {
       !field.options?.some(option => !option.label.trim())));
 
   ngOnInit(): void {
+    this.destroy.onDestroy(() => this.cancelAutosave());
     this.load();
   }
 
   protected load(): void {
+    this.cancelAutosave();
     this.status.set('loading');
     this.revision.set(null);
     this.versions.set({ items: [] });
@@ -177,13 +256,54 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.write({ expectedVersionNo: 0, restoreFromVersionId: versionId });
   }
 
-  protected addText(): void {
+  protected addQuestion(): void {
     if (this.fields().length >= 200) return;
-    this.update(fields => [...fields, { fieldKey: createLocalOpaqueId('question'), label: '', type: 'text', required: false }]);
+    const type = this.questionType();
+    const field: SurveyField = { fieldKey: createLocalOpaqueId('question'), label: '', type, required: false };
+    if (type === 'scale') field.constraints = { minimum: 1, maximum: 5, step: 1 };
+    if (type === 'singleChoice' || type === 'multipleChoice') {
+      field.options = [{ optionKey: createLocalOpaqueId('option'), label: '' }];
+    }
+    this.update(fields => [...fields, field]);
+  }
+
+  protected addOption(fieldKey: string): void {
+    this.updateOptions(fieldKey, options => options.length < 100
+      ? [...options, { optionKey: createLocalOpaqueId('option'), label: '' }] : options);
+  }
+
+  protected renameOption(fieldKey: string, optionKey: string, label: string): void {
+    this.updateOptions(fieldKey, options => options.map(option => option.optionKey === optionKey ? { ...option, label } : option));
+  }
+
+  protected canRemoveOption(field: SurveyField): boolean {
+    return (field.options?.length ?? 0) > Math.max(1, field.constraints?.minChoices ?? 0, field.constraints?.maxChoices ?? 0);
+  }
+
+  protected removeOption(fieldKey: string, optionKey: string): void {
+    this.updateOptions(fieldKey, (options, field) => this.canRemoveOption(field)
+      ? options.filter(option => option.optionKey !== optionKey) : options);
+  }
+
+  private updateOptions(fieldKey: string,
+                        update: (options: NonNullable<SurveyField['options']>, field: SurveyField) => SurveyField['options']): void {
+    this.update(fields => fields.map(field => field.fieldKey === fieldKey
+      ? { ...field, options: update(field.options ?? [], field) } : field));
   }
 
   protected rename(fieldKey: string, label: string): void {
     this.update(fields => fields.map(field => field.fieldKey === fieldKey ? { ...field, label } : field));
+  }
+
+  protected translateQuestion(fieldKey: string, locale: AppLocale, label: string): void {
+    this.update(fields => fields.map(field =>
+      field.fieldKey === fieldKey ? updateQuestionLabelTranslation(field, locale, label) : field));
+  }
+
+  protected translateOption(fieldKey: string, optionKey: string, locale: AppLocale, label: string): void {
+    this.updateOptions(fieldKey, options => options.map(option => option.optionKey === optionKey ? {
+      ...option, labelTranslations: updateLabelTranslation(option.labelTranslations, locale, label),
+    } : option));
   }
 
   protected setQuestionSetting(fieldKey: string, change: AqQuestionSettingChange): void {
@@ -192,6 +312,10 @@ export class AqWorkspaceDraftEditor implements OnInit {
 
   protected save(event: Event): void {
     event.preventDefault();
+    this.persistDraft();
+  }
+
+  private persistDraft(): void {
     const expectedVersionNo = this.revision();
     if (expectedVersionNo === null || !this.readyToEdit() || !this.changed() || this.invalid()) return;
     this.write({ expectedVersionNo, fields: this.fields() });
@@ -214,25 +338,72 @@ export class AqWorkspaceDraftEditor implements OnInit {
     });
   }
 
+  protected moveQuestion(fieldKey: string, offset: -1 | 1, trigger: HTMLButtonElement, opposite: HTMLButtonElement): void {
+    const index = this.fields().findIndex(field => field.fieldKey === fieldKey);
+    if (this.reorderQuestion(index, index + offset)) {
+      restoreReorderFocus(trigger, opposite, this.injector);
+    }
+  }
+
+  protected dropQuestion(event: CdkDragDrop<SurveyField[], SurveyField[], string>): void {
+    if (event.previousContainer !== event.container) return;
+    const index = this.fields().findIndex(field => field.fieldKey === event.item.data);
+    this.reorderQuestion(index, event.currentIndex);
+  }
+
+  private reorderQuestion(from: number, destination: number): boolean {
+    if (this.editingBlocked() || !this.readyToEdit()) return false;
+    const fields = this.fields();
+    const next = reordered(fields, from, destination);
+    if (next === fields) return false;
+    this.update(() => next);
+    return true;
+  }
+
   private update(change: (fields: SurveyField[]) => SurveyField[]): void {
-    if (this.busy() || this.status() === 'conflict' || !this.readyToEdit()) return;
+    if (this.editingBlocked() || !this.readyToEdit()) return;
     this.fields.update(change);
     this.confirmingPublish.set(false);
     this.changed.set(true);
     this.saved.set(false);
+    this.scheduleAutosave();
+  }
+
+  private scheduleAutosave(): void {
+    this.cancelAutosave();
+    this.autosaveTimer = setTimeout(() => {
+      this.autosaveTimer = undefined;
+      this.persistDraft();
+    }, DRAFT_AUTOSAVE_DELAY_MS);
+  }
+
+  private cancelAutosave(): void {
+    clearTimeout(this.autosaveTimer);
+    this.autosaveTimer = undefined;
   }
 
   private write(body: unknown): void {
     if (this.busy() || this.status() === 'conflict') return;
+    this.cancelAutosave();
+    const submittedFields = this.fields();
     this.status.set('saving');
     this.saved.set(false);
     this.api.command<QuestionDraft>('PUT', this.path() + '/question-draft', body)
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: draft => {
+          if (this.fields() !== submittedFields) {
+            this.revision.set(draft.revision);
+            this.status.set('ready');
+            this.scheduleAutosave();
+            return;
+          }
           this.receive(draft);
           this.saved.set(true);
         },
-        error: error => this.fail(error),
+        error: error => {
+          this.cancelAutosave();
+          this.fail(error);
+        },
       });
   }
 

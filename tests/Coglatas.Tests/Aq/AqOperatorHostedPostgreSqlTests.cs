@@ -59,10 +59,30 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 var formRoute = $"/api/v1/core/forms/{draft.GetProperty("id").GetGuid():D}";
                 var questionsRoute = formRoute + "/question-draft";
                 var versionsRoute = formRoute + "/versions";
+                var firstQuestion = new AqFormField("question", "Original question", "text", false, null, null);
+                var secondQuestion = new AqFormField("second", "Second question", "text", true, null, null);
                 var original = await WriteAsync(host.Client, HttpMethod.Put, questionsRoute,
-                    new AqReplaceQuestionDraftRequest(0, [new("question", "Original question", "text", false, null, null)]));
+                    new AqReplaceQuestionDraftRequest(0, [firstQuestion, secondQuestion]));
+                var originalRevision = original.GetProperty("revision").GetInt64();
+                var reorder = new AqReplaceQuestionDraftRequest(originalRevision, [secondQuestion, firstQuestion]);
+                using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+                guest.DefaultRequestHeaders.Add("X-Tenant-Slug", host.Tenant.Slug);
+                using (var denied = await SendAsync(guest, HttpMethod.Put, questionsRoute, reorder))
+                    Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+
+                var reordered = await WriteAsync(host.Client, HttpMethod.Put, questionsRoute, reorder);
+                var reorderedRevision = reordered.GetProperty("revision").GetInt64();
+                Assert.True(reorderedRevision > originalRevision);
+                using (var stale = await SendAsync(host.Client, HttpMethod.Put, questionsRoute,
+                    new AqReplaceQuestionDraftRequest(originalRevision, [firstQuestion, secondQuestion])))
+                    Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+                var reloaded = await GetAsync(host.Client, questionsRoute);
+                Assert.Collection(reloaded.GetProperty("questions").EnumerateArray(),
+                    second => Assert.Equal("second", second.GetProperty("field").GetProperty("fieldKey").GetString()),
+                    first => Assert.Equal("question", first.GetProperty("field").GetProperty("fieldKey").GetString()));
+
                 var publish = new AqPublishQuestionVersionRequest(draft.GetProperty("versionNo").GetInt64(),
-                    "publish", null, null, null, ExpectedDraftRevision: original.GetProperty("revision").GetInt64());
+                    "publish", null, null, null, ExpectedDraftRevision: reorderedRevision);
                 using (var denied = await SendAsync(host.Client, HttpMethod.Post, versionsRoute, publish))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
 
@@ -72,7 +92,7 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 Assert.True(Assert.Single(available.GetProperty("items").EnumerateArray())
                     .GetProperty("canPublishFirstVersion").GetBoolean());
                 using (var stalePublish = await SendAsync(host.Client, HttpMethod.Post, versionsRoute,
-                    publish with { ExpectedDraftRevision = publish.ExpectedDraftRevision + 1 }))
+                    publish with { ExpectedDraftRevision = originalRevision }))
                     Assert.Equal(HttpStatusCode.Conflict, stalePublish.StatusCode);
 
                 var publication = await WriteAsync(host.Client, HttpMethod.Post, versionsRoute, publish, HttpStatusCode.Created);
@@ -100,9 +120,19 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 Assert.Equal("Edited question", savedField.GetProperty("label").GetString());
                 Assert.Equal(5, savedField.GetProperty("constraints").GetProperty("minLength").GetInt32());
                 var preserved = await GetAsync(host.Client, formRoute + $"/versions/{versionId:D}");
-                var preservedField = Assert.Single(preserved.GetProperty("fields").EnumerateArray());
-                Assert.Equal("Original question", preservedField.GetProperty("label").GetString());
-                Assert.False(preservedField.GetProperty("required").GetBoolean());
+                Assert.Collection(preserved.GetProperty("fields").EnumerateArray(),
+                    second =>
+                    {
+                        Assert.Equal("second", second.GetProperty("fieldKey").GetString());
+                        Assert.Equal("Second question", second.GetProperty("label").GetString());
+                        Assert.True(second.GetProperty("required").GetBoolean());
+                    },
+                    first =>
+                    {
+                        Assert.Equal("question", first.GetProperty("fieldKey").GetString());
+                        Assert.Equal("Original question", first.GetProperty("label").GetString());
+                        Assert.False(first.GetProperty("required").GetBoolean());
+                    });
 
                 Assert.False(await db.ActivityEvents.AnyAsync());
                 using var outside = await host.Client.GetAsync($"/api/v1/core/workspaces/{Guid.NewGuid():D}/survey-forms");

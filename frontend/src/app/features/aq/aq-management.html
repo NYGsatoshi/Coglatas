@@ -307,7 +307,7 @@
               (change)="standardTemplateVersion.set($any($event.target).value)">
               <option value="" [selected]="!standardTemplateVersion()">{{ copy.blankForm }}</option>
               <optgroup [label]="copy.standardTemplates">
-                <option value="presentation-feedback-v1" [selected]="standardTemplateVersion() === 'presentation-feedback-v1'">
+                <option [value]="presentationFeedbackTemplate" [selected]="standardTemplateVersion() === presentationFeedbackTemplate">
                   {{ copy.presentationFeedbackTemplate }}
                 </option>
               </optgroup>
@@ -443,17 +443,27 @@
               <span cdkDragHandle class="aq-drag-handle" aria-hidden="true">
                 <svg lucideGripVertical width="20" height="20" aria-hidden="true"></svg>
               </span>
-              <label>設問 {{ i + 1 }}
-                <input type="text" [value]="field.label" [readOnly]="busy()"
-                  (input)="renameField(field.fieldKey, $any($event.target).value)">
-              </label>
-              <label>設問 {{ i + 1 }}（日本語）<input type="text" lang="ja" maxlength="1000" [readOnly]="busy()"
-                [value]="field.constraints?.labelTranslations?.ja ?? ''" (input)="translateField(field.fieldKey, 'ja', $any($event.target).value)"></label>
-              <label>設問 {{ i + 1 }}（英語）<input type="text" lang="en" maxlength="1000" [readOnly]="busy()"
-                [value]="field.constraints?.labelTranslations?.en ?? ''" (input)="translateField(field.fieldKey, 'en', $any($event.target).value)"></label>
-              <p class="aq-meta">{{ copy.fieldTypes[field.type] }} · {{ field.required ? copy.required : copy.optional }}</p>
-              <app-aq-question-settings [field]="field" [busy]="busy()"
-                (changed)="setQuestionSetting(field.fieldKey, $event)" />
+              <ng-template #questionDetails>
+                <label>設問 {{ i + 1 }}（日本語）<input type="text" lang="ja" maxlength="1000" [readOnly]="busy()"
+                  [value]="field.constraints?.labelTranslations?.ja ?? ''" (input)="translateField(field.fieldKey, 'ja', $any($event.target).value)"></label>
+                <label>設問 {{ i + 1 }}（英語）<input type="text" lang="en" maxlength="1000" [readOnly]="busy()"
+                  [value]="field.constraints?.labelTranslations?.en ?? ''" (input)="translateField(field.fieldKey, 'en', $any($event.target).value)"></label>
+                <p class="aq-meta">{{ copy.fieldTypes[field.type] }} · {{ field.required ? copy.required : copy.optional }}</p>
+              </ng-template>
+              @if (editingKind() === 'common') {
+                <app-aq-common-question-row [label]="'設問 ' + (i + 1)" [field]="field" [busy]="busy()"
+                  (labelChanged)="renameField(field.fieldKey, $event)" (settingChanged)="setQuestionSetting(field.fieldKey, $event)">
+                  <ng-container [ngTemplateOutlet]="questionDetails" />
+                </app-aq-common-question-row>
+              } @else {
+                <label>設問 {{ i + 1 }}
+                  <input type="text" [value]="field.label" [readOnly]="busy()"
+                    (input)="renameField(field.fieldKey, $any($event.target).value)">
+                </label>
+                <ng-container [ngTemplateOutlet]="questionDetails" />
+                <app-aq-question-settings [field]="field" [busy]="busy()"
+                  (changed)="setQuestionSetting(field.fieldKey, $event)" />
+              }
               @if (isChoiceField(field)) {
                 <label>
                   <input type="checkbox" data-testid="aq-choice-order" [checked]="!!field.constraints?.choiceOrderVersion"
