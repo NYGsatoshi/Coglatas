@@ -138,6 +138,15 @@ public sealed class DbAuditQueryService(
                 log.CreatedAt))
             .ToListAsync(cancellationToken);
 
+        // Apply the recursive read-side disclosure policy to historical or
+        // imported metadata before it leaves the service.
+        items = items
+            .Select(item => item with
+            {
+                MetadataJson = AuditMetadataDisclosurePolicy.ProjectJson(item.MetadataJson)
+            })
+            .ToList();
+
         return Result<PagedResponse<AuditLogListItemResponse>>.Success(
             new PagedResponse<AuditLogListItemResponse>(items, page, pageSize, total));
     }
@@ -459,6 +468,13 @@ public sealed class DbAuditQueryService(
                 canViewSensitiveMetadata ? item.MetadataJson : null,
                 item.CreatedAt))
             .ToListAsync(cancellationToken);
+
+        items = items
+            .Select(item => item with
+            {
+                MetadataJson = AuditMetadataDisclosurePolicy.ProjectJson(item.MetadataJson)
+            })
+            .ToList();
 
         return Result<PagedResponse<SecurityEventListItemResponse>>.Success(
             new PagedResponse<SecurityEventListItemResponse>(items, page, pageSize, total));

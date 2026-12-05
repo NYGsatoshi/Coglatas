@@ -18,6 +18,11 @@ public sealed class ChannelAuthorizationService(
             return false;
         }
 
+        if (!await IsParentGroupActiveAsync(channel.GroupId, cancellationToken))
+        {
+            return false;
+        }
+
         if (await groupAuthorization.CanManageGroup(userId, channel.GroupId, cancellationToken))
         {
             return true;
@@ -64,7 +69,7 @@ public sealed class ChannelAuthorizationService(
     public async Task<bool> CanManageChannel(Guid userId, Guid channelId, CancellationToken cancellationToken = default)
     {
         var channel = await channels.GetByIdAsync(channelId, cancellationToken);
-        if (channel is null)
+        if (channel is null || !await IsParentGroupActiveAsync(channel.GroupId, cancellationToken))
         {
             return false;
         }
@@ -81,6 +86,14 @@ public sealed class ChannelAuthorizationService(
 
         var member = await channels.GetMemberAsync(channelId, userId, cancellationToken);
         return member?.Role.CanManage() == true;
+    }
+
+    // Management authority over a group must not outlive the group's active, non-deleted lifecycle state
+    // for direct channel operations; CanPostToChannel also inherits this through CanViewChannel.
+    private async Task<bool> IsParentGroupActiveAsync(Guid groupId, CancellationToken cancellationToken)
+    {
+        var group = await groups.GetByIdAsync(groupId, cancellationToken);
+        return group is not null && group.Status == GroupStatus.Active && group.DeletedAt is null;
     }
 
     public async Task<bool> CanPinPost(Guid userId, Guid postId, CancellationToken cancellationToken = default)

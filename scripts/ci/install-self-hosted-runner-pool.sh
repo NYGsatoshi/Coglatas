@@ -19,7 +19,9 @@ Usage:
 
 Options:
   --url URL               GitHub.com repository or organization URL. Required.
-  --token TOKEN           Registration token. Prefer RUNNER_TOKEN instead.
+  --token TOKEN           Registration token. Prefer RUNNER_TOKEN instead;
+                          a command-line value is visible in this
+                          installer's own process arguments.
   --count NUMBER          Additional runners to create. Default: 3.
   --start-index NUMBER    First numeric suffix. Default: 2.
   --name-prefix PREFIX    Runner name prefix. Default: coglatasci.
@@ -43,6 +45,8 @@ EOF
 
 repo_url=""
 runner_token="${RUNNER_TOKEN:-}"
+# Do not leave the token exported to unrelated child processes.
+unset RUNNER_TOKEN
 runner_count=3
 start_index=2
 name_prefix="coglatasci"
@@ -263,11 +267,15 @@ for index in $(seq "$start_index" "$last_index"); do
   fi
 
   if [[ ! -f "$runner_dir/.runner" ]]; then
-    runuser -u "$runner_user" -- \
+    # Pass the registration token through the environment of this single
+    # command (read by config.sh as ACTIONS_RUNNER_INPUT_TOKEN) instead of
+    # argv, because /proc/<pid>/cmdline may be readable by other local users.
+    # The process environment is readable only by the owning user and root.
+    ACTIONS_RUNNER_INPUT_TOKEN="$runner_token" \
+      runuser -u "$runner_user" -- \
       "$runner_dir/config.sh" \
       --unattended \
       --url "$repo_url" \
-      --token "$runner_token" \
       --name "$runner_name" \
       --labels "$extra_labels" \
       --work _work \

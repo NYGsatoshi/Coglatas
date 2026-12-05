@@ -231,7 +231,7 @@ Project references enforce a conventional dependency direction. See `docs/ARCHIT
 | Database-backed session revocation/expiry/user-state checks | Implemented | `Auth/UserSessionService.cs`, `Web/Security/DbSessionCookieAuthenticationEvents.cs` |
 | Login lockout | Implemented | `Auth/AuthService.cs`; production defaults enable it |
 | Password reset | Planned | Admin reset endpoint only records an audit event |
-| Initial admin bootstrap | Implemented | `Program.cs` reads `COGLATAS_SEED_ADMIN_ENABLED`; `AppDbContextSeed.SeedLocalAdminAsync` creates or updates a platform administrator through `IPasswordHasher` and default-tenant owner membership |
+| Initial admin bootstrap | Implemented | `Program.cs` reads `COGLATAS_SEED_ADMIN_ENABLED`; `AppDbContextSeed.SeedLocalAdminAsync` creates a missing platform administrator (existing accounts are never modified) through `IPasswordHasher` and default-tenant owner membership |
 | Invite registration | Partially implemented | User/session creation exists; tenant/workspace membership creation is missing |
 | Tenant resolution | Implemented | Host, subdomain, session, development header, and config-default strategies in `HttpTenantResolver.cs` |
 | Tenant query isolation and save stamping | Implemented | Global filters and save rules in `AppDbContext.cs` |
