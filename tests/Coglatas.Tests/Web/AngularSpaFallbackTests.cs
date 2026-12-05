@@ -154,6 +154,7 @@ public sealed class AngularSpaFallbackTests : IDisposable
         app.UseMiddleware<SecurityHeadersMiddleware>();
         app.MapGet("/api/v1/core/events/{eventId:guid}/presentations", Results.NoContent);
         app.MapGet("/api/v1/core/events/{eventId:guid}/program-readiness", Results.NoContent);
+        app.MapGet("/api/v1/core/workspaces/{workspaceId:guid}/survey-forms", Results.NoContent);
         app.MapGet("/api/v1/core/events/{eventId:guid}/feedback-settings", () =>
             Results.Json(new { code = "DomainNotFound" }, statusCode: StatusCodes.Status404NotFound));
         AngularSpaFallback.MapEndpointFallback(app, _webRootPath);
@@ -166,6 +167,7 @@ public sealed class AngularSpaFallbackTests : IDisposable
             "/api/v1/core/events/malformed-resource-id/presentations",
             "/api/v1/core/events/malformed-resource-id/program-readiness",
             "/api/v1/core/presentations/malformed-resource-id/feedback-settings",
+            "/api/v1/core/workspaces/malformed-resource-id/survey-forms",
             "/api/v1/public/surveys/synthetic-code/unknown-action"
         ];
         foreach (var path in unmatchedSurveyPaths)
@@ -189,7 +191,7 @@ public sealed class AngularSpaFallbackTests : IDisposable
             Assert.False(error.GetProperty("redactionApplied").GetBoolean());
         }
 
-        using var ordinary = await client.GetAsync("/api/v1/core/ordinary/not-found");
+        using var ordinary = await client.GetAsync("/api/v1/core/workspaces/malformed-resource-id/projects");
         Assert.Equal(HttpStatusCode.NotFound, ordinary.StatusCode);
         using var ordinaryBody = JsonDocument.Parse(await ordinary.Content.ReadAsStringAsync());
         Assert.Equal("NotFound", ordinaryBody.RootElement.GetProperty("code").GetString());

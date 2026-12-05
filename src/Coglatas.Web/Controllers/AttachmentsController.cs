@@ -58,6 +58,7 @@ public sealed class AttachmentsController(IFileService files) : ApiResultControl
     }
 
     [HttpPost("api/attachments/{attachmentId:guid}/download-grants")]
+    [EnableRateLimiting("file-download-grant")]
     public async Task<IActionResult> CreateDownloadGrant(
         Guid attachmentId,
         [FromBody] FileDownloadGrantRequest? request,

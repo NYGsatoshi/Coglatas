@@ -257,7 +257,7 @@ public sealed class GroupService(
             return Result.Failure("Group member not found.");
         }
 
-        member.Role = GroupRole.ReadOnly;
+        await groups.RemoveMemberAsync(member, cancellationToken);
         await AuditAsync(actorUserId, "GroupMemberRemoved", groupId, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Success();

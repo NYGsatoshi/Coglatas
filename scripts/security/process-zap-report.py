@@ -11,7 +11,7 @@ import re
 from collections import Counter
 from pathlib import Path
 from typing import Any, NoReturn
-from urllib.parse import parse_qsl, unquote, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote, unquote_plus, urlsplit, urlunsplit
 
 FORBIDDEN_VALUES_ENV = "COGLATAS_SECURITY_ZAP_FORBIDDEN_VALUES"
 ALLOW_UNSANITIZED_ENV = "COGLATAS_SECURITY_ZAP_ALLOW_UNSANITIZED"
@@ -444,16 +444,37 @@ def build_evidence(
     }
 
 
+MAX_PERCENT_DECODE_LAYERS = 16
+
+
+def percent_decoded_layers(rendered: str) -> list[str]:
+    """Return the text and every successive percent-decoded form until stable.
+
+    Multiply encoded values (for example ``%252F``) are recovered layer by
+    layer so that forbidden material cannot hide behind repeated encoding.
+    Both ``unquote`` and ``unquote_plus`` chains are evaluated. Content that is
+    still changing after the layer limit is rejected (fail closed).
+    """
+    layers: list[str] = [rendered]
+    for decoder in (unquote, unquote_plus):
+        current = rendered
+        for _ in range(MAX_PERCENT_DECODE_LAYERS):
+            decoded = decoder(current)
+            if decoded == current:
+                break
+            layers.append(decoded)
+            current = decoded
+        else:
+            if decoder(current) != current:
+                fail("sanitized evidence uses excessive percent-encoding layers")
+    return layers
+
+
 def assert_sanitized(rendered: str, forbidden_values: list[str]) -> None:
-    decoded_rendered = unquote(rendered)
+    layers = percent_decoded_layers(rendered)
     for value in forbidden_values:
         escaped_value = json.dumps(value)[1:-1]
-        if (
-            value in rendered
-            or escaped_value in rendered
-            or value in decoded_rendered
-            or escaped_value in decoded_rendered
-        ):
+        if any(value in layer or escaped_value in layer for layer in layers):
             fail("sanitized evidence still contains ephemeral authentication material")
 
 
