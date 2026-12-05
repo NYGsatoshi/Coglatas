@@ -126,18 +126,14 @@ public sealed partial class GroupServiceUpdateValidationTests
         Assert.Equal(GroupRole.Admin, storedPromoted.Role);
         Assert.Equal(historicalJoin, storedPromoted.JoinedAt);
         Assert.True((await fixture.Service.RemoveMemberAsync(groupId, participant.Id)).IsSuccess);
-        var storedRemoved = await fixture.Context.GroupMembers.AsNoTracking().SingleAsync(row =>
-            row.GroupId == groupId && row.UserId == participant.Id);
-        Assert.Equal(GroupRole.ReadOnly, storedRemoved.Role);
-        Assert.Equal(historicalJoin, storedRemoved.JoinedAt);
+        Assert.False(await fixture.Context.GroupMembers.AsNoTracking().AnyAsync(row =>
+            row.GroupId == groupId && row.UserId == participant.Id));
 
         var roster = await fixture.Service.ListMembersAsync(groupId);
         Assert.True(roster.IsSuccess);
         Assert.NotNull(roster.Value);
-        Assert.Equal(2, roster.Value.Count);
-        var retained = Assert.Single(roster.Value, row => row.UserId == participant.Id);
-        Assert.Equal(GroupRole.ReadOnly, retained.Role);
-        Assert.Equal(historicalJoin, retained.JoinedAt);
+        Assert.Single(roster.Value);
+        Assert.DoesNotContain(roster.Value, row => row.UserId == participant.Id);
         Assert.Equal(GroupRole.Owner, Assert.Single(roster.Value, row => row.UserId == fixture.User.Id).Role);
 
         Assert.True((await fixture.Service.ArchiveAsync(groupId)).IsSuccess);
@@ -171,9 +167,9 @@ public sealed partial class GroupServiceUpdateValidationTests
         Assert.Equal(GroupType.Club, stored.GroupType);
         Assert.Equal(GroupStatus.Active, stored.Status);
         Assert.Null(stored.DeletedAt);
-        Assert.Equal(2, await fixture.Context.GroupMembers.CountAsync(row => row.GroupId == groupId));
-        Assert.Equal(GroupRole.ReadOnly, (await fixture.Context.GroupMembers.SingleAsync(row =>
-            row.GroupId == groupId && row.UserId == participant.Id)).Role);
+        Assert.Equal(1, await fixture.Context.GroupMembers.CountAsync(row => row.GroupId == groupId));
+        Assert.False(await fixture.Context.GroupMembers.AnyAsync(row =>
+            row.GroupId == groupId && row.UserId == participant.Id));
         Assert.Equal(GroupStatus.Active, (await fixture.Context.Groups.SingleAsync(group =>
             group.Id == fixture.ForeignParent.Id)).Status);
         Assert.Equal(7, fixture.Unit.SaveCalls);
