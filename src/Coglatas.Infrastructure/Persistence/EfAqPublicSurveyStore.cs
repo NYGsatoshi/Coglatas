@@ -276,11 +276,8 @@ public sealed class EfAqPublicSurveyStore(
     private async Task<AqPublicSurveyTarget?> FindTargetAsync(
         PublicCodeBinding code, AqPublicSession? session, bool lockIdentity, CancellationToken token)
     {
-        if (!await IsCodeCurrentAsync(code.Id, token))
-        {
-            return null;
-        }
-
+        // Check the bound code in the same snapshot as the target and schema.
+        // Submission still holds the code authority across this read and commit.
         var picked = await (from target in context.Set<SurveyTarget>().AsNoTracking()
                             join campaign in context.Set<SurveyCampaign>() on target.CampaignId equals campaign.Id
                             join settings in context.Set<EventFeedbackSettings>() on target.EventId equals settings.EventId
@@ -289,6 +286,8 @@ public sealed class EfAqPublicSurveyStore(
                             join definition in context.Set<FormDefinition>() on target.FormDefinitionId equals definition.Id
                             join presentation in context.Set<Presentation>() on target.PresentationId equals presentation.Id
                             where target.Id == code.SurveyTargetId && target.EventId == campaign.EventId &&
+                                context.Set<SurveyPublicCode>().Any(binding => binding.Id == code.Id &&
+                                    binding.SurveyTargetId == target.Id && binding.RevokedAtUtc == null) &&
                                 target.EventId == presentation.EventId && schema.SurveyTargetId == target.Id &&
                                 schema.FormDefinitionId == target.FormDefinitionId && schema.BranchSnapshotJson == null &&
                                 target.FormDefinitionId == campaign.FormDefinitionId &&
