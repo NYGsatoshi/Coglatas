@@ -32,6 +32,7 @@ INVALID_FLAGS = ("", "unknown", "TRUE", "false ", None)
 GUARDS = {
     "build-test": ("dotnet-build", "Require successful build producer", (
         "backend", "backend_ef", "backend_tests",
+        "backend_pr07b", "backend_pr07c", "backend_pr07d",
     )),
     "frontend-test": ("frontend-build", "Require successful frontend producer", (
         "frontend", "frontend_build", "frontend_unit", "frontend_architecture",
@@ -137,6 +138,17 @@ class ProducerGateTests(WorkflowBashTests):
                 values = self.guard_inputs(context, "false") | {f"ROUTE_{flag.upper()}": "true" for flag in selected}
                 self.assert_exit(workflow_step(CI, context, GUARDS[context][1]), values, success=True)
 
+    def test_pr07_selection_requires_the_backend_and_test_producer_routes(self) -> None:
+        step = workflow_step(CI, "build-test", GUARDS["build-test"][1])
+        for flag in ("ROUTE_BACKEND_PR07B", "ROUTE_BACKEND_PR07C", "ROUTE_BACKEND_PR07D"):
+            with self.subTest(flag=flag):
+                values = self.guard_inputs("build-test", "false") | {
+                    flag: "true", "ROUTE_BACKEND": "true", "ROUTE_BACKEND_TESTS": "true",
+                }
+                self.assert_exit(step, values, success=True)
+                for required in ("ROUTE_BACKEND", "ROUTE_BACKEND_TESTS"):
+                    self.assert_exit(step, values | {required: "false"}, success=False)
+
     def test_every_producer_rejects_failed_cancelled_skipped_missing_or_unknown_results(self) -> None:
         for context, (_, name, _) in GUARDS.items():
             for result in (*INVALID_STATES, None):
@@ -165,7 +177,7 @@ class ProducerGateTests(WorkflowBashTests):
                 self.assertNotIn("if", step)
                 self.assertNotIn("continue-on-error", step)
                 self.assertEqual(step, job["steps"][0])
-                consumed = set(re.findall(rf"needs\.{re.escape(producer)}\.outputs\.([a-z_]+)",
+                consumed = set(re.findall(rf"needs\.{re.escape(producer)}\.outputs\.([a-z0-9_]+)",
                                           json.dumps(job["steps"][1:])))
                 consumed -= {"backend_test_scope", "backend_test_filter"}
                 self.assertEqual(set(flags), consumed)

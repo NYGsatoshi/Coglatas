@@ -36,6 +36,14 @@ public sealed class FeedbackModerationService(
                 return SurveyFeedbackService.Invalid<FeedbackReportDto>();
             }
 
+            // A reporter may hold only one open case per answer; repeated requests return the existing case
+            // without creating, auditing, or invalidating anything further.
+            var existing = await repository.FindOpenReportAsync(actor.TenantId, answerId, actor.UserId, token);
+            if (existing is not null)
+            {
+                return Result<FeedbackReportDto>.Success(ToDto(existing));
+            }
+
             var report = new FeedbackReportCase
             {
                 TenantId = actor.TenantId,
