@@ -72,8 +72,9 @@ SYNCFUSION_LICENSE=
 EOF_ENV
   chmod 600 .env
   echo "Generated LOCAL_ADMIN_EMAIL=admin@example.com"
-  echo "Generated LOCAL_ADMIN_PASSWORD=${LOCAL_ADMIN_PASSWORD_VALUE}"
-  echo "Store this password now. It is saved only in ${APP_DIR}/.env on the VM."
+  unset POSTGRES_PASSWORD_VALUE LOCAL_ADMIN_PASSWORD_VALUE
+  echo "Generated LOCAL_ADMIN_PASSWORD was written to ${APP_DIR}/.env (mode 0600) and is intentionally not printed."
+  echo "Read it on the VM over an authenticated session (for example, sudo grep '^LOCAL_ADMIN_PASSWORD=' ${APP_DIR}/.env) and avoid capturing it in logs."
   echo "Set SYNCFUSION_LICENSE in ${APP_DIR}/.env before building the application."
 else
   echo ".env already exists; leaving secrets unchanged."
