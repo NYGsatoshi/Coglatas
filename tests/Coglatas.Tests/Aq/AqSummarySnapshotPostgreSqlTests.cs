@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Text.Json;
 using Coglatas.Application.Common.Tenancy;
+using Coglatas.Application.SurveyFeedback;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Infrastructure.Persistence;
@@ -30,7 +31,14 @@ public sealed class AqSummarySnapshotPostgreSqlTests
             var target = SurveyTarget.Create(campaign, presentation, "synthetic-summary-marker");
             target.Configure(target.VersionNo, eventSettings, null, null, true, false);
             var common = FormVersion.Publish(form, 1,
-                [new SurveyField("rating", "Synthetic rating", SurveyFieldType.Number, true, [])], publishedAt);
+                [
+                    new SurveyField("rating", "Synthetic rating", SurveyFieldType.Number, true, []),
+                    new SurveyField("comment", "Synthetic comment", SurveyFieldType.Text, true, []),
+                    new SurveyField("date", "Synthetic date", SurveyFieldType.Date, true, []),
+                    new SurveyField("confirmed", "Synthetic confirmation", SurveyFieldType.Boolean, true, []),
+                    new SurveyField("choice", "Synthetic choice", SurveyFieldType.SingleChoice, true, [new("yes", "Yes")]),
+                    new SurveyField("optional", "Synthetic historical field", SurveyFieldType.Text, false, []),
+                ], publishedAt);
             var extra = TargetQuestionSetVersion.Publish(target, 1, [], publishedAt);
             var schema = PublishedSurveySchema.Compose(target, common, extra, "synthetic-summary-version", publishedAt);
 
@@ -41,14 +49,29 @@ public sealed class AqSummarySnapshotPostgreSqlTests
                 seed.Add(schema);
                 await seed.SaveChangesAsync();
                 target.Publish(target.VersionNo, schema);
-                seed.Add(NewSubmission(1));
+                var initial = NewSubmission(1);
+                seed.Add(initial);
+                // Reproduce the persisted shape of a historical blank, which current submissions omit.
+                var optionalFieldId = common.Fields.Single(field => field.FieldKey == "optional").Id;
+                var optional = initial.Values.Single(value => value.FormFieldDefinitionId == optionalFieldId);
+                seed.Entry(optional).Property(value => value.ValueJson).CurrentValue = "null";
                 await seed.SaveChangesAsync();
             }
 
             var gate = new InsertAfterSummaryCount(async cancellationToken =>
             {
                 await using var writer = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
-                writer.Add(NewSubmission(4));
+                var submitted = NewSubmission(4);
+                writer.Add(submitted);
+                await writer.SaveChangesAsync(cancellationToken);
+                var commentFieldId = common.Fields.Single(field => field.FieldKey == "comment").Id;
+                var decision = new AnswerVisibilityDecision
+                {
+                    TenantId = activity.TenantId,
+                    FormSubmissionValueId = submitted.Values.Single(value => value.FormFieldDefinitionId == commentFieldId).Id,
+                };
+                decision.Decide(true, host.Actor.Id, "Synthetic moderation decision", expectedVersionNo: 1);
+                writer.Add(decision);
                 await writer.SaveChangesAsync(cancellationToken);
             });
 
@@ -62,17 +85,45 @@ public sealed class AqSummarySnapshotPostgreSqlTests
             Assert.True(gate.Inserted);
             Assert.Equal(IsolationLevel.RepeatableRead, gate.ObservedIsolation);
             Assert.Equal(1L, first.Count);
-            Assert.Equal("1", Assert.Single(first.Values).ValueJson);
+            Assert.Equal("1", Assert.Single(first.Values, value => value.FieldKey == "rating").ValueJson);
+            Assert.All(first.Values.Where(value => value.FieldKey is "comment" or "date" or "confirmed"),
+                value => Assert.Equal("true", value.ValueJson));
+            Assert.Equal("\"yes\"", Assert.Single(first.Values, value => value.FieldKey == "choice").ValueJson);
+            Assert.Equal("null", Assert.Single(first.Values, value => value.FieldKey == "optional").ValueJson);
 
             var next = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, CancellationToken.None);
             Assert.Equal(2L, next.Count);
-            Assert.Equal(["1", "4"], next.Values.Select(value => value.ValueJson).Order());
+            Assert.Equal(["1", "4"], next.Values.Where(value => value.FieldKey == "rating").Select(value => value.ValueJson).Order());
+            Assert.Single(next.Values, value => value.FieldKey == "comment" && value.IsHidden && value.ValueJson == "true");
+            var summary = SurveyFeedbackAggregation.Summarize(next);
+            Assert.All(summary.Questions.Where(question => question.FieldKey != "optional"),
+                question => Assert.Equal(2L, question.Denominator));
+            Assert.Equal(1L, Assert.Single(summary.Questions, question => question.FieldKey == "optional").Denominator);
+            var commentSummary = Assert.Single(summary.Questions, question => question.FieldKey == "comment");
+            Assert.Equal(["Synthetic comment"], commentSummary.Labels);
+            var choiceSummary = Assert.Single(summary.Questions, question => question.FieldKey == "choice");
+            var option = Assert.Single(choiceSummary.Distribution!);
+            Assert.Equal("yes", option.OptionKey);
+            Assert.Equal(2L, option.Responses);
+            var filtered = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, "comment", CancellationToken.None);
+            Assert.Equal(2L, filtered.Count);
+            Assert.Equal(2, filtered.Values.Count);
+            Assert.All(filtered.Values, value => Assert.Equal("true", value.ValueJson));
+            var detail = await repository.ReadAsync(host.Tenant.Id, presentation.Id, "comment", "visible", null, 10, CancellationToken.None);
+            Assert.Equal("\"Synthetic answer 1\"", Assert.Single(Assert.Single(detail).Answers).ValueJson);
 
             FormSubmission NewSubmission(int value)
             {
-                var answer = JsonSerializer.SerializeToElement(value);
                 return FormSubmission.SubmitSurvey(form, target, schema,
-                    new Dictionary<string, JsonElement> { ["rating"] = answer }, DateTimeOffset.UtcNow);
+                    new Dictionary<string, JsonElement>
+                    {
+                        ["rating"] = JsonSerializer.SerializeToElement(value),
+                        ["comment"] = JsonSerializer.SerializeToElement($"Synthetic answer {value}"),
+                        ["date"] = JsonSerializer.SerializeToElement("2026-11-29"),
+                        ["confirmed"] = JsonSerializer.SerializeToElement(false),
+                        ["choice"] = JsonSerializer.SerializeToElement("yes"),
+                        ["optional"] = JsonSerializer.SerializeToElement("Synthetic optional answer"),
+                    }, DateTimeOffset.UtcNow);
             }
         });
 
