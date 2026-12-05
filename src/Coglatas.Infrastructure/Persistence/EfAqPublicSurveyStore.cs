@@ -350,22 +350,20 @@ public sealed class EfAqPublicSurveyStore(
                       select user.Id).AnyAsync(token);
     }
 
-    private async Task LockResponseCapacityAsync(PublicCodeBinding code, CancellationToken token)
-    {
-        await context.Database.ExecuteSqlAsync($"""
+    private Task LockResponseCapacityAsync(PublicCodeBinding code, CancellationToken token) =>
+        // Npgsql sends these two ordered statements together. Keep the authoritative
+        // read in a separate command after both locks have been acquired.
+        context.Database.ExecuteSqlAsync($"""
             SELECT 1 FROM survey_campaigns AS campaign
             JOIN survey_targets AS target
                 ON target."CampaignId" = campaign."Id" AND target."TenantId" = campaign."TenantId"
             WHERE target."Id" = {code.SurveyTargetId} AND target."TenantId" = {code.TenantId}
-            FOR NO KEY UPDATE OF campaign
-            """, token);
+            FOR NO KEY UPDATE OF campaign;
 
-        await context.Database.ExecuteSqlAsync($"""
             SELECT 1 FROM survey_targets AS target
             WHERE target."Id" = {code.SurveyTargetId} AND target."TenantId" = {code.TenantId}
-            FOR NO KEY UPDATE OF target
+            FOR NO KEY UPDATE OF target;
             """, token);
-    }
 
     private async Task LockSubmissionAuthorityAsync(PublicCodeBinding code, CancellationToken token)
     {
