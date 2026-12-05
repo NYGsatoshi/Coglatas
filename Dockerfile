@@ -115,8 +115,10 @@ RUN set -eu; \
     && rm -f /usr/bin/pebble \
     && test ! -e /usr/bin/pebble \
     && install -d -m 0700 -o "$APP_UID" /app/storage/uploads /app/data/protection-keys
-COPY --from=build /app/publish .
+# Normalize publish metadata from restrictive host umasks without granting app write access.
+COPY --from=build --chown=0:app --chmod=u=rwX,g=rX,o= /app/publish .
 USER $APP_UID
+RUN test "$(id -u)" != 0 && test -r /app/appsettings.json && test ! -w /app/appsettings.json && test -r /app/Coglatas.Web.dll && test -r /app/wwwroot/index.html && test ! -w /app && test -w /app/storage/uploads && test -w /app/data/protection-keys
 ENV PORT=8080
 EXPOSE 8080
 ENTRYPOINT ["sh", "-c", "exec dotnet Coglatas.Web.dll --urls http://0.0.0.0:${PORT:-8080}"]
