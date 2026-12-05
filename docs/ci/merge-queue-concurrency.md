@@ -160,3 +160,29 @@ A rollback restores the known ref-collision behavior and requires retained run
 evidence explaining the decision. Live queue rules, check identities and
 permissions are outside this patch. The hosted comparison after the MQ-03 patch
 and the Main consumer follow-up remain open until their evidence is recorded.
+
+## OSV follow-up — 2026-12-05
+
+The fixed MQ-03 cohort contains a cancellation of an independently requested OSV
+candidate: [run 47136759321](https://github.com/Coglatate/Coglatas/actions/runs/47136759321)
+(candidate `88c2257223093f5083272e3468e2d847abcdef1e`) started at
+15:17:34 UTC and was cancelled at 15:18:09 UTC on 2026-12-03. A distinct candidate
+`6e0873a1ed52f04f73e495774fd52406d53a0b4f`, [run 47136873626](https://github.com/Coglatate/Coglatas/actions/runs/47136873626),
+was created at 15:18:03 UTC on the same queue ref and succeeded. The old OSV
+expression assigns these two candidates the same concurrency group and enables
+active cancellation. The specific GitHub cancellation initiator is not exposed;
+this is a reproduced key collision and an overlapping cancellation observation,
+not proof of who initiated it or of recovered minutes.
+
+The follow-up inserts the existing merge-group SHA fallback into OSV's
+workflow-specific group. OSV is **not** added to the six required contexts.
+Ordinary PR, same-SHA attempts, main-push, schedule and dispatch identities and
+cancellation policy are retained. Scanner commands, budgets, reports, job names,
+permissions and admission are unchanged. The existing Publication Readiness
+suite now exercises the additional candidate workflow, including the observed
+pair and old-expression mutation, without changing the registry assertion.
+
+Native overlapping-candidate confirmation and independent review remain open.
+Revert only this follow-up commit if its independently reviewed rollout needs
+rollback; the earlier three required-workflow corrections remain intact. Do not
+use the observed 35-second cancelled interval as a performance-saving estimate.
