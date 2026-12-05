@@ -79,4 +79,6 @@ while IFS=$'\t' read -r project state_dir; do
   [[ ! -e "$state_dir" ]]
 done < "$MOCK_DOCKER_LOG"
 
+python3 -B scripts/security/test-runtime-phase-profile.py
+
 printf 'Security runtime state publication, rejection, and cleanup verified.\n'
