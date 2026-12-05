@@ -94,12 +94,23 @@ def production_runtime_identity(image: dict, dockerfile: str, packages: str) -> 
         raise PerformanceContractError("production application layer boundary is not supported")
     last = copies[-1]
     application = stage[copies[0]:last + 1]
-    if application not in (["COPY --from=build /app/publish ."],
+    permission_check = 'RUN test "$(id -u)" != 0 && test -r /app/appsettings.json && test ! -w /app/appsettings.json && test -r /app/Coglatas.Web.dll && test -r /app/wwwroot/index.html && test ! -w /app && test -w /app/storage/uploads && test -w /app/data/protection-keys'
+    legacy_application = (["COPY --from=build /app/publish ."],
                           ["COPY artifacts/main-runtime/publish/ ./", "RUN rm -rf /app/wwwroot && mkdir -p /app/wwwroot",
-                           "COPY artifacts/main-runtime/frontend/ /app/wwwroot/"]):
+                           "COPY artifacts/main-runtime/frontend/ /app/wwwroot/"])
+    normalized_application = (["COPY --from=build --chown=0:app --chmod=u=rwX,g=rX,o= /app/publish ."],
+                              ["COPY --chown=0:app --chmod=u=rwX,g=rX,o= artifacts/main-runtime/publish/ ./", "RUN rm -rf /app/wwwroot && mkdir -p /app/wwwroot",
+                               "COPY --chown=0:app --chmod=u=rwX,g=rX,o= artifacts/main-runtime/frontend/ /app/wwwroot/"])
+    normalized = application in normalized_application
+    if not normalized and application not in legacy_application:
         raise PerformanceContractError("production application layer boundary is not supported")
+    tail = stage[last + 1:]
+    if normalized and (tail.count(permission_check) != 1
+                       or "USER $APP_UID" not in tail
+                       or tail.index(permission_check) <= tail.index("USER $APP_UID")):
+        raise PerformanceContractError("production application permission check is missing or misplaced")
     if any(line.split()[0].upper() not in {"ENV", "EXPOSE", "ENTRYPOINT", "CMD", "USER", "LABEL", "STOPSIGNAL"}
-           for line in stage[last + 1:]):
+           and not (normalized and line == permission_check) for line in tail):
         raise PerformanceContractError("filesystem instruction after application layer")
     layers = image.get("RootFS", {}).get("Layers")
     if (not isinstance(layers, list) or len(layers) < 2
@@ -113,6 +124,8 @@ def production_runtime_identity(image: dict, dockerfile: str, packages: str) -> 
         raise PerformanceContractError("production installed package inventory is empty")
     config = {"config": image["Config"], "os": image["Os"], "architecture": image["Architecture"],
               "recipe": stage[:copies[0]] + stage[last + 1:]}
+    if normalized:
+        config["applicationPermissions"] = "root:app/u=rwX,g=rX,o="
     def digest(value):
         return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     return {"schemaVersion": 1, "mode": "production", "packageHash": digest(sorted(packages.splitlines())), "configHash": digest(config)}

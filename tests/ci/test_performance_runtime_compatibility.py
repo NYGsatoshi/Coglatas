@@ -120,7 +120,7 @@ class RuntimeCompatibilityTests(unittest.TestCase):
         del value['containerImages']['app']
         with self.assertRaises(base.compare.ComparatorError):
             base.compare.environment_compatibility_key(value)
-        for dockerfile in (self.dockerfile + '\nRUN touch /runtime-change\n', self.dockerfile.replace('COPY --from=build /app/publish .', 'COPY elsewhere .')):
+        for dockerfile in (self.dockerfile + '\nRUN touch /runtime-change\n', self.dockerfile.replace('COPY --from=build --chown=0:app --chmod=u=rwX,g=rX,o= /app/publish .', 'COPY elsewhere .')):
             with self.assertRaises(collector.PerformanceContractError):
                 collector.production_runtime_identity(self.image, dockerfile, self.packages)
 
@@ -144,6 +144,11 @@ class RuntimeCompatibilityTests(unittest.TestCase):
                     'install -d -m 0700 -o "$APP_UID" /app/storage/uploads /app/data/protection-keys' in line
                     for line in stage[:copies[0]]))
                 self.assertFalse(any('chown -R' in line for line in stage))
+                self.assertTrue(all('--chown=0:app --chmod=u=rwX,g=rX,o=' in stage[index] for index in copies))
+                permission_check = 'RUN test "$(id -u)" != 0 && test -r /app/appsettings.json && test ! -w /app/appsettings.json && test -r /app/Coglatas.Web.dll && test -r /app/wwwroot/index.html && test ! -w /app && test -w /app/storage/uploads && test -w /app/data/protection-keys'
+                self.assertGreater(stage.index(permission_check), stage.index('USER $APP_UID'))
+                with self.assertRaises(collector.PerformanceContractError):
+                    collector.production_runtime_identity(self.image, dockerfile.replace(permission_check, ''), self.packages)
 
 
     def test_both_runtime_recipes_fail_closed_on_partial_ubuntu_package_indexes(self):

@@ -17,6 +17,9 @@ dotnet restore src/Coglatas.Web/Coglatas.Web.csproj --verbosity minimal
 dotnet publish src/Coglatas.Web/Coglatas.Web.csproj --configuration Release \
   --no-build --no-restore --output artifacts/main-runtime/publish
 cp -a frontend/dist/coglatas-web/. artifacts/main-runtime/frontend/
+# Exercise real runtime assembly with owner-only files and directories, as on
+# a deployment host with umask 077. Preserve the owner executable bits.
+chmod -R go-rwx artifacts/main-runtime/publish artifacts/main-runtime/frontend
 
 # Public PRs use the existing secret-free PR frontend product. Licensed release
 # distribution remains independently validated by Main's protected producer.
