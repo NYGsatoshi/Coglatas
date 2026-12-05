@@ -283,12 +283,17 @@ test('authors and publishes all seven Workspace survey question types', async ({
     }
   }
 
+  const draftPath = `${formPath}/${id}/question-draft`;
   const row = sections.last();
   await row.locator('summary').filter({ hasText: '翻訳（任意）' }).click();
+  const translatedSave = observe(page, 'PUT', draftPath);
   await row.locator('[data-option-translation=ja]').nth(1).fill('二番目の選択肢');
+  expect((await translatedSave).status()).toBe(200);
   const original = await readSavedWorkspaceDraft(page, id);
   const originalOptions = original.questions.at(-1)!.field.options!;
+  const movedSave = observe(page, 'PUT', draftPath);
   await row.getByRole('button', { name: '設問 7 選択肢 2 上へ移動', exact: true }).press('Enter');
+  expect((await movedSave).status()).toBe(200);
   await expect(row.getByRole('button', { name: '設問 7 選択肢 1 下へ移動', exact: true })).toBeFocused();
   const moved = await readSavedWorkspaceDraft(page, id);
   expect(moved.questions.at(-1)!.field.options).toEqual([originalOptions[1], originalOptions[0]]);
@@ -298,10 +303,14 @@ test('authors and publishes all seven Workspace survey question types', async ({
   });
   expect(stale.status()).toBe(409);
 
+  const undoSave = observe(page, 'PUT', draftPath);
   await page.getByRole('button', { name: '設問の編集を元に戻す', exact: true }).press('Enter');
+  expect((await undoSave).status()).toBe(200);
   const undone = await readSavedWorkspaceDraft(page, id);
   expect(undone.questions.at(-1)!.field.options).toEqual(originalOptions);
+  const redoSave = observe(page, 'PUT', draftPath);
   await page.getByRole('button', { name: '設問の編集をやり直す', exact: true }).press('Enter');
+  expect((await redoSave).status()).toBe(200);
   const { revision, questions } = await readSavedWorkspaceDraft(page, id);
   expect(revision).toBeGreaterThan(undone.revision);
   expect(questions.at(-1)!.field.options).toEqual([originalOptions[1], originalOptions[0]]);

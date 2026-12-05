@@ -277,6 +277,36 @@ describe('Workspace survey draft editor', () => {
     expect(button('Redo question edit').disabled).toBe(true);
   });
 
+  it('keeps history revision-bound for settings and clears it on conflict reload', () => {
+    vi.useFakeTimers();
+    const server = { ...field, constraints: { minLength: 6 } };
+    const read = vi.fn().mockReturnValueOnce(of(draft(3, field))).mockReturnValueOnce(of(draft(5, server)));
+    const command = vi.fn().mockReturnValueOnce(of(draft(4, { ...field, constraints: { minLength: 5 } })))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const fixture = render(read, command);
+    const root: HTMLElement = fixture.nativeElement;
+    const minimum = root.querySelector<HTMLInputElement>('[data-setting=minLength]')!;
+    minimum.value = '5';
+    minimum.dispatchEvent(new Event('input'));
+    vi.advanceTimersByTime(650);
+    fixture.detectChanges();
+
+    const button = (name: string) => Array.from(root.querySelectorAll('button')).find(
+      item => item.textContent?.trim() === name)!;
+    button('Undo question edit').click();
+    vi.advanceTimersByTime(650);
+    fixture.detectChanges();
+    expect(command).toHaveBeenLastCalledWith('PUT', path, { expectedVersionNo: 4, fields: [field] });
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('Another editor changed this draft');
+    button('Redo question edit').click();
+    expect(command).toHaveBeenCalledTimes(2);
+    button('Discard edits and reload').click();
+    fixture.detectChanges();
+    expect(root.querySelector<HTMLInputElement>('[data-setting=minLength]')!.value).toBe('6');
+    expect(button('Undo question edit').disabled).toBe(true);
+    expect(button('Redo question edit').disabled).toBe(true);
+  });
+
   it('switches question settings language without losing unsaved constraints', () => {
     const locale = signal<'en' | 'ja'>('en');
     const command = vi.fn();
