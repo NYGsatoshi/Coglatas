@@ -1,5 +1,5 @@
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
-import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
+import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, linkedSignal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -29,6 +29,7 @@ import { AqReceptionCountdown } from './aq-reception-countdown';
 import { AqTargetReportCount } from './aq-target-report-count';
 import { formatReceptionTime, receptionInstant } from './aq-reception-time';
 import { AqQuestionSettingChange, AqQuestionSettings, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
+import { reordered, restoreReorderFocus } from './aq-reorder';
 
 type PresentationFeedback = 'presentationCreated' | 'presentationSaved' | 'presentationDuplicated'
   | 'presentationReloaded' | 'presentationInvalid' | 'presentationFailed';
@@ -157,13 +158,6 @@ function sameQuestion(previous: SurveyField, next: SurveyField): boolean {
       const nextOption = next.options?.[index];
       return option.label === nextOption?.label && sameLabelTranslations(option.labelTranslations, nextOption?.labelTranslations);
     });
-}
-
-function reordered<T>(items: T[], from: number, destination: number): T[] {
-  if (from < 0 || destination < 0 || destination >= items.length || from === destination) return items;
-  const updated = [...items];
-  moveItemInArray(updated, from, destination);
-  return updated;
 }
 
 function utcDateTime(value: string): string {
@@ -1233,7 +1227,7 @@ export class AqManagement {
       const index = options.findIndex(option => option.optionKey === optionKey);
       return reordered(options, index, index + offset);
     });
-    this.restoreReorderFocus(trigger, opposite);
+    restoreReorderFocus(trigger, opposite, this.injector);
   }
 
   protected dropOption(fieldKey: string,
@@ -1264,19 +1258,7 @@ export class AqManagement {
       const index = items.findIndex(item => item.fieldKey === key);
       return reordered(items, index, index + offset);
     });
-    this.restoreReorderFocus(trigger, opposite);
-  }
-
-  private restoreReorderFocus(trigger: HTMLButtonElement, opposite: HTMLButtonElement): void {
-    const document = trigger.ownerDocument;
-    if (document.activeElement !== trigger) return;
-    afterNextRender(() => {
-      const destination = trigger.disabled ? opposite : trigger;
-      if (destination.isConnected && !destination.disabled &&
-          (document.activeElement === trigger || document.activeElement === document.body)) {
-        destination.focus();
-      }
-    }, { injector: this.injector });
+    restoreReorderFocus(trigger, opposite, this.injector);
   }
 
   protected dropField(event: CdkDragDrop<SurveyField[], SurveyField[], string>): void {

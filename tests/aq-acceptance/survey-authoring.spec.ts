@@ -49,7 +49,7 @@ async function readSavedWorkspaceDraft(page: Page, formId: string) {
   await expect(page.getByText('下書きを保存しました。', { exact: true })).toBeVisible();
   const response = await page.request.get(`${formPath}/${formId}/question-draft`);
   expect(response.status()).toBe(200);
-  const { data } = await response.json() as { data: { revision: number; questions: { field: { label: string } }[] } };
+  const { data } = await response.json() as { data: { revision: number; questions: { field: { fieldKey: string; label: string } }[] } };
   expect(data.revision).toBeGreaterThan(0);
   return data;
 }
@@ -68,7 +68,7 @@ async function editWithKeyboard(row: Locator, label: string) {
   await expect(minimum).toHaveValue('3');
 }
 
-async function readPublication(page: Page, formId: string, label: string, draftRevision: number, click: () => Promise<void>) {
+async function readPublication(page: Page, formId: string, fields: unknown[], draftRevision: number, click: () => Promise<void>) {
   const versionsPath = `${formPath}/${formId}/versions`;
   const publication = observe(page, 'POST', versionsPath);
   await click();
@@ -80,7 +80,7 @@ async function readPublication(page: Page, formId: string, label: string, draftR
   const persisted = await page.request.get(`${versionsPath}/${id}`);
   expect(persisted.status()).toBe(200);
   const { data } = await persisted.json();
-  expect(data.fields).toMatchObject([{ label, constraints: { minLength: 3 } }]);
+  expect(data.fields).toMatchObject(fields);
   return id;
 }
 
@@ -113,9 +113,34 @@ test('authors and publishes a generic survey and Event common survey through the
   await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
   const workspaceRow = page.locator('app-aq-workspace-draft-editor app-aq-common-question-row');
   await editWithKeyboard(workspaceRow, 'Workspace common review');
+  await readSavedWorkspaceDraft(page, workspaceForm.id);
+  await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
+  await workspaceRow.nth(1).getByRole('textbox', { name: '設問 2', exact: true }).fill('First after reorder');
+  const beforeMove = await readSavedWorkspaceDraft(page, workspaceForm.id);
+  await page.getByRole('button', { name: '設問 2 上へ移動', exact: true }).press('Enter');
+  await expect(page.getByRole('button', { name: '設問 1 下へ移動', exact: true })).toBeFocused();
   const workspaceDraft = await readSavedWorkspaceDraft(page, workspaceForm.id);
+  const reorderedFields = [beforeMove.questions[1].field, beforeMove.questions[0].field];
+  expect(workspaceDraft.questions.map(question => question.field)).toEqual(reorderedFields);
+
+  const staleSave = await csrfAwareRequest(page.request, 'PUT', `${formPath}/${workspaceForm.id}/question-draft`, {
+    data: { expectedVersionNo: beforeMove.revision, fields: beforeMove.questions.map(question => question.field) },
+  });
+  expect(staleSave.status()).toBe(409);
+
+  await page.evaluate(() => localStorage.setItem('coglatas.locale', 'en'));
+  await page.reload();
+  await page.getByRole('button', { name: `Edit draft · ${workspaceTitle}`, exact: true }).click();
+  await expect(workspaceRow.nth(0).getByRole('textbox', { name: 'Question 1', exact: true })).toHaveValue('First after reorder');
+  await expect(workspaceRow.nth(1).getByRole('textbox', { name: 'Question 2', exact: true })).toHaveValue('Workspace common review');
+  await expect(page.getByRole('button', { name: 'Question 1 Move up', exact: true })).toBeDisabled();
+  await page.evaluate(() => localStorage.setItem('coglatas.locale', 'ja'));
+  await page.reload();
+  await page.getByRole('button', { name: `下書きを編集 · ${workspaceTitle}`, exact: true }).click();
+  await expect(workspaceRow.nth(0).getByRole('textbox', { name: '設問 1', exact: true })).toHaveValue('First after reorder');
+  await expect(workspaceRow.nth(1).getByRole('textbox', { name: '設問 2', exact: true })).toHaveValue('Workspace common review');
   await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
-  await readPublication(page, workspaceForm.id, 'Workspace common review', workspaceDraft.revision, () =>
+  await readPublication(page, workspaceForm.id, reorderedFields, workspaceDraft.revision, () =>
     page.getByRole('button', { name: '保存した設問を公開', exact: true }).click());
 
   await page.goto(`/app/aq/manage/${eventId}`);
@@ -145,6 +170,10 @@ test('authors and publishes a generic survey and Event common survey through the
     const foreignApi = foreign.request;
     await loginViaApi(foreignApi, credentials('FOREIGN'));
     expect(await readTenant(foreignApi, foreignTenantSlug)).not.toBe(primaryTenant);
+    const deniedReorder = await csrfAwareRequest(foreignApi, 'PUT', `${formPath}/${workspaceForm.id}/question-draft`, {
+      data: { expectedVersionNo: workspaceDraft.revision, fields: beforeMove.questions.map(question => question.field) },
+    });
+    expect(deniedReorder.status()).toBe(404);
     const foreignPublication = await csrfAwareRequest(foreignApi, 'POST', `${formPath}/${eventForm.id}/versions`, {
       data: { action: 'publish', expectedVersionNo: 1, expectedDraftRevision: eventDraft.revision },
     });
@@ -153,7 +182,7 @@ test('authors and publishes a generic survey and Event common survey through the
     await foreign.close();
   }
 
-  const commonVersionId = await readPublication(page, eventForm.id, 'Event common review', eventDraft.revision, () =>
+  const commonVersionId = await readPublication(page, eventForm.id, [{ label: 'Event common review', constraints: { minLength: 3 } }], eventDraft.revision, () =>
     page.getByTestId('aq-publish-common').click());
 
   const campaignsPath = `${core}/events/${eventId}/survey-campaigns`;

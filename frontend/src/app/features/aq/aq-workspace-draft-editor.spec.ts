@@ -155,6 +155,59 @@ describe('Workspace survey draft editor', () => {
     expect(root.textContent).toContain('Draft saved.');
   });
 
+  it('autosaves the reordered fields and retains the server order when the draft reopens', () => {
+    vi.useFakeTimers();
+    const second = { ...field, fieldKey: 'second', label: 'Second question' };
+    const read = vi.fn().mockReturnValueOnce(of(draft(3, field, second)))
+      .mockReturnValueOnce(of(draft(4, second, field)));
+    const command = vi.fn().mockReturnValue(of(draft(4, second, field)));
+    const fixture = render(read, command, true);
+    const root: HTMLElement = fixture.nativeElement;
+    const up = root.querySelector<HTMLButtonElement>('[aria-label="Question 2 Move up"]')!;
+    up.click();
+    fixture.detectChanges();
+    expect(root.querySelector('[aria-label="Question 1 Move up"]')).toBe(up);
+    expect(up.disabled).toBe(true);
+    expect(root.textContent).not.toContain('Review first publication');
+    vi.advanceTimersByTime(650);
+    fixture.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, { expectedVersionNo: 3, fields: [second, field] });
+    expect(root.textContent).toContain('Review first publication');
+
+    fixture.destroy();
+    const reopened = TestBed.createComponent(AqWorkspaceDraftEditor);
+    reopened.componentRef.setInput('formId', 'survey');
+    reopened.componentRef.setInput('title', 'Sample survey');
+    reopened.detectChanges();
+    const rows = (reopened.nativeElement as HTMLElement).querySelectorAll<HTMLInputElement>(
+      'app-aq-common-question-row input[type=text]');
+    expect(Array.from(rows, input => input.value)).toEqual([second.label, field.label]);
+  });
+
+  it('retains a reordered draft when another editor has already advanced the revision', () => {
+    vi.useFakeTimers();
+    const second = { ...field, fieldKey: 'second', label: 'Second question' };
+    const read = vi.fn().mockReturnValueOnce(of(draft(3, field, second)))
+      .mockReturnValueOnce(of(draft(4, field, second)));
+    const command = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const fixture = render(read, command, true);
+    const root: HTMLElement = fixture.nativeElement;
+    root.querySelector<HTMLButtonElement>('[aria-label="Question 2 Move up"]')!.click();
+    vi.advanceTimersByTime(650);
+    fixture.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, { expectedVersionNo: 3, fields: [second, field] });
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('Another editor changed this draft.');
+    expect(root.querySelector('fieldset')?.disabled).toBe(true);
+    const firstLabel = () => root.querySelector<HTMLInputElement>('app-aq-common-question-row input[type=text]')?.value;
+    expect(firstLabel()).toBe(second.label);
+    Array.from(root.querySelectorAll('button'))
+      .find(button => button.textContent?.includes('Discard edits and reload'))!.click();
+    fixture.detectChanges();
+    expect(firstLabel()).toBe(field.label);
+    expect(command).toHaveBeenCalledTimes(1);
+  });
+
   it('switches question settings language without losing unsaved constraints', () => {
     const locale = signal<'en' | 'ja'>('en');
     const command = vi.fn();
