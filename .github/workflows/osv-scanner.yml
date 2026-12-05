@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: dependency-osv-${{ github.event.pull_request.number || github.ref }}
+  group: dependency-osv-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
   cancel-in-progress: true
 
 jobs:

@@ -14,6 +14,8 @@ from required_check_contract import exact_entries, load_required_check_registry
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = tuple(sorted({item["workflow"] for item in exact_entries(load_required_check_registry())}))
+OSV_WORKFLOW = ".github/workflows/osv-scanner.yml"
+CANDIDATE_WORKFLOWS = (*WORKFLOWS, OSV_WORKFLOW)
 PROPERTIES = {
     "github.event.pull_request.number",
     "github.event.merge_group.head_sha",
@@ -127,7 +129,7 @@ class RequiredWorkflowConcurrencyTests(unittest.TestCase):
         })
 
     def test_distinct_candidates_sharing_one_queue_ref_are_independent(self):
-        for path in WORKFLOWS:
+        for path in CANDIDATE_WORKFLOWS:
             with self.subTest(workflow=path):
                 config = workflow(path)
                 first, second = event("merge_group"), event("merge_group", sha=SHA_B)
@@ -135,7 +137,7 @@ class RequiredWorkflowConcurrencyTests(unittest.TestCase):
                 self.assertEqual(replaced_on_arrival(config, second, running=first), [])
 
     def test_three_candidates_cannot_evict_another_pending_candidate(self):
-        for path in WORKFLOWS:
+        for path in CANDIDATE_WORKFLOWS:
             with self.subTest(workflow=path):
                 self.assertEqual(replaced_on_arrival(
                     workflow(path), event("merge_group", sha=SHA_C),
@@ -143,7 +145,7 @@ class RequiredWorkflowConcurrencyTests(unittest.TestCase):
                 ), [])
 
     def test_ordinary_pr_updates_still_replace_superseded_work(self):
-        for path in WORKFLOWS:
+        for path in CANDIDATE_WORKFLOWS:
             with self.subTest(workflow=path):
                 config = workflow(path)
                 first, update = event("pull_request"), event("pull_request", sha=SHA_B)
@@ -152,14 +154,14 @@ class RequiredWorkflowConcurrencyTests(unittest.TestCase):
                                  ["pending", "running"])
 
     def test_different_prs_remain_independent(self):
-        for path in WORKFLOWS:
+        for path in CANDIDATE_WORKFLOWS:
             with self.subTest(workflow=path):
                 first, other = event("pull_request"), event("pull_request", number=2331)
                 self.assertNotEqual(group_key(workflow(path), first), group_key(workflow(path), other))
                 self.assertEqual(replaced_on_arrival(workflow(path), other, running=first, pending=first), [])
 
     def test_same_sha_attempts_keep_the_existing_identity_and_cancellation_policy(self):
-        for path in WORKFLOWS:
+        for path in CANDIDATE_WORKFLOWS:
             with self.subTest(workflow=path):
                 config = workflow(path)
                 first, retry = event("merge_group"), event("merge_group", attempt=2)
@@ -170,13 +172,13 @@ class RequiredWorkflowConcurrencyTests(unittest.TestCase):
 
     def test_workflow_namespaces_do_not_cancel_each_other(self):
         for context in (event("pull_request"), event("merge_group")):
-            keys = [group_key(workflow(path), context) for path in WORKFLOWS]
-            self.assertEqual(len(set(keys)), len(WORKFLOWS))
+            keys = [group_key(workflow(path), context) for path in CANDIDATE_WORKFLOWS]
+            self.assertEqual(len(set(keys)), len(CANDIDATE_WORKFLOWS))
 
-    def test_group_requests_do_not_share_pr_main_or_manual_keys(self):
-        for path in WORKFLOWS:
+    def test_group_requests_do_not_share_pr_main_manual_or_schedule_keys(self):
+        for path in CANDIDATE_WORKFLOWS:
             config = workflow(path)
-            for kind in ("pull_request", "push", "workflow_dispatch"):
+            for kind in ("pull_request", "push", "workflow_dispatch", "schedule"):
                 if kind not in config["on"]:
                     continue
                 with self.subTest(workflow=path, event=kind):
@@ -185,26 +187,51 @@ class RequiredWorkflowConcurrencyTests(unittest.TestCase):
                     self.assertEqual(replaced_on_arrival(config, group, running=event(kind)), [])
 
     def test_main_and_manual_ref_policy_is_retained_and_explicit(self):
-        for path in (".github/workflows/publication-readiness.yml", ".github/workflows/performance-api.yml"):
+        for path in (".github/workflows/publication-readiness.yml", ".github/workflows/performance-api.yml", OSV_WORKFLOW):
             with self.subTest(workflow=path):
                 config = workflow(path)
                 self.assertIn("workflow_dispatch", config["on"])
                 self.assertEqual(config["on"]["push"]["branches"], ["main"])
                 pushed, manual = event("push"), event("workflow_dispatch", sha=SHA_B)
                 self.assertEqual(group_key(config, pushed), group_key(config, manual))
-                expected = path.endswith("publication-readiness.yml")
+                expected = path != ".github/workflows/performance-api.yml"
                 self.assertEqual(cancels_running(config, manual), expected)
                 self.assertEqual(replaced_on_arrival(config, manual, running=pushed, pending=pushed),
                                  ["pending", "running"] if expected else ["pending"])
 
+    def test_osv_main_schedule_and_manual_ref_behavior_is_retained(self):
+        config = workflow(OSV_WORKFLOW)
+        self.assertIn("schedule", config["on"])
+        pushed = event("push")
+        for kind in ("schedule", "workflow_dispatch"):
+            with self.subTest(event=kind):
+                arrival = event(kind, sha=SHA_B)
+                self.assertEqual(group_key(config, arrival), group_key(config, pushed))
+                self.assertEqual(replaced_on_arrival(config, arrival, running=pushed, pending=pushed),
+                                 ["pending", "running"])
+
+    def test_observed_osv_candidate_ref_collision(self):
+        config = workflow(OSV_WORKFLOW)
+        ref = "refs/heads/gh-readonly-queue/main/pr-2590-82de578aa819a92136e99f50ee568dfc8a912663"
+        first = event("merge_group", sha="88c2257223093f5083272e3468e2d847abcdef1e", ref=ref)
+        second = event("merge_group", sha="6e0873a1ed52f04f73e495774fd52406d53a0b4f", ref=ref)
+        self.assertNotEqual(group_key(config, first), group_key(config, second))
+        self.assertEqual(replaced_on_arrival(config, second, running=first, pending=first), [])
+        old = copy.deepcopy(config)
+        old["concurrency"]["group"] = old["concurrency"]["group"].replace(
+            "github.event.merge_group.head_sha || ", "")
+        self.assertEqual(group_key(old, first), group_key(old, second))
+        self.assertEqual(replaced_on_arrival(old, second, running=first, pending=first),
+                         ["pending", "running"])
+
     def test_old_ref_only_keys_reproduce_the_two_different_failure_modes(self):
-        for path in (".github/workflows/publication-readiness.yml", ".github/workflows/performance-api.yml"):
+        for path in (".github/workflows/publication-readiness.yml", ".github/workflows/performance-api.yml", OSV_WORKFLOW):
             with self.subTest(workflow=path):
                 config = copy.deepcopy(workflow(path))
                 config["concurrency"]["group"] = config["concurrency"]["group"].replace(
                     "github.event.merge_group.head_sha || ", "")
                 first, second, third = (event("merge_group", sha=sha) for sha in (SHA_A, SHA_B, SHA_C))
-                expected = ["running"] if path.endswith("publication-readiness.yml") else []
+                expected = [] if path == ".github/workflows/performance-api.yml" else ["running"]
                 self.assertEqual(replaced_on_arrival(config, second, running=first), expected)
                 self.assertIn("pending", replaced_on_arrival(config, third, running=first, pending=second))
 
