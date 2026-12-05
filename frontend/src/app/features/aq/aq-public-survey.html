@@ -1,4 +1,4 @@
-<main [attr.lang]="i18n.localeTag()" class="aq-page aq-audience">
+<main [attr.lang]="i18n.localeTag()" class="aq-page aq-audience" [aqSurveyTheme]="survey()?.theme ?? null">
   <header class="aq-header">
     <h1 id="aq-survey-title">{{ survey()?.title ?? copy.survey }}</h1>
     <app-aq-public-language />

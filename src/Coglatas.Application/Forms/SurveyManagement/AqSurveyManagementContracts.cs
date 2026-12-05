@@ -67,7 +67,8 @@ public sealed record AqFormCopySource(Guid FormId, Guid VersionId);
 public sealed record AqCreateFormRequest(AqFormOwnerRequest? Owner, string Purpose, string Title, string? Description,
     AqFormCopySource? CopyFrom = null, string? StandardTemplateVersion = null);
 public sealed record AqFormCreated(Guid Id, string State, long VersionNo);
-public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string State, long VersionNo);
+public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string State, long VersionNo,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanPublishFirstVersion = null);
 public sealed record AqFormField(
     string FieldKey, string Label, string Type, bool Required,
     IReadOnlyList<SurveyOption>? Options, SurveyFieldConstraints? Constraints);
@@ -95,7 +96,7 @@ public sealed record AqCampaignSummary(
 public sealed record AqTargetSettings(bool Enabled, bool ResultsStopped, DateTimeOffset? StartAt, DateTimeOffset? EndAt,
     bool ReceptionStopped = false, bool RequiresConfirmation = false);
 public sealed record AqCreateTargetRequest(Guid PresentationId, Guid CommonVersionId, AqTargetSettings? Settings,
-    string? PublicDescriptionMarkdown = null);
+    string? PublicDescriptionMarkdown = null, string? PublicThemePreset = null);
 public sealed record AqUpdateTargetRequest(
     long ExpectedVersionNo, bool? Enabled, bool? ResultsStopped,
     System.Text.Json.JsonElement StartAt, System.Text.Json.JsonElement EndAt, Guid? CommonVersionId = null,
