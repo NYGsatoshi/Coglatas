@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 spec = importlib.util.spec_from_file_location(
     "python_sharding", Path(__file__).with_name("verify-sonar-python-sharding.py"))
@@ -174,6 +175,17 @@ class PythonShardingTests(unittest.TestCase):
             xml_path.write_text("<coverage/>", encoding="utf-8")
             with self.assertRaises(ValueError):
                 MODULE.native_xml(xml_path)
+
+    def test_native_xml_rejects_document_type_declarations(self):
+        xml = ('<!DOCTYPE coverage><coverage><packages><package><classes>'
+               '<class filename="fixture.py"/></classes></package></packages></coverage>')
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "coverage.xml"
+            for encoding in ("utf-8", "utf-16"):
+                with self.subTest(encoding=encoding):
+                    path.write_bytes(xml.encode(encoding))
+                    with self.assertRaisesRegex(ET.ParseError, "document type declarations are forbidden"):
+                        MODULE.native_xml(path)
 
     def test_production_admission_preserves_the_credential_free_proof(self):
         workflow = (MODULE.ROOT / ".github/workflows/sonar-python-shard-proof.yml").read_text()

@@ -1,8 +1,10 @@
 using System.Text.Json.Serialization;
 using Coglatas.Application.SurveyFeedback;
+using Coglatas.Web.Configuration;
 using Coglatas.Web.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Coglatas.Web.Controllers;
 
@@ -13,6 +15,7 @@ namespace Coglatas.Web.Controllers;
 public sealed class FeedbackModerationController(FeedbackModerationService moderation) : SurveyFeedbackControllerBase
 {
     [HttpPost("answers/{id:guid}/reports")]
+    [EnableRateLimiting(HttpSecurityPolicy.FeedbackReportRateLimitPolicy)]
     [ProducesResponseType<ApiSuccessEnvelope<FeedbackReportDto>>(StatusCodes.Status201Created, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status400BadRequest, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound, "application/json")]

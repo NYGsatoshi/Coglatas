@@ -15,7 +15,8 @@ public sealed class TenantExportService(
     ICurrentUser currentUser,
     IClock clock,
     IAuditLogger auditLogger,
-    IUnitOfWork unitOfWork) : ITenantExportService
+    IUnitOfWork unitOfWork,
+    ICapabilityGrantEvaluator? capabilityGrants = null) : ITenantExportService
 {
     public async Task<Result<TenantExportFileResponse>> ExportAsync(TenantExportRequest request, CancellationToken cancellationToken = default)
     {
@@ -78,7 +79,11 @@ public sealed class TenantExportService(
                 userId,
                 tenantId,
                 cancellationToken);
-            if (!deliveryAuthorization.IsSuccess)
+            var includedSensitiveMetadata = buildAuthorization.Value!.FieldAccessPolicy
+                .IsExplicitlyGranted(CapabilityKeys.AuditSensitiveMetadataView);
+            if (!deliveryAuthorization.IsSuccess ||
+                (includedSensitiveMetadata &&
+                 !await CanViewAuditSensitiveMetadataAsync(userId, tenantId, cancellationToken)))
             {
                 exportJob.Status = ExportJobStatus.Failed;
                 exportJob.ErrorMessage = "Authorization changed before export delivery.";
@@ -153,6 +158,18 @@ public sealed class TenantExportService(
                 "Tenant export authorization could not be confirmed.");
         }
 
+        // Audit metadata is governed by an independent delegated capability;
+        // tenant export authority alone must not disclose it.
+        var fieldAccessPolicy = await CanViewAuditSensitiveMetadataAsync(userId, tenantId, cancellationToken)
+            ? new FieldAccessPolicySnapshot(
+                [
+                    CanonicalDataClassification.Public,
+                    CanonicalDataClassification.Internal,
+                    CanonicalDataClassification.Confidential
+                ],
+                [CapabilityKeys.AuditSensitiveMetadataView])
+            : FieldAccessPolicySnapshot.ThroughConfidential;
+
         return Result<AuthorizationContext>.Success(new AuthorizationContext(
             ActorId: userId,
             TenantId: tenantId,
@@ -160,7 +177,27 @@ public sealed class TenantExportService(
             Purpose: "ExportBuild",
             RequestId: exportJobId.ToString("N"),
             AuthorizationState: RedactionAuthorizationState.Allowed,
-            FieldAccessPolicy: FieldAccessPolicySnapshot.ThroughConfidential));
+            FieldAccessPolicy: fieldAccessPolicy));
+    }
+
+    private async Task<bool> CanViewAuditSensitiveMetadataAsync(
+        Guid userId,
+        Guid tenantId,
+        CancellationToken cancellationToken)
+    {
+        if (await tenantAuthorization.IsPlatformAdminAsync(userId, cancellationToken))
+        {
+            return true;
+        }
+
+        return capabilityGrants is not null &&
+            await capabilityGrants.HasActiveGrantAsync(
+                userId,
+                tenantId,
+                CapabilityKeys.AuditSensitiveMetadataView,
+                CapabilityScopeType.Tenant,
+                tenantId,
+                cancellationToken);
     }
 
     private async Task<Result> AuthorizeExportAsync(Guid userId, Guid tenantId, CancellationToken cancellationToken)

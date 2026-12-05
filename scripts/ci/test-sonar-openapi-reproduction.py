@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 import unittest.mock
-import xml.etree.ElementTree as ET
+from ci_safe_xml import parse_xml_file
 
 spec = importlib.util.spec_from_file_location(
     "proof", Path(__file__).with_name("verify-sonar-openapi-reproduction.py"))
@@ -21,13 +21,23 @@ class ReproductionTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as root:
                 folder = Path(root) / "fixture"
                 path = MODULE.write_fixture(folder, count)
-                tree = ET.parse(path)
+                tree = parse_xml_file(path)
                 self.assertEqual(len(tree.findall(".//AdditionalFiles")), count)
                 self.assertEqual(len(list(folder.glob("*.xml"))), count)
                 self.assertIn("BeforeTargets", tree.find("Target").attrib)
         with tempfile.TemporaryDirectory() as root:
             with self.assertRaises(ValueError):
                 MODULE.write_fixture(Path(root) / "fixture", 3)
+
+    def test_fixture_creation_never_reuses_an_existing_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory) / "fixture"
+            path = MODULE.write_fixture(folder, 2)
+            original = {item.name: item.read_bytes() for item in folder.iterdir()}
+            with self.assertRaises(FileExistsError):
+                MODULE.write_fixture(folder, 1)
+            self.assertEqual({item.name: item.read_bytes() for item in folder.iterdir()}, original)
+            self.assertTrue(path.is_file())
 
     def test_blank_line_is_not_equivalence_or_arbitrary_normalization(self):
         for eol in (b"\r\n", b"\n"):
@@ -174,7 +184,7 @@ class ReproductionTests(unittest.TestCase):
                                         if arg.startswith("-p:CustomAfterMicrosoftCommonTargets=")))
                     names = sorted(path.name for path in fixture.parent.glob("*.xml"))
                     self.assertEqual(len(names), 2)
-                    self.assertEqual(len(ET.parse(fixture).findall(".//AdditionalFiles")), 2)
+                    self.assertEqual(len(parse_xml_file(fixture).findall(".//AdditionalFiles")), 2)
                     for name, project in native.ASSEMBLIES.items():
                         for ext in ("dll", "pdb"):
                             data = (name + ext + sha).encode()

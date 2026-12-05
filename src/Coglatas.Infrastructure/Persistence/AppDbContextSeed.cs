@@ -119,6 +119,17 @@ public static class AppDbContextSeed
         ArgumentException.ThrowIfNullOrWhiteSpace(email);
         ArgumentException.ThrowIfNullOrWhiteSpace(password);
 
+        // Startup seeding must only create a missing identity. Reconciling an existing account would
+        // silently undo password rotation, deactivation, deletion, lockout, and role or membership revocation.
+        var normalizedEmail = email.Trim().ToUpperInvariant();
+        var userExists = await dbContext.Users
+            .IgnoreQueryFilters()
+            .AnyAsync(candidate => candidate.NormalizedEmail == normalizedEmail, cancellationToken);
+        if (userExists)
+        {
+            return;
+        }
+
         await EnsureBootstrapAdminAsync(
             dbContext,
             passwordHasher,

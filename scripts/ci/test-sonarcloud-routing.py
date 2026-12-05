@@ -275,6 +275,17 @@ class SonarCloudRoutingTests(unittest.TestCase):
                 self.assertNotIn("SONAR_TOKEN", proof)
                 self.assertNotIn("secrets.", proof)
 
+    def test_python_proof_routes_shared_xml_parser_and_staging_changes(self) -> None:
+        proof = (ROOT / ".github/workflows/sonar-python-shard-proof.yml").read_text(encoding="utf-8")
+        self.assertIn('      - "scripts/ci/ci_safe_xml.py"', proof)
+        self.assertIn('      - "scripts/ci/*sonar-openapi-reproduction.py"', proof)
+        self.assertIn("startsWith(github.head_ref, 'ci/sonar-coverage-sharding-main-sync-')", proof)
+        self.assertIn("sys.path.insert(0, str(Path('scripts/ci').resolve()))", proof)
+        verifier = (ROOT / "scripts/ci/verify-sonar-python-sharding.py").read_text(encoding="utf-8")
+        self.assertIn("from ci_safe_xml import parse_xml_file", verifier)
+        self.assertIn("root = parse_xml_file(path)", verifier)
+        self.assertNotIn("ET.parse(path)", verifier)
+
     def test_coverage_exclusions_are_limited_to_ci_test_code(self) -> None:
         properties = (ROOT / ".sonarcloud.properties").read_text(encoding="utf-8")
         settings = dict(
@@ -893,8 +904,19 @@ class SonarParallelCoverageTests(unittest.TestCase):
                         proof.index("Verify executed tests and production coverage before publication"))
         for filename in ("sec17-deep.yml", "sec17-file-policy.yml"):
             workflow = (ROOT / ".github/workflows" / filename).read_text()
-            self.assertIn("      - 'tests/Coglatas.Tests/PostgreSql/PostgreSqlMigrationTestDatabase.cs'",
-                          workflow.split("  pull_request:\n", 1)[1].split("  push:", 1)[0])
+            path_filter = workflow.split("  pull_request:\n", 1)[1].split("  push:", 1)[0]
+            for dependency in ("tests/Coglatas.Tests/PostgreSql/PostgreSqlMigrationTestDatabase.cs",
+                               "global.json",
+                               "tests/Coglatas.Tests/Coglatas.Tests.csproj",
+                               "tests/Coglatas.Tests/packages.lock.json",
+                               "src/Coglatas.Application/Auth/**",
+                               "src/Coglatas.Web/Program.cs",
+                               "src/Coglatas.Web/Controllers/AuthController.cs",
+                               "src/Coglatas.Web/Configuration/HttpSecurityPolicy.cs",
+                               "src/Coglatas.Web/Middleware/CsrfProtectionMiddleware.cs",
+                               "src/Coglatas.Web/Security/DbSessionCookieAuthenticationEvents.cs"):
+                with self.subTest(workflow=filename, dependency=dependency):
+                    self.assertIn(f"      - '{dependency}'", path_filter.splitlines())
         self.assertIn("Verify executed tests and production coverage before publication", proof)
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", proof)
         self.assertNotIn("secrets.", proof)
