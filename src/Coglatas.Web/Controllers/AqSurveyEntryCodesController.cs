@@ -10,7 +10,7 @@ namespace Coglatas.Web.Controllers;
 public sealed record AqQrShare(string Title, string SurveyUrl, string PngBase64, Guid CodeGenerationRef);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record AqTargetLinkCopyRequest(Guid CodeGenerationRef);
+public sealed record AqTargetLinkCopyRequest(Guid? CodeGenerationRef);
 public sealed record AqProgramQrShare(string Title, string ProgramUrl, string PngBase64);
 
 [AqProtectedEndpoint]
@@ -141,10 +141,10 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
     public async Task<IActionResult> RecordTargetLinkCopy(Guid campaignId, Guid targetId,
         AqTargetLinkCopyRequest request, CancellationToken ct)
     {
-        if (targetId == Guid.Empty || request.CodeGenerationRef == Guid.Empty)
+        if (targetId == Guid.Empty || request.CodeGenerationRef is not Guid codeGenerationRef || codeGenerationRef == Guid.Empty)
             return Respond(Result<bool>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select a target and code generation.")));
 
-        return Respond(await service.RecordTargetLinkCopyAsync(campaignId, targetId, request.CodeGenerationRef, ct));
+        return Respond(await service.RecordTargetLinkCopyAsync(campaignId, targetId, codeGenerationRef, ct));
     }
 
     [HttpGet("survey-campaigns/{campaignId:guid}/qr-export")]

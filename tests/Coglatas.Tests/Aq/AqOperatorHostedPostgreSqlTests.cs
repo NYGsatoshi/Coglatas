@@ -512,6 +512,10 @@ public sealed class AqOperatorHostedPostgreSqlTests
             var copyRoute = campaignRoute + $"/targets/{targetId:D}/link-copy";
             using (var rejected = await SendAsync(guest, HttpMethod.Post, copyRoute, new { codeGenerationRef = originalGeneration }))
                 Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+            using (var missingGeneration = await SendAsync(host.Client, HttpMethod.Post, copyRoute, new { }))
+                Assert.Equal(HttpStatusCode.BadRequest, missingGeneration.StatusCode);
+            using (var emptyGeneration = await SendAsync(host.Client, HttpMethod.Post, copyRoute, new { codeGenerationRef = Guid.Empty }))
+                Assert.Equal(HttpStatusCode.BadRequest, emptyGeneration.StatusCode);
             using (var wrongGeneration = await SendAsync(host.Client, HttpMethod.Post, copyRoute, new { codeGenerationRef = Guid.NewGuid() }))
                 Assert.Equal(HttpStatusCode.NotFound, wrongGeneration.StatusCode);
             using (var mismatchedTarget = await SendAsync(host.Client, HttpMethod.Post,
