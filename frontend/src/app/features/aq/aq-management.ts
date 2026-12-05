@@ -21,6 +21,11 @@ interface EventSettings {
 }
 interface EventManagement { settings: EventSettings; versionNo: number; programCodeState: string }
 type ProgramField = 'title' | 'time' | 'venue' | 'timeZone';
+interface ProgramReadiness {
+  expectedVersionNo: number;
+  ready: boolean;
+  issues: { code: string; blocking: boolean; presentationTitle?: string }[];
+}
 interface Presentation {
   presentation: { id: string; title: string; startAt: string; endAt: string; venue?: string | null };
   versionNo: number;
@@ -129,6 +134,8 @@ export class AqManagement {
   protected readonly preview = signal<Preview | null>(null);
   protected readonly programCode = signal('');
   protected readonly programFields = signal<{ versionNo: number; fields: string[] } | null>(null);
+  protected readonly programReadiness = signal<ProgramReadiness | null>(null);
+  protected readonly readinessLabels: Readonly<Record<string, string>> = this.copy.programReadinessIssues;
   protected readonly programFieldOptions = [
     { key: 'title', label: this.copy.programFieldTitle },
     { key: 'time', label: this.copy.programFieldTime },
@@ -198,6 +205,7 @@ export class AqManagement {
     this.busy.set(true);
     this.failed.set(false);
     this.data.set(null);
+    this.programReadiness.set(null);
     this.resetEventLists();
     forkJoin({
       data: this.api.read<EventManagement>(root + '/feedback-settings').pipe(
@@ -290,6 +298,7 @@ export class AqManagement {
     this.preview.set(null);
     this.programCode.set('');
     this.programFields.set(null);
+    this.programReadiness.set(null);
     this.selectForm('');
     this.selectCampaign('');
     this.resetEventLists();
@@ -347,6 +356,30 @@ export class AqManagement {
     }), '設定を更新しました。');
   }
 
+  protected checkProgramReadiness(): void {
+    if (!this.data() || this.programFields()) return;
+    this.programReadiness.set(null);
+    this.act(this.api.read<ProgramReadiness>(this.eventPath() + '/program-readiness'),
+      '', result => this.programReadiness.set(result), false,
+      error => this.handleProgramError(error));
+  }
+
+  protected canPublishProgram(): boolean {
+    const result = this.programReadiness();
+    return result?.ready === true && result.expectedVersionNo === this.data()?.versionNo && !this.programFields();
+  }
+
+  protected publishReadyProgram(): void {
+    const result = this.programReadiness();
+    if (!result || !this.canPublishProgram()) return;
+    this.act(this.api.command('PATCH', this.eventPath() + '/feedback-settings', {
+      expectedVersionNo: result.expectedVersionNo, programPublished: true,
+    }), this.copy.programPublished, undefined, true, error => {
+      this.programReadiness.set(null);
+      this.handleProgramError(error);
+    });
+  }
+
   protected hasProgramField(field: ProgramField | 'presenterNames'): boolean {
     return (this.programFields()?.fields ?? this.data()?.settings.publicFields ?? []).includes(field);
   }
@@ -358,6 +391,7 @@ export class AqManagement {
     const fields = new Set(draft.fields);
     if (checked) fields.add(field);
     else fields.delete(field);
+    this.programReadiness.set(null);
     this.programFields.set({ ...draft, fields: [...fields] });
   }
 

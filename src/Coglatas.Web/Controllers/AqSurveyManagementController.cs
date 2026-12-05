@@ -63,6 +63,11 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> EventSettings(Guid eventId, CancellationToken ct) =>
         Respond(await service.GetEventSettingsAsync(eventId, ct));
 
+    [HttpGet("events/{eventId:guid}/program-readiness")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqProgramReadiness>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> ProgramReadiness(Guid eventId, CancellationToken ct) =>
+        Respond(await service.GetProgramReadinessAsync(eventId, ct));
+
     [HttpPatch("events/{eventId:guid}/feedback-settings")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagedEventSettings>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
