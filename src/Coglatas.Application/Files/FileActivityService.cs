@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Domain.Enums;
 
 namespace Coglatas.Application.Files;
 
@@ -190,10 +191,30 @@ public sealed class FileActivityService(
             return null;
         }
 
+        // Byte-serving requests must satisfy the same lifecycle, quarantine,
+        // scan-status, and classification prerequisites as the canonical
+        // download flow (FileService) before any authorization or storage work.
+        if (requireDownload && !IsSafeForContentDownload(attachment))
+        {
+            return null;
+        }
+
         var allowed = requireDownload
             ? await authorization.CanDownloadAttachment(actorUserId, attachment, cancellationToken)
             : await authorization.CanViewAttachment(actorUserId, attachment, cancellationToken);
         return allowed ? attachment : null;
+    }
+
+    private static bool IsSafeForContentDownload(Domain.Entities.Attachment attachment)
+    {
+        var fileObject = attachment.FileObject;
+        return fileObject is not null &&
+            !attachment.DeletedAt.HasValue &&
+            !fileObject.DeletedAt.HasValue &&
+            fileObject.Status == FileObjectStatus.Active &&
+            attachment.ScanStatus is not (FileScanStatus.Pending or FileScanStatus.Infected or FileScanStatus.Failed) &&
+            fileObject.Classification.HasValue &&
+            fileObject.Classification != DataClassification.UnknownSensitive;
     }
 
     private static FileActivitySharingResponse ProjectSharing(string? metadataJson)

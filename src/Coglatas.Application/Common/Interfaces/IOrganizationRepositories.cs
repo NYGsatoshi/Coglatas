@@ -27,6 +27,8 @@ public interface IGroupRepository
     Task<IReadOnlyList<GroupMember>> ListMembersAsync(Guid groupId, CancellationToken cancellationToken = default);
     Task AddAsync(Group group, CancellationToken cancellationToken = default);
     Task AddMemberAsync(GroupMember member, CancellationToken cancellationToken = default);
+    Task RemoveMemberAsync(GroupMember member, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Group member removal is not supported by this repository.");
 }
 
 public interface IChannelRepository

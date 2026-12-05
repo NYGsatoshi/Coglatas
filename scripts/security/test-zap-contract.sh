@@ -741,6 +741,33 @@ expect_failure_contains \
 [[ ! -e "$tmp/encoded-secret-safe.json" && ! -e "$tmp/encoded-secret-meta.json" ]] ||
   test_fail "URL-encoded forbidden path wrote sanitized evidence"
 
+python3 - "$tmp/medium.json" "$tmp/double-encoded-secret.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+doc = json.loads(Path(sys.argv[1]).read_text())
+doc["site"][0]["alerts"][0]["instances"][0]["uri"] = "http://app:8080/api/synthetic%252Ftoken"
+Path(sys.argv[2]).write_text(json.dumps(doc), encoding="utf-8")
+PY
+expect_failure_contains \
+  'sanitized evidence still contains ephemeral authentication material' \
+  env -u COGLATAS_SECURITY_ZAP_ALLOW_UNSANITIZED COGLATAS_SECURITY_ZAP_FORBIDDEN_VALUES='["synthetic/token"]' \
+  python3 "$processor" \
+    --raw-report "$tmp/double-encoded-secret.json" \
+    --output "$tmp/double-encoded-secret-safe.json" \
+    --metadata "$tmp/double-encoded-secret-meta.json" \
+    --role alpha-restricted \
+    --target http://app:8080 \
+    --scanner-version 2.17.0 \
+    --scanner-image "$TEST_SCANNER_IMAGE" \
+    --scanner-exit 0 \
+    --contract "$tmp/openapi.json" \
+    --automation-plan "$tmp/plan.yaml" \
+    --policy "$tmp/policy.json" \
+    --addon-list-sha256 "$addon_sha"
+[[ ! -e "$tmp/double-encoded-secret-safe.json" && ! -e "$tmp/double-encoded-secret-meta.json" ]] ||
+  test_fail "double-encoded forbidden path wrote sanitized evidence"
+
 python3 - "$tmp/medium.json" "$tmp/unknown-risk.json" <<'PY'
 import json
 import sys

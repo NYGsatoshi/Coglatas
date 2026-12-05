@@ -492,7 +492,8 @@ def compare_documents(
         result["relativeDelta"] = relative_delta
 
         if gate == "hard-ceiling":
-            assert budget is not None
+            if budget is None:
+                raise AssertionError
             limit = budget.get("limit")
             if not isinstance(limit, dict) or limit.get("unit") != unit:
                 raise ComparatorError("budget-unit-mismatch", "hard-ceiling budget unit does not match measurement unit")
