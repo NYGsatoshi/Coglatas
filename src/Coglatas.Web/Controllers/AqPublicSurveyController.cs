@@ -60,9 +60,10 @@ public sealed class AqPublicSurveyController(
 
         search = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
         venue = string.IsNullOrWhiteSpace(venue) ? null : venue.Trim();
-        if (Request.Query["search"].Count > 1 || Request.Query["venue"].Count > 1 ||
-            Request.Query["from"].Count > 1 || Request.Query["until"].Count > 1 ||
-            (Request.Query.ContainsKey("from") && from is null) || (Request.Query.ContainsKey("until") && until is null) ||
+        if (HasRepeatedQueryValue(nameof(search)) || HasRepeatedQueryValue(nameof(venue)) ||
+            HasRepeatedQueryValue(nameof(from)) || HasRepeatedQueryValue(nameof(until)) ||
+            (ModelState.ContainsKey(nameof(from)) && from is null) ||
+            (ModelState.ContainsKey(nameof(until)) && until is null) ||
             search?.Length > AqProgramFilters.MaximumTextLength || venue?.Length > AqProgramFilters.MaximumTextLength ||
             search?.Contains('\0') == true || venue?.Contains('\0') == true ||
             !TryReadProgramTime(from, out var fromUtc) || !TryReadProgramTime(until, out var untilUtc) ||
@@ -83,6 +84,9 @@ public sealed class AqPublicSurveyController(
             return Fail("ValidationFailed");
         }
     }
+
+    // Scalar query binding uses the first value and records all supplied values in model state.
+    private bool HasRepeatedQueryValue(string name) => ModelState[name]?.RawValue is string[] { Length: > 1 };
 
     private static bool TryReadProgramTime(string? value, out DateTimeOffset? utc)
     {

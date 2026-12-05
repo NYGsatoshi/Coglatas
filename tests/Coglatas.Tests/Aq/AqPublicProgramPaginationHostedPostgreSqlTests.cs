@@ -64,14 +64,19 @@ public sealed class AqPublicProgramPaginationHostedPostgreSqlTests
             Assert.False(next.TryGetProperty("nextCursor", out _));
             using var wrongCriteria = await guest.GetAsync(route + "&search=second&cursor=" + cursor);
             Assert.Equal(HttpStatusCode.BadRequest, wrongCriteria.StatusCode);
-            using var repeatedSearch = await guest.GetAsync(route + "&search=first&search=second");
-            Assert.Equal(HttpStatusCode.BadRequest, repeatedSearch.StatusCode);
-            using var invalidTime = await guest.GetAsync(route + "&from=tomorrow");
-            Assert.Equal(HttpStatusCode.BadRequest, invalidTime.StatusCode);
-
             var firstEntry = Assert.Single(both.GetProperty("presentations").EnumerateArray());
             var startsAt = Uri.EscapeDataString(firstEntry.GetProperty("startAt").GetDateTimeOffset().UtcDateTime
                 .ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", System.Globalization.CultureInfo.InvariantCulture));
+            foreach (var query in new[]
+            {
+                "&search=first&search=second", "&venue=first&venue=second",
+                $"&from={startsAt}&from={startsAt}", $"&until={startsAt}&until={startsAt}",
+                "&from=tomorrow", "&from=", "&until=%20",
+            })
+            {
+                using var invalidFilter = await guest.GetAsync(route + query);
+                Assert.Equal(HttpStatusCode.BadRequest, invalidFilter.StatusCode);
+            }
             var selected = await ReadPageAsync(guest, route + "&search=second&venue=Venue%20%25&from=" + startsAt);
             var entry = Assert.Single(selected.GetProperty("presentations").EnumerateArray());
             Assert.Equal(targetCodes[1], entry.GetProperty("surveyEntryRef").GetString());
