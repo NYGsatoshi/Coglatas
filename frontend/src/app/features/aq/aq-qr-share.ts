@@ -18,7 +18,7 @@ export interface AqQrShareData {
   pngBase64: string;
 }
 
-export function validAqQrShare(value: AqQrShareData): boolean {
+export function validAqQrShare(value: AqQrShareData, program = false): boolean {
   if (typeof value?.title !== 'string' || typeof value.surveyUrl !== 'string' ||
       typeof value.pngBase64 !== 'string' || value.pngBase64.length > 512 * 1024 || value.pngBase64.length % 4 !== 0 ||
       !value.pngBase64.startsWith('iVBORw0KGgo') || !/^[A-Za-z0-9+/]+={0,2}$/u.test(value.pngBase64)) return false;
@@ -27,7 +27,7 @@ export function validAqQrShare(value: AqQrShareData): boolean {
     const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
     return (url.protocol === 'https:' || (url.protocol === 'http:' && loopback)) &&
       !url.username && !url.password && !url.search && !url.hash &&
-      /^\/app\/aq\/surveys\/[0-9a-f]{64}$/u.test(url.pathname);
+      (program ? /^\/app\/aq\/events\/[0-9a-f]{64}$/u : /^\/app\/aq\/surveys\/[0-9a-f]{64}$/u).test(url.pathname);
   } catch {
     return false;
   }
@@ -40,8 +40,10 @@ export function validAqQrShare(value: AqQrShareData): boolean {
   styleUrl: './aq-qr-share.css',
 })
 export class AqQrShare {
-  readonly campaignId = input.required<string>();
-  readonly targetId = input.required<string>();
+  readonly campaignId = input('');
+  readonly targetId = input('');
+  readonly eventId = input('');
+  readonly programRevision = input(0);
   readonly projectId = input('');
   readonly suspended = input(false);
   private readonly api = inject(AqApi);
@@ -57,26 +59,41 @@ export class AqQrShare {
   protected readonly logoLoading = signal(false);
   protected readonly printing = signal(false);
   protected readonly projectShareOpen = signal(false);
-  protected readonly refreshProjectShareUrl = () =>
-    this.readSnapshot(this.campaignId(), this.targetId()).pipe(map(value => {
-      if (this.suspended() || !validAqQrShare(value)) throw new Error('The public link is unavailable');
+  protected readonly refreshProjectShareUrl = () => {
+    const event = this.eventId();
+    const campaign = this.campaignId();
+    const target = this.targetId();
+    const revision = this.programRevision();
+    const generation = this.generation;
+    return this.readSnapshot(event, campaign, target).pipe(map(value => {
+      if (this.suspended() || this.generation !== generation ||
+          this.eventId() !== event || this.campaignId() !== campaign || this.targetId() !== target ||
+          this.programRevision() !== revision || !validAqQrShare(value, !!event)) {
+        throw new Error('The public link is unavailable');
+      }
       return value.surveyUrl;
     }));
+  };
+  protected readonly sharing = signal(false);
   private generation = 0;
   private logoGeneration = 0;
   private lastCampaign = '';
   private lastTarget = '';
-  private projection: HTMLDialogElement | null = null;
+  private lastEvent = '';
+  private projection: { dialog: HTMLDialogElement; surface: HTMLElement } | null = null;
 
   constructor() {
     effect(onCleanup => {
       const campaign = this.campaignId();
       const target = this.targetId();
+      const event = this.eventId();
+      this.programRevision();
       this.refreshVersion();
       const suspended = this.suspended();
-      const changed = this.lastCampaign !== campaign || this.lastTarget !== target;
+      const changed = this.lastCampaign !== campaign || this.lastTarget !== target || this.lastEvent !== event;
       this.lastCampaign = campaign;
       this.lastTarget = target;
+      this.lastEvent = event;
       const generation = ++this.generation;
       this.share.set(null);
       this.projectShareOpen.set(false);
@@ -84,16 +101,18 @@ export class AqQrShare {
       ++this.logoGeneration;
       this.logoLoading.set(false);
       this.printing.set(false);
+      this.sharing.set(false);
       this.notice.set('');
       this.error.set('');
       this.unavailable.set(false);
-      this.loading.set(!suspended);
-      if (suspended) return;
-      const subscription = this.readSnapshot(campaign, target).subscribe({
+      const canRead = !suspended && (!!event || (!!campaign && !!target));
+      this.loading.set(canRead);
+      if (!canRead) return;
+      const subscription = this.readSnapshot(event, campaign, target).subscribe({
         next: value => {
           if (generation !== this.generation) return;
           this.loading.set(false);
-          if (validAqQrShare(value)) this.share.set(value);
+          if (validAqQrShare(value, !!event)) this.share.set(value);
           else this.unavailable.set(true);
         },
         error: () => {
@@ -106,13 +125,18 @@ export class AqQrShare {
         ++this.generation;
         ++this.logoGeneration;
         subscription.unsubscribe();
-        if (this.projection) this.closeProjection(this.projection);
+        if (this.projection) this.closeProjection(this.projection.dialog);
       });
     });
   }
 
-  private readSnapshot(campaign: string, target: string) {
-    return this.api.read<AqQrShareData>('survey-campaigns/' + aqSegment(campaign) + '/qr-share', { targetId: target });
+  private readSnapshot(event: string, campaign: string, target: string) {
+    return event
+      ? this.api.read<{ title: string; programUrl: string; pngBase64: string }>(
+        'events/' + aqSegment(event) + '/program-code/qr-share').pipe(
+        map(value => ({ title: value.title, surveyUrl: value.programUrl, pngBase64: value.pngBase64 })),
+      )
+      : this.api.read<AqQrShareData>('survey-campaigns/' + aqSegment(campaign) + '/qr-share', { targetId: target });
   }
 
   protected refresh(): void {
@@ -126,10 +150,49 @@ export class AqQrShare {
     this.clearMessages();
     try {
       await navigator.clipboard.writeText(share.surveyUrl);
-      if (generation === this.generation) this.notice.set('回答URLをコピーしました。');
+      if (generation === this.generation) this.notice.set(this.eventId() ? '発表一覧URLをコピーしました。' : '回答URLをコピーしました。');
     } catch {
       if (generation === this.generation) this.error.set('コピーできませんでした。URL欄から手動でコピーしてください。');
     }
+  }
+
+  protected async shareUrl(urlField: HTMLInputElement): Promise<void> {
+    const share = this.share();
+    if (!share || this.suspended() || this.sharing()) return;
+    const generation = this.generation;
+    this.clearMessages();
+    this.sharing.set(true);
+    try {
+      if (typeof navigator.share !== 'function') {
+        this.showManualShare(urlField);
+        return;
+      }
+
+      await navigator.share({ url: share.surveyUrl });
+      if (generation === this.generation && !this.suspended()) {
+        this.notice.set('端末の共有機能にリンクを渡しました。');
+      }
+    } catch (error) {
+      if (generation !== this.generation || this.suspended()) return;
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        this.notice.set('共有は完了しませんでした。選択したURLを手動でコピーできます。');
+        this.selectShareUrl(urlField);
+      } else {
+        this.showManualShare(urlField);
+      }
+    } finally {
+      if (generation === this.generation) this.sharing.set(false);
+    }
+  }
+
+  private showManualShare(urlField: HTMLInputElement): void {
+    this.error.set('端末の共有機能を利用できません。選択したURLを手動でコピーしてください。');
+    this.selectShareUrl(urlField);
+  }
+
+  private selectShareUrl(urlField: HTMLInputElement): void {
+    urlField.focus();
+    urlField.select();
   }
 
   protected async copyQr(): Promise<void> {
@@ -145,19 +208,19 @@ export class AqQrShare {
     }
   }
 
-  protected showProjection(dialog: HTMLDialogElement): void {
+  protected showProjection(dialog: HTMLDialogElement, surface: HTMLElement): void {
     if (!this.share() || this.suspended() || dialog.open) return;
     try {
       dialog.showModal();
-      this.projection = dialog;
+      this.projection = { dialog, surface };
     } catch {
       this.error.set('投影表示を開始できませんでした。QR画像をご利用ください。');
       return;
     }
-    // The modal covers the viewport even if the browser denies fullscreen.
-    if (typeof dialog.requestFullscreen === 'function') {
-      void dialog.requestFullscreen().then(() => {
-        if ((!dialog.open || this.projection !== dialog) && document.fullscreenElement === dialog) {
+    // Browsers reject fullscreen on dialog elements. Keep the modal as a fallback.
+    if (typeof surface.requestFullscreen === 'function') {
+      void surface.requestFullscreen().then(() => {
+        if ((!dialog.open || this.projection?.surface !== surface) && document.fullscreenElement === surface) {
           void document.exitFullscreen().catch(() => undefined);
         }
       }).catch(() => undefined);
@@ -165,8 +228,10 @@ export class AqQrShare {
   }
 
   protected closeProjection(dialog: HTMLDialogElement): void {
-    if (document.fullscreenElement === dialog) void document.exitFullscreen().catch(() => undefined);
-    if (this.projection === dialog) this.projection = null;
+    const projection = this.projection;
+    if (projection?.dialog !== dialog) return;
+    this.projection = null;
+    if (document.fullscreenElement === projection.surface) void document.exitFullscreen().catch(() => undefined);
     if (dialog.open) dialog.close();
   }
 

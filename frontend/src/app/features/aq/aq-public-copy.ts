@@ -53,6 +53,10 @@ const MESSAGES = {
   pending: ['回答が受理されたか確認できません。同じ回答のまま送信を再試行できます。', 'We could not confirm receipt. You can retry with the same answers.'],
   expired: ['回答結果を確認できる期間が終了しました。受付済みの可能性があります。', 'The confirmation window has ended. Your response may have been received.'],
   retrySubmit: ['同じ回答を再試行', 'Retry with the same answers'],
+  replacementLink: ['新しい回答用リンク', 'Replacement survey link'],
+  retryReplacement: ['新しいリンクで再試行', 'Retry using the replacement link'],
+  replacementUnavailable: ['このリンクを確認できません。共有された新しい回答用リンクを入力してください。', 'We could not verify this link. Enter the replacement survey link you were given.'],
+  replacementMismatch: ['別のフォームのリンクです。元の回答が受理されたかは確認できません。', 'This link is for a different form. We could not confirm whether the original response was received.'],
   yes: ['はい', 'Yes'],
   no: ['いいえ', 'No'],
 } as const satisfies Readonly<Record<string, readonly [japanese: string, english: string]>>;

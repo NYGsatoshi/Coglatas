@@ -14,6 +14,7 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(user => user.DisplayName).HasMaxLength(120).IsRequired();
         builder.Property(user => user.Email).HasMaxLength(320).IsRequired();
         builder.Property(user => user.NormalizedEmail).HasMaxLength(320).IsRequired();
+        builder.Property(user => user.SessionGeneration).IsConcurrencyToken();
         builder.Property(user => user.PasswordHash).HasMaxLength(512).IsRequired();
         builder.Property(user => user.SystemRole).HasEnumStringConversion().IsRequired();
         builder.Property(user => user.Status).HasEnumStringConversion().IsRequired();

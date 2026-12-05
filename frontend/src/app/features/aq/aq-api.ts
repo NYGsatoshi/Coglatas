@@ -1,3 +1,4 @@
+import type { AqSurveyTheme } from './aq-survey-theme';
 import { HttpBackend, HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable, catchError, map, switchMap, throwError } from 'rxjs';
@@ -40,6 +41,8 @@ export interface PublicSurvey {
   requiresConfirmation?: boolean;
   localMarkerKey: string;
   notice: string;
+  descriptionMarkdown?: string;
+  theme?: AqSurveyTheme;
 }
 export interface ProgramEntry {
   surveyEntryRef: string;
@@ -74,6 +77,12 @@ export interface EventListPage { items: ManageableEventCandidate[]; totalCount: 
 
 export function aqSegment(value: string): string {
   return encodeURIComponent(value);
+}
+
+export function surveyFormCreateBody(scopeType: 'workspace' | 'project', scopeId: string, title: string,
+  standardTemplateVersion?: string) {
+  return { owner: { scopeType, scopeId }, purpose: 'survey', title,
+    ...(standardTemplateVersion ? { standardTemplateVersion } : {}) };
 }
 
 @Injectable({ providedIn: 'root' })
@@ -126,6 +135,14 @@ export class AqApi {
 
   eventScope(id: string): Observable<{ projectId?: string }> {
     return this.http.get<{ projectId?: string }>('/api/events/' + aqSegment(id));
+  }
+
+  projectWorkspaceMembers(projectId: string): Observable<{ userId: string; displayName: string }[]> {
+    return this.http.get<{ workspaceId: string }>('/api/projects/' + aqSegment(projectId)).pipe(
+      switchMap(project => this.http.get<{ userId: string; displayName: string }[]>(
+        '/api/workspaces/' + aqSegment(project.workspaceId) + '/members',
+      )),
+    );
   }
 
   read<T>(path: string, params: Record<string, string> = {}): Observable<T> {

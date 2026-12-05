@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { assertStaticEvidenceInvocation, runWithExecutionEvidence, staticSuiteFiles } from './frontend-execution-evidence.mjs';
 
 const port = Number(process.env.PLAYWRIGHT_PORT ?? 4173);
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${port}`;
@@ -10,33 +11,15 @@ const distRoot = path.resolve(process.env.PLAYWRIGHT_STATIC_ROOT ?? path.join(pr
 const distIndexPath = path.join(distRoot, 'index.html');
 const serverPath = fileURLToPath(new URL('./serve-static.mjs', import.meta.url));
 const playwrightCli = fileURLToPath(new URL('../../node_modules/@playwright/test/cli.js', import.meta.url));
+const evidenceReporter = fileURLToPath(new URL('./frontend-execution-reporter.mjs', import.meta.url));
 const playwrightArgs = process.argv.slice(2);
-const staticSuiteFiles = [
-  'tests/ui/angular-smoke.spec.ts',
-  'tests/ui/core-workflow-localization.spec.ts',
-  'tests/ui/penpot-responsive.spec.ts',
-  'tests/ui/student-council-shell.spec.ts',
-  'tests/ui/workspace-member-detail.spec.ts',
-  'tests/ui/workspace-member-management.spec.ts',
-  'tests/ui/student-council-files.spec.ts',
-  'tests/ui/file-image-viewport.spec.ts',
-  'tests/ui/workspace-needs-attention.spec.ts',
-  'tests/ui/task-execution-source-policy-v2.spec.ts',
-  'tests/ui/file-activity-version-history.spec.ts',
-  'tests/ui/message-mobile-navigation.spec.ts',
-  'tests/ui/message-search-filters.spec.ts',
-  'tests/ui/message-actions.spec.ts',
-  'tests/ui/audit-claims-evidence.spec.ts',
-  'tests/ui/audit-accessibility.spec.ts',
-  'tests/ui/message-thread-context.spec.ts',
-  'tests/ui/student-council-group-dm.spec.ts',
-  'tests/ui/group-entry-workspace.spec.ts',
-  'tests/ui/student-council-workspace-channels.spec.ts',
-  'tests/ui/conversation-read.spec.ts',
-  'tests/ui/web-wave-local-workbench.spec.ts',
-  'tests/ui/message-follow-ups.spec.ts',
-  'tests/ui/app.spec.ts'
-];
+const evidenceEnabled = process.env.COGLATAS_FRONTEND_EXECUTION_EVIDENCE === '1';
+if (evidenceEnabled) {
+  assertStaticEvidenceInvocation(process.env, playwrightArgs);
+  if (distRoot !== path.resolve('frontend/dist/coglatas-web')) {
+    throw new Error('Frontend execution evidence requires the standard static build directory.');
+  }
+}
 let server = null;
 
 let exitCode = 1;
@@ -63,21 +46,25 @@ try {
 
   await waitForHealth(`${baseURL}/health`);
 
-  exitCode = await runPlaywright();
+  exitCode = evidenceEnabled
+    ? await runWithExecutionEvidence({ env: { ...process.env, PLAYWRIGHT_BASE_URL: baseURL }, runPlaywright })
+    : await runPlaywright();
 } finally {
   await stopServer();
 }
 
 process.exit(exitCode);
 
-function runPlaywright() {
+function runPlaywright(phase = 'execution', environment = process.env) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [playwrightCli, 'test', ...staticSuiteFiles, ...playwrightArgs], {
+    const discoveryArgs = phase === 'discovery' ? ['--list', `--reporter=${evidenceReporter}`] : [];
+    const child = spawn(process.execPath, [playwrightCli, 'test', ...staticSuiteFiles, ...playwrightArgs, ...discoveryArgs], {
       cwd: process.cwd(),
-      env: { ...process.env, PLAYWRIGHT_BASE_URL: baseURL },
+      env: { ...environment, PLAYWRIGHT_BASE_URL: baseURL },
       stdio: 'inherit'
     });
 
+    child.on('error', () => resolve(1));
     child.on('exit', (code) => resolve(code ?? 1));
   });
 }

@@ -2,7 +2,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { EMPTY, of, throwError } from 'rxjs';
+import { EMPTY, of, Subject, throwError } from 'rxjs';
+import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { AqApi } from './aq-api';
 import { AqFeedbackDetail, AqFeedbackInbox } from './aq-feedback';
@@ -10,6 +11,7 @@ import { AqFeedbackDetail, AqFeedbackInbox } from './aq-feedback';
 describe('AQ historical answer labels', () => {
   let feedbackClearer: (() => void) | undefined;
   let summaryMode: 'empty' | 'available' | 'withdrawn' | 'revoked';
+  let exportState: 'ready' | 'queued';
   const answerRow = {
     id: 'synthetic-response',
     presentationId: 'presentation',
@@ -57,6 +59,7 @@ describe('AQ historical answer labels', () => {
     queriedFeedback.mockClear();
     feedbackClearer = undefined;
     summaryMode = 'empty';
+    exportState = 'ready';
     TestBed.configureTestingModule({
       providers: [
         provideRouter([
@@ -112,7 +115,7 @@ describe('AQ historical answer labels', () => {
                 case 'me/presentation-feedback':
                   return of({ items: [{ presentation: { id: 'presentation' }, capabilities: { exportAggregate: true } }] });
                 case 'presentation-feedback-exports/export':
-                  return of({ state: 'ready' });
+                  return of({ state: exportState });
                 case 'feedback/inbox':
                   return of({
                     unreadCount: 1,
@@ -152,7 +155,7 @@ describe('AQ historical answer labels', () => {
     }
   });
 
-  it.each(['json', 'xlsx'])('prepares an authorized aggregate and obtains a keyed grant before saving %s', async format => {
+  it.each(['json', 'xlsx', 'pdf'])('prepares an authorized aggregate and obtains a keyed grant before saving %s', async format => {
     const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-aq-export');
     let filename = '';
     const linkClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
@@ -177,6 +180,38 @@ describe('AQ historical answer labels', () => {
     } finally {
       linkClick.mockRestore();
       createUrl.mockRestore();
+    }
+  });
+
+  it('switches the protected export controls and current status between English and Japanese', async () => {
+    const i18n = TestBed.inject(I18nService);
+    const original = i18n.locale();
+    exportState = 'queued';
+    try {
+      i18n.setLocale('en');
+      const harness = await RouterTestingHarness.create('/feedback/presentation');
+      const root = harness.routeNativeElement!;
+      const button = (label: string) => [...root.querySelectorAll('button')]
+        .find(item => item.textContent?.trim() === label);
+      const prepare = button('Prepare summary export')!;
+      expect(prepare.closest('[lang]')?.getAttribute('lang')).toBe('en');
+      expect(button('Prepare detailed export')).toBeUndefined();
+      expect(button('Check and save JSON')).toBeUndefined();
+      prepare.click();
+      harness.detectChanges();
+      button('Check and save JSON')!.click();
+      harness.detectChanges();
+      expect(root.querySelector('[role="status"][lang="en"]')?.textContent).toBe('Preparing the export.');
+      expect(command).toHaveBeenCalledTimes(1);
+      expect(download).not.toHaveBeenCalled();
+
+      i18n.setLocale('ja');
+      harness.detectChanges();
+      expect(button('JSONを確認・保存')?.closest('[lang]')?.getAttribute('lang')).toBe('ja');
+      expect(root.querySelector('[role="status"][lang="ja"]')?.textContent).toBe('出力を準備中です。');
+      expect(command).toHaveBeenCalledTimes(1);
+    } finally {
+      i18n.setLocale(original);
     }
   });
 
@@ -255,4 +290,163 @@ describe('AQ historical answer labels', () => {
       ['presentations/presentation/feedback', {}], ['presentations/presentation/feedback-summary', undefined],
     ]);
   });
+});
+
+describe('AQ moderation queue continuation', () => {
+  const openedAtUtc = '2026-11-29T01:00:00Z';
+  const report = (index: number) => ({
+    openedAtUtc, report: { reportId: `report-${index}`, state: 'open', versionNo: 1 },
+  });
+  const read = vi.fn();
+
+  beforeEach(() => {
+    read.mockReset();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: 'feedback/:presentationId', component: AqFeedbackDetail }]),
+        {
+          provide: RealtimeFacade, useValue: {
+            registerProtectedStateClearer: () => () => undefined,
+            registerCatchUp: () => () => undefined,
+            durableEvents$: EMPTY,
+            initialSynchronizationSettled: () => true,
+          },
+        },
+        { provide: AqApi, useValue: { read } },
+      ],
+    });
+  });
+
+  function reviewButtons(root: HTMLElement): HTMLButtonElement[] {
+    return Array.from(root.querySelectorAll<HTMLButtonElement>('button'))
+      .filter(button => button.textContent?.includes('通報を確認する'));
+  }
+
+  it('continues authorized reports even when the current feedback page has no visible answers', async () => {
+    const next = new Subject<{ items: ReturnType<typeof report>[] }>();
+    read.mockImplementation((path: string, params?: Record<string, string>) => {
+      if (path.endsWith('/feedback-reports')) {
+        return params?.['cursor'] ? next : of({ items: Array.from({ length: 25 }, (_, index) => report(index)), nextCursor: 'next' });
+      }
+      if (path.endsWith('/feedback-summary')) return of({ responses: 0, questions: [] });
+      return of({ items: [] });
+    });
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    expect(reviewButtons(root)).toHaveLength(25);
+    const more = root.querySelector<HTMLButtonElement>('[data-testid="aq-more-reports"]')!;
+    more.click();
+    more.click();
+    harness.detectChanges();
+    expect(more.disabled).toBe(true);
+    const continuation = read.mock.calls.filter(([, params]) => params?.['cursor'] === 'next');
+    expect(continuation).toEqual([['presentations/presentation/feedback-reports', { state: 'open', cursor: 'next' }]]);
+
+    next.next({ items: [report(24), report(25)] });
+    next.complete();
+    harness.detectChanges();
+    expect(reviewButtons(root)).toHaveLength(26);
+    expect(root.querySelector('[data-testid="aq-more-reports"]')).toBeNull();
+  });
+
+  it('clears the protected queue after a denied continuation and ignores an earlier report detail response', async () => {
+    const pendingReason = new Subject<{ report: ReturnType<typeof report>['report']; reason: string }>();
+    read.mockImplementation((path: string, params?: Record<string, string>) => {
+      if (path.endsWith('/feedback-reports')) {
+        return params?.['cursor']
+          ? throwError(() => new HttpErrorResponse({ status: 404 }))
+          : of({ items: [report(1)], nextCursor: 'next' });
+      }
+      if (path === 'feedback/reports/report-1') return pendingReason;
+      if (path.endsWith('/feedback-summary')) return of({ responses: 0, questions: [] });
+      return of({ items: [] });
+    });
+
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    reviewButtons(root)[0].click();
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-more-reports"]')!.click();
+    pendingReason.next({ report: report(1).report, reason: 'Synthetic sensitive detail' });
+    pendingReason.complete();
+    harness.detectChanges();
+
+    expect(reviewButtons(root)).toHaveLength(0);
+    expect(root.querySelector('[data-testid="aq-more-reports"]')).toBeNull();
+    expect(root.textContent).not.toContain('Synthetic sensitive detail');
+    expect(root.textContent).not.toContain('未解決の通報');
+  });
+
+  it('refreshes the open queue when an authorized detail is already resolved', async () => {
+    let resolved = false;
+    const queue = vi.fn(() => of({ items: resolved ? [] : [report(1)] }));
+    read.mockImplementation((path: string) => {
+      if (path.endsWith('/feedback-reports')) return queue();
+      if (path === 'feedback/reports/report-1') {
+        resolved = true;
+        return of({ report: { ...report(1).report, state: 'resolved', versionNo: 2 }, reason: 'Closed case' });
+      }
+      if (path.endsWith('/feedback-summary')) return of({ responses: 0, questions: [] });
+      return of({ items: [] });
+    });
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const initialReads = queue.mock.calls.length;
+    reviewButtons(root)[0].click();
+    harness.detectChanges();
+
+    expect(queue).toHaveBeenCalledTimes(initialReads + 1);
+    expect(reviewButtons(root)).toHaveLength(0);
+    expect(root.textContent).toContain('未解決の通報はありません');
+    expect(root.textContent).not.toContain('Closed case');
+  });
+
+  it('clears earlier report details when another moderation read loses access', async () => {
+    read.mockImplementation((path: string) => {
+      if (path.endsWith('/feedback-reports')) return of({ items: [report(1), report(2)] });
+      if (path === 'feedback/reports/report-1') return of({ report: report(1).report, reason: 'Earlier detail' });
+      if (path === 'feedback/reports/report-2') return throwError(() => new HttpErrorResponse({ status: 404 }));
+      if (path.endsWith('/feedback-summary')) return of({ responses: 0, questions: [] });
+      return of({ items: [] });
+    });
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    reviewButtons(root)[0].click();
+    harness.detectChanges();
+    expect(root.textContent).toContain('Earlier detail');
+
+    reviewButtons(root)[1].click();
+    harness.detectChanges();
+    expect(root.textContent).not.toContain('Earlier detail');
+    expect(reviewButtons(root)).toHaveLength(0);
+  });
+
+
+  it('resets the resolution draft when another report is selected', async () => {
+    read.mockImplementation((path: string) => {
+      if (path.endsWith('/feedback-reports')) return of({ items: [report(1), report(2)] });
+      if (path === 'feedback/reports/report-1') return of({ report: report(1).report, reason: 'First report' });
+      if (path === 'feedback/reports/report-2') return of({ report: report(2).report, reason: 'Second report' });
+      if (path.endsWith('/feedback-summary')) return of({ responses: 0, questions: [] });
+      return of({ items: [] });
+    });
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    reviewButtons(root)[0].click();
+    harness.detectChanges();
+    const form = root.querySelector<HTMLFormElement>('form')!;
+    const reason = form.querySelector('textarea')!;
+    const resolution = form.querySelector('select')!;
+    reason.value = 'Draft for the first report';
+    reason.dispatchEvent(new Event('input'));
+    resolution.value = 'dismiss';
+    resolution.dispatchEvent(new Event('change'));
+    harness.detectChanges();
+
+    reviewButtons(root)[1].click();
+    harness.detectChanges();
+    expect(root.textContent).toContain('Second report');
+    expect(reason.value).toBe('');
+    expect(resolution.value).toBe('resolve');
+  });
+
 });

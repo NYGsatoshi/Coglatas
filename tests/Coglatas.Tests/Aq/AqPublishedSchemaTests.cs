@@ -1,4 +1,6 @@
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 
@@ -126,10 +128,92 @@ public sealed class AqPublishedSchemaTests
         Assert.Equal(FormDesignFont.SystemSerif, restored.Theme.Font);
         Assert.Equal(FormDesignSpacing.Spacious, restored.Theme.Spacing);
         Assert.Equal("#FFFFFF", next.Appearance.Theme.Background.ToString());
+        Assert.Null(restored.DescriptionMarkdown);
+        var legacyShape = JsonSerializer.Serialize(new
+        {
+            FormatVersion = 1,
+            first.Schema.TenantId,
+            target.EventId,
+            TargetId = first.Schema.SurveyTargetId,
+            PublishedSchemaId = first.Schema.Id,
+            first.Appearance.Theme
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false) }
+        });
+        Assert.Equal(legacyShape, stored);
         Assert.Equal(stored, restored.WriteSnapshot());
         Assert.Throws<InvalidOperationException>(() => PublishedSurveyAppearance.ReadSnapshot(target, next.Schema, stored));
         Assert.Throws<InvalidOperationException>(() => PublishedSurveyAppearance.ReadSnapshot(target, first.Schema,
             stored.Replace("\"formatVersion\":1", "\"formatVersion\":2", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void DescriptionSnapshotPinsNormalizedMarkdownWithoutActivatingThePublication()
+    {
+        var (_, form, target) = NewPublicationScope();
+        var common = FormVersion.Publish(form, 1, [new("comment", "Comment", SurveyFieldType.Text, false, [])], PublishedAt);
+        var additional = TargetQuestionSetVersion.Publish(target, 1, [], PublishedAt);
+        var previous = PublishedSurveySchema.Compose(target, common, additional, "legacy", PublishedAt);
+        target.Publish(target.VersionNo, previous);
+        var candidate = PublishedSurveyAppearance.Compose(target, common, additional, "description", PublishedAt,
+            null, null, null, null, "**\u3054\u6848\u5185**\r\n\r- [Notice](https://example.test)  ");
+
+        var json = Assert.IsType<string>(candidate.Schema.AppearanceSnapshotJson);
+        var restored = PublishedSurveyAppearance.ReadSnapshot(target, candidate.Schema, json);
+        Assert.Equal("**\u3054\u6848\u5185**\n\n- [Notice](https://example.test)  ", restored.DescriptionMarkdown);
+        Assert.Equal(json, restored.WriteSnapshot());
+        Assert.Equal(previous.SchemaDigest, candidate.Schema.SchemaDigest);
+        Assert.Null(previous.AppearanceSnapshotJson);
+        Assert.Equal(previous.Id, target.PublishedSchemaId);
+        Assert.Throws<InvalidOperationException>(() => PublishedSurveyAppearance.ReadSnapshot(target, previous, json));
+        Assert.Throws<InvalidOperationException>(() => PublishedSurveyAppearance.ReadSnapshot(target, candidate.Schema,
+            json.Replace("\"formatVersion\":2", "\"formatVersion\":1", StringComparison.Ordinal)));
+        Assert.Throws<InvalidOperationException>(() => PublishedSurveyAppearance.ReadSnapshot(target, candidate.Schema,
+            json.Replace("\\n", "\\r", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void SuccessorAppearanceUsesNewSchemaIdentityAndRetainsThePinnedThemeAndDescription()
+    {
+        var (_, form, target) = NewPublicationScope();
+        var common = FormVersion.Publish(form, 1, [new("comment", "Comment", SurveyFieldType.Text, false, [])], PublishedAt);
+        var initial = TargetQuestionSetVersion.Publish(target, 1, [], PublishedAt);
+        var previous = PublishedSurveyAppearance.Compose(target, common, initial, "previous", PublishedAt,
+            null, null, null, new FormDesignLayer(Radius: FormDesignRadius.Large), "Published notice");
+        var additional = TargetQuestionSetVersion.Publish(target, 2, [], PublishedAt);
+        var next = PublishedSurveySchema.Compose(target, common, additional, "next", PublishedAt.AddMinutes(1));
+
+        PublishedSurveyAppearance.CarryForward(target, previous.Schema, next);
+
+        var nextJson = Assert.IsType<string>(next.AppearanceSnapshotJson);
+        Assert.NotEqual(previous.Schema.AppearanceSnapshotJson, nextJson);
+        var restored = PublishedSurveyAppearance.ReadSnapshot(target, next, nextJson);
+        Assert.Equal(previous.Appearance.Theme, restored.Theme);
+        Assert.Equal("Published notice", restored.DescriptionMarkdown);
+        Assert.Throws<InvalidOperationException>(() => PublishedSurveyAppearance.ReadSnapshot(target, previous.Schema, nextJson));
+    }
+
+    [Fact]
+    public void DescriptionAssemblyEnforcesBothCharacterAndEscapedStorageLimits()
+    {
+        var (_, form, target) = NewPublicationScope();
+        var common = FormVersion.Publish(form, 1, [new("comment", "Comment", SurveyFieldType.Text, false, [])], PublishedAt);
+        var additional = TargetQuestionSetVersion.Publish(target, 1, [], PublishedAt);
+
+        (PublishedSurveySchema Schema, PublishedSurveyAppearance Appearance) Compose(string description) =>
+            PublishedSurveyAppearance.Compose(target, common, additional, "description", PublishedAt,
+                null, null, null, null, description);
+
+        Assert.Null(Compose("  \r\n  ").Appearance.DescriptionMarkdown);
+        Assert.Equal(4_000, Compose(new string('a', 4_000)).Appearance.DescriptionMarkdown?.Length);
+        var fittingJapanese = Compose(new string('\u3042', 1_000)).Appearance;
+        Assert.Contains("\\u3042", fittingJapanese.WriteSnapshot(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1_000, fittingJapanese.DescriptionMarkdown?.Length);
+        Assert.Throws<ArgumentException>(() => Compose(new string('a', 4_001)));
+        Assert.Equal("json", Assert.Throws<ArgumentException>(() => Compose(new string('\u3042', 4_000))).ParamName);
+        Assert.Throws<ArgumentException>(() => Compose("Notice\0"));
+        Assert.Throws<EncoderFallbackException>(() => Compose("Notice\uD800"));
     }
 
     [Fact]
@@ -231,6 +315,12 @@ public sealed class AqPublishedSchemaTests
             FormSubmission.SubmitSurvey(definition, target, inactive, answers, PublishedAt, components));
         var legacy = FormSubmission.SubmitSurvey(definition, target, previous, answers, PublishedAt);
         Assert.Equal(2, legacy.Values.Count);
+
+        answers["unpublished"] = JsonSerializer.SerializeToElement("outside the linear schema");
+        Assert.Equal(SurveyBranchAnswerError.OutsidePath, previous.ValidateSubmissionAnswers(answers).Error);
+        Assert.Throws<ArgumentException>(() =>
+            FormSubmission.SubmitSurvey(definition, target, previous, answers, PublishedAt));
+        answers.Remove("unpublished");
 
         answers.Remove("details");
         answers["rating"] = JsonSerializer.SerializeToElement(2);

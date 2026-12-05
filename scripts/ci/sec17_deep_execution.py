@@ -21,12 +21,7 @@ SOURCE = "tests/Coglatas.Tests/SecurityArchitecture/SecurityArchitectureSignalRD
 
 
 def observe(data: bytes, now: datetime) -> dict:
-    report = observed_trx(data, now, {METHOD: 1})
-    root = ET.fromstring(data)
-    counters = root.find("{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}ResultSummary/{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}Counters")
-    if counters is None or int(counters.attrib["total"]) != 1:
-        raise ValueError("The dedicated deep selection must contain exactly its one owner.")
-    return report
+    return observed_trx(data, now, {METHOD: 1}, required_result_count=1)
 
 
 def verify(data: bytes, now: datetime) -> dict:

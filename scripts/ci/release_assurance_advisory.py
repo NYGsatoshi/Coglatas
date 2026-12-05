@@ -96,7 +96,8 @@ def parse_run(value: str) -> re.Match[str]:
     require(isinstance(value, str) and len(value) <= 320, 'RUN_IDENTITY_INVALID')
     match = RUN_RE.fullmatch(value)
     require(match is not None, 'RUN_IDENTITY_INVALID')
-    assert match is not None
+    if match is None:
+        raise AssertionError()
     return match
 
 

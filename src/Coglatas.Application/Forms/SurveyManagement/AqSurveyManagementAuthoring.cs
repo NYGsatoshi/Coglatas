@@ -8,6 +8,24 @@ namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed partial class AqSurveyManagementService
 {
+    public async Task<Result<AqManagementPage<AqFormSummary>>> ListWorkspaceFormsAsync(
+        Guid workspaceId, string? cursor, int pageSize, CancellationToken token)
+    {
+        if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
+            return Failure<AqManagementPage<AqFormSummary>>(new("AuthenticationRequired", "Sign in to continue."));
+        if (workspaceId == Guid.Empty || currentTenant is not { IsAvailable: true, IsPlatformScope: false }
+            || !await forms.CanCreateForm(actor, workspaceId, null, null, token)
+            || !await HasAsync(actor, workspaceId, EditQuestions, token))
+            return NotFound<AqManagementPage<AqFormSummary>>();
+
+        var canPublish = await HasAsync(actor, workspaceId, Manage, token);
+        return await PageAsync<FormDefinition, AqFormSummary>(
+            form => form.Purpose == FormPurpose.Survey && form.WorkspaceId == workspaceId && form.DeletedAt == null,
+            workspaceId, cursor, pageSize,
+            form => ToFormSummary(form) with { CanPublishFirstVersion = canPublish && form.VersionNo == 1 },
+            token, "workspace-surveys");
+    }
+
     public async Task<Result<AqManagementPage<AqFormSummary>>> ListFormsAsync(
         Guid eventId, string? cursor, int pageSize, CancellationToken cancellationToken)
     {
@@ -40,7 +58,24 @@ public sealed partial class AqSurveyManagementService
                 || !await HasAsync(actor, parent.Value, EditQuestions, token))
                 return NotFound<AqFormCreated>();
             var description = request.Description;
-            FormVersion? sourceVersion = null;
+            IReadOnlyList<SurveyField>? draftFields = null;
+            var createdAction = "aq.form.create";
+            if (request.StandardTemplateVersion is { } template)
+            {
+                if (request.CopyFrom is not null || template != "presentation-feedback-v1")
+                    return Invalid<AqFormCreated>("Select one supported standard template version or one source form.");
+
+                draftFields =
+                [
+                    new("takeaway", "発表で印象に残ったことは何ですか？", SurveyFieldType.Text, true, [],
+                        new SurveyFieldConstraints(LabelTranslations: new SurveyLabelTranslations(
+                            "発表で印象に残ったことは何ですか？", "What stood out from the presentation?"))),
+                    new("suggestion", "発表への提案があればお書きください。", SurveyFieldType.Text, false, [],
+                        new SurveyFieldConstraints(LabelTranslations: new SurveyLabelTranslations(
+                            "発表への提案があればお書きください。", "What would you suggest for the presentation?"))),
+                ];
+                createdAction = "aq.form.template.instantiate";
+            }
             if (request.CopyFrom is { } source)
             {
                 if (source.FormId == Guid.Empty || source.VersionId == Guid.Empty)
@@ -48,28 +83,28 @@ public sealed partial class AqSurveyManagementService
                 var sourceForm = await RequireFormAsync(source.FormId, token);
                 if (!sourceForm.IsSuccess)
                     return Failure<AqFormCreated>(sourceForm.ErrorDetail!);
-                sourceVersion = await store.FindCommonVersionAsync(source.FormId, source.VersionId, token);
+                var sourceVersion = await store.FindCommonVersionAsync(source.FormId, source.VersionId, token);
                 if (sourceVersion is null)
                     return NotFound<AqFormCreated>();
                 description ??= sourceForm.Value!.Description;
+                draftFields = sourceVersion.Fields.OrderBy(field => field.SortOrder).Select(field => field.ToSurveyField()).ToArray();
+                createdAction = "aq.form.duplicate";
             }
 
             var form = FormDefinition.Create(currentTenant.TenantId, actor, workspaceId, groupId, projectId,
                 FormPurpose.Survey, request.Title, description);
             store.Add(form);
-            if (sourceVersion is not null)
+            if (draftFields is not null)
             {
                 var draft = SurveyQuestionDraft.Create(form);
-                draft.ReplaceQuestions(sourceVersion.Fields.OrderBy(field => field.SortOrder)
-                    .Select(field => field.ToSurveyField())
-                    .Select(field => field with
+                draft.ReplaceQuestions(draftFields.Select(field => field with
                     {
                         FieldKey = Guid.NewGuid().ToString("N"),
                         Options = field.Options.Select(option => option with { OptionKey = Guid.NewGuid().ToString("N") }).ToArray()
                     }).ToArray());
                 store.Add(draft);
             }
-            await AuditAsync(actor, sourceVersion is null ? "aq.form.create" : "aq.form.duplicate", form.Id, token);
+            await AuditAsync(actor, createdAction, form.Id, token);
             return Success(new AqFormCreated(form.Id, "draft", form.VersionNo));
         }, cancellationToken);
 
@@ -111,12 +146,18 @@ public sealed partial class AqSurveyManagementService
             if (!reviewed.IsSuccess)
                 return Failure<AqVersionSummary>(reviewed.ErrorDetail!);
             var (fields, draft) = reviewed.Value;
+            if (request.AcceptIncompatiblePublication)
+                return Invalid<AqVersionSummary>("Confirm the replacement separately on each affected target.");
             if (fields.Count == 0)
                 return Invalid<AqVersionSummary>("Supply at least one common field and a publish action.");
 
+            // Publishing a new common version leaves existing target bindings unchanged.
+            // A deliberate change without lineage requires a saved, reviewed draft.
+            var changeReason = draft is not null && !string.IsNullOrWhiteSpace(request.ChangeReason)
+                ? request.ChangeReason.Trim()
+                : null;
             FormVersion? previous = null;
-            if (request.Compatibility is not null || await store.AnyAsync<FormSubmission>(
-                    x => x.FormDefinitionId == formId && x.SurveyTargetId != null, token))
+            if (request.Compatibility is not null)
             {
                 var previousId = await store.FindAsync<FormVersion>(
                     x => x.FormDefinitionId == formId && x.Number == form.VersionNo - 1, token);
@@ -124,16 +165,24 @@ public sealed partial class AqSurveyManagementService
                 if (!CompatibleChange(previous?.Fields, fields, request))
                     return Conflict<AqVersionSummary>("An explicit correction must preserve the preceding field set and answer contracts.");
             }
+            else if (changeReason is null && await store.AnyAsync<FormSubmission>(
+                         x => x.FormDefinitionId == formId && x.SurveyTargetId != null, token))
+            {
+                return Conflict<AqVersionSummary>("Review the saved draft and supply a reason to publish without analytical compatibility.");
+            }
 
             var nextNumber = checked((int)form.VersionNo);
             var now = clock.UtcNow;
             var version = previous is null
-                ? FormVersion.Publish(form, nextNumber, fields, now)
+                ? FormVersion.Publish(form, nextNumber, fields, now, changeReason)
                 : FormVersion.PublishCorrection(form, previous, nextNumber, fields, now, request.ChangeReason!);
             form.AdvancePublicationVersion(request.ExpectedVersionNo);
             draft?.AdvancePublicationRevision();
             store.Add(version);
-            await AuditQuestionVersionAsync(currentUser.UserId!.Value, "aq.form.version.publish", version.Id, formId,
+            var action = previous is null && changeReason is not null
+                ? "aq.form.version.publish-unlinked"
+                : "aq.form.version.publish";
+            await AuditQuestionVersionAsync(currentUser.UserId!.Value, action, version.Id, formId,
                 nextNumber, request.ExpectedDraftRevision, token);
             return Success(new AqVersionSummary(version.Id, "published", version.Number));
         }, cancellationToken);
@@ -255,14 +304,42 @@ public sealed partial class AqSurveyManagementService
             if (duplicate is not null)
                 return Conflict<AqTargetSummary>("The campaign already has a target for this presentation.");
 
+            var selectedPreset = request.PublicThemePreset switch
+            {
+                "standard" => FormDesignPreset.Standard,
+                "school" => FormDesignPreset.School,
+                "event" => FormDesignPreset.Event,
+                "business" => FormDesignPreset.Business,
+                _ => (FormDesignPreset?)null
+            };
+            if (request.PublicThemePreset is not null && selectedPreset is null)
+                return Failure<AqTargetSummary>(new("ValidationFailed",
+                    "Select a supported survey theme.", Target: "publicThemePreset"));
+            var design = selectedPreset is { } preset ? FormDesignSnapshot.Preset(preset) : null;
+            var description = request.PublicDescriptionMarkdown;
+
             var target = SurveyTarget.Create(campaign, presentation, NewOpaqueToken());
             target.Configure(target.VersionNo, settings, boundaries.StartAt, boundaries.EndAt, boundaries.Enabled, boundaries.ResultsStopped,
                 receptionStopped: boundaries.ReceptionStopped, requiresConfirmation: boundaries.RequiresConfirmation);
-            store.Add(target);
-            await store.FlushAsync(token);
             var now = clock.UtcNow;
             var emptyVersion = TargetQuestionSetVersion.Publish(target, 1, [], now);
-            var composition = PublishedSurveySchema.Compose(target, common, emptyVersion, NewOpaqueToken(), now);
+            PublishedSurveySchema composition;
+            var versionRef = NewOpaqueToken();
+            try
+            {
+                composition = design is not null || description is { Length: > 0 }
+                    ? PublishedSurveyAppearance.Compose(target, common, emptyVersion, versionRef, now,
+                        null, null, null, design, description, renderTheme: design is not null).Schema
+                    : PublishedSurveySchema.Compose(target, common, emptyVersion, versionRef, now);
+            }
+            catch (ArgumentException) when (request.PublicDescriptionMarkdown is { Length: > 0 })
+            {
+                return Failure<AqTargetSummary>(new("ValidationFailed",
+                    "Shorten the public survey description or remove invalid characters.", Target: "publicDescriptionMarkdown"));
+            }
+
+            store.Add(target);
+            await store.FlushAsync(token);
             store.Add(emptyVersion);
             store.Add(composition);
             await store.FlushAsync(token);
@@ -289,6 +366,8 @@ public sealed partial class AqSurveyManagementService
             {
                 return await RepinCommonVersionAsync(scope, target, settings, versionId, request, token);
             }
+            if (request.AcceptIncompatiblePublication)
+                return Invalid<AqTargetSummary>("Select the replacement common publication to confirm the change.");
             if (!TryDateBoundary(request.StartAt, target.StartsAtUtc, out var start)
                 || !TryDateBoundary(request.EndAt, target.EndsAtUtc, out var end))
                 return Invalid<AqTargetSummary>("Target reception boundaries must be valid timestamps or null.");
@@ -314,7 +393,9 @@ public sealed partial class AqSurveyManagementService
     {
         var scoped = await RequireTargetAsync(targetId, EditQuestions, cancellationToken);
         return scoped.IsSuccess
-            ? await PageAsync<TargetQuestionSetVersion, AqVersionSummary>(x => x.SurveyTargetId == targetId, targetId, cursor, pageSize,
+            ? await PageAsync<TargetQuestionSetVersion, AqVersionSummary>(
+                (after, take, token) => store.PagePublishedAdditionalVersionsAsync(targetId, after, take, token),
+                targetId, cursor, pageSize,
                 item => new(item.Id, "published", item.Number), cancellationToken)
             : Failure<AqManagementPage<AqVersionSummary>>(scoped.ErrorDetail!);
     }
@@ -325,7 +406,7 @@ public sealed partial class AqSurveyManagementService
         if (!scoped.IsSuccess)
             return Failure<AqVersionDetail>(scoped.ErrorDetail!);
 
-        var item = await store.FindAdditionalVersionAsync(targetId, versionId, cancellationToken);
+        var item = await store.FindPublishedAdditionalVersionAsync(targetId, versionId, cancellationToken);
         return item is null ? NotFound<AqVersionDetail>() : Success(ToVersionDetail(item.Id, item.Number, item.Fields, item.CompatibilityChangeReason));
     }
 
@@ -352,26 +433,43 @@ public sealed partial class AqSurveyManagementService
                 await store.FindCommonVersionAsync(target.FormDefinitionId, publication.FormVersionId, token);
             if (common is null || publication is null)
                 return Conflict<AqVersionSummary>("The target has no current published common version.");
-            TargetQuestionSetVersion? previous = null;
-            if (request.Compatibility is not null || await store.AnyAsync<FormSubmission>(x => x.SurveyTargetId == targetId, token))
+            string? changeReason = null;
+            if (request.AcceptIncompatiblePublication)
             {
-                previous = await store.FindAdditionalVersionAsync(targetId, publication.TargetQuestionSetVersionId, token);
+                if (draft is null || request.Compatibility is not null || string.IsNullOrWhiteSpace(request.ChangeReason))
+                    return Invalid<AqVersionSummary>("Review the saved draft and supply a reason to confirm a replacement without analytical compatibility.");
+                changeReason = request.ChangeReason.Trim();
+            }
+
+            TargetQuestionSetVersion? previous = null;
+            if (request.Compatibility is not null || changeReason is null &&
+                await store.AnyAsync<FormSubmission>(x => x.SurveyTargetId == targetId, token))
+            {
+                previous = await store.FindPublishedAdditionalVersionAsync(targetId, publication.TargetQuestionSetVersionId, token);
                 if (!CompatibleChange(previous?.Fields, fields, request))
                     return Conflict<AqVersionSummary>("An explicit correction must preserve the preceding field set and answer contracts.");
             }
 
             var now = clock.UtcNow;
-            var nextNumber = checked((int)target.VersionNo);
+            // Dormant branch compositions share the immutable component numbers without advancing the target.
+            var latest = await store.ReadLatestAdditionalVersionNumberAsync(targetId, token);
+            var next = Math.Max(target.VersionNo, (long)(latest ?? 0) + 1);
+            if (next > int.MaxValue)
+                return Conflict<AqVersionSummary>("The target question-set version limit is exhausted.");
+            var nextNumber = (int)next;
             var addition = previous is null
-                ? TargetQuestionSetVersion.Publish(target, nextNumber, fields, now)
+                ? TargetQuestionSetVersion.Publish(target, nextNumber, fields, now, changeReason)
                 : TargetQuestionSetVersion.PublishCorrection(target, previous, nextNumber, fields, now, request.ChangeReason!);
             var composition = PublishedSurveySchema.Compose(target, common, addition, NewOpaqueToken(), now);
+            if (!TryCarryPublishedDesign(target, publication, composition))
+                return Conflict<AqVersionSummary>("The current published design could not be preserved.");
             store.Add(addition);
             store.Add(composition);
             await store.FlushAsync(token);
             target.Publish(request.ExpectedVersionNo, composition);
             draft?.AdvancePublicationRevision();
-            await AuditQuestionVersionAsync(scope.Actor, "aq.target.questions.publish", addition.Id, targetId,
+            var action = changeReason is not null ? "aq.target.questions.publish-unlinked" : "aq.target.questions.publish";
+            await AuditQuestionVersionAsync(scope.Actor, action, addition.Id, targetId,
                 nextNumber, request.ExpectedDraftRevision, token);
             return Success(new AqVersionSummary(addition.Id, "published", addition.Number));
         }, cancellationToken);

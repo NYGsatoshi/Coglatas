@@ -183,6 +183,7 @@ public sealed class FeedbackCsvService(
         {
             FeedbackExportFormat.Json => "SurveyFeedbackJsonDeliveryAuthorized",
             FeedbackExportFormat.Xlsx => "SurveyFeedbackXlsxDeliveryAuthorized",
+            FeedbackExportFormat.Pdf => "SurveyFeedbackPdfDeliveryAuthorized",
             _ => "SurveyFeedbackCsvDeliveryAuthorized"
         };
         await AuditAsync(export.Actor, export.Scope, action, grant.Id, cancellationToken);
@@ -283,7 +284,7 @@ public sealed class FeedbackCsvService(
 
         var session = await sessions.GetCurrentByIdWithUserAsync(sessionId, cancellationToken);
         return session is { RevokedAt: null, User: { Status: UserStatus.Active, DeletedAt: null } } &&
-            session.UserId == actor.UserId && clock.UtcNow < session.ExpiresAt;
+            session.UserId == actor.UserId && session.MatchesAccountGeneration() && clock.UtcNow < session.ExpiresAt;
     }
 
     private Task AuditAsync(FeedbackActor actor, PresentationFeedbackScope scope, string action, Guid entityId,

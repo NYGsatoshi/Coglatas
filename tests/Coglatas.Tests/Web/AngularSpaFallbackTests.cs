@@ -86,6 +86,45 @@ public sealed class AngularSpaFallbackTests : IDisposable
     }
 
     [Fact]
+    [Trait("Feature", "AQ")]
+    public async Task AqAngularPagesDenyFramingWithEmbeddingDisabled()
+    {
+        WriteAngularBuild();
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddHttpClient();
+        await using var app = builder.Build();
+        app.UseMiddleware<SecurityHeadersMiddleware>();
+        AngularSpaFallback.MapEndpointFallback(app, _webRootPath);
+        await app.StartAsync();
+
+        using var client = app.Services.GetRequiredService<IHttpClientFactory>().CreateClient();
+        client.BaseAddress = new Uri(app.Urls.Single());
+        string[] paths =
+        [
+            "/app/aq/surveys/" + new string('a', 64),
+            "/app/aq/events/" + new string('b', 64),
+            "/app/aq/manage",
+            "/app/aq/feedback/00000000-0000-0000-0000-000000000001"
+        ];
+        foreach (var path in paths)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            request.Headers.Referrer = new Uri("https://school.example.test/");
+            request.Headers.Add("Sec-Fetch-Dest", "iframe");
+            request.Headers.Add("Sec-Fetch-Site", "cross-site");
+
+            using var response = await client.SendAsync(request);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("DENY", Assert.Single(response.Headers.GetValues("X-Frame-Options")));
+            var policy = Assert.Single(response.Headers.GetValues("Content-Security-Policy"));
+            Assert.Contains("frame-ancestors 'none'", policy.Split(';', StringSplitOptions.TrimEntries));
+        }
+    }
+
+    [Fact]
     public async Task UnknownApiRoutesReturnJsonNotAngularIndex()
     {
         WriteAngularBuild();
@@ -115,6 +154,7 @@ public sealed class AngularSpaFallbackTests : IDisposable
         app.UseMiddleware<SecurityHeadersMiddleware>();
         app.MapGet("/api/v1/core/events/{eventId:guid}/presentations", Results.NoContent);
         app.MapGet("/api/v1/core/events/{eventId:guid}/program-readiness", Results.NoContent);
+        app.MapGet("/api/v1/core/workspaces/{workspaceId:guid}/survey-forms", Results.NoContent);
         app.MapGet("/api/v1/core/events/{eventId:guid}/feedback-settings", () =>
             Results.Json(new { code = "DomainNotFound" }, statusCode: StatusCodes.Status404NotFound));
         AngularSpaFallback.MapEndpointFallback(app, _webRootPath);
@@ -127,6 +167,7 @@ public sealed class AngularSpaFallbackTests : IDisposable
             "/api/v1/core/events/malformed-resource-id/presentations",
             "/api/v1/core/events/malformed-resource-id/program-readiness",
             "/api/v1/core/presentations/malformed-resource-id/feedback-settings",
+            "/api/v1/core/workspaces/malformed-resource-id/survey-forms",
             "/api/v1/public/surveys/synthetic-code/unknown-action"
         ];
         foreach (var path in unmatchedSurveyPaths)
@@ -150,7 +191,7 @@ public sealed class AngularSpaFallbackTests : IDisposable
             Assert.False(error.GetProperty("redactionApplied").GetBoolean());
         }
 
-        using var ordinary = await client.GetAsync("/api/v1/core/ordinary/not-found");
+        using var ordinary = await client.GetAsync("/api/v1/core/workspaces/malformed-resource-id/projects");
         Assert.Equal(HttpStatusCode.NotFound, ordinary.StatusCode);
         using var ordinaryBody = JsonDocument.Parse(await ordinary.Content.ReadAsStringAsync());
         Assert.Equal("NotFound", ordinaryBody.RootElement.GetProperty("code").GetString());

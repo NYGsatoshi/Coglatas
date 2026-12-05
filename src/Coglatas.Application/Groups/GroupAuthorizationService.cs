@@ -31,6 +31,11 @@ public sealed class GroupAuthorizationService(
             return true;
         }
 
+        if (!await workspaceAuthorization.CanViewWorkspace(userId, group.WorkspaceId, cancellationToken))
+        {
+            return false;
+        }
+
         var member = await groups.GetMemberAsync(groupId, userId, cancellationToken);
         return member?.Role.CanManage() == true;
     }
@@ -40,6 +45,15 @@ public sealed class GroupAuthorizationService(
         if (await workspaceAuthorization.CanManageWorkspace(userId, workspaceId, cancellationToken))
         {
             return true;
+        }
+
+        // Archived or soft-deleted workspaces are read-only, so the Adviser fallback must not apply to them.
+        var workspace = await workspaces.GetByIdAsync(workspaceId, cancellationToken);
+        if (workspace is null ||
+            workspace.DeletedAt.HasValue ||
+            workspace.Status != WorkspaceStatus.Active)
+        {
+            return false;
         }
 
         var member = await workspaces.GetMemberAsync(workspaceId, userId, cancellationToken);

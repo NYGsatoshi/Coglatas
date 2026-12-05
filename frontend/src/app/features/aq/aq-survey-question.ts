@@ -4,19 +4,16 @@ import type { AnswerValue, SurveyField, SurveyLabelTranslations } from './aq-api
 import { AQ_PUBLIC_COPY } from './aq-public-copy';
 
 @Component({
-  selector: 'fieldset[aqSurveyQuestion]',
+  selector: 'app-aq-survey-question',
   templateUrl: './aq-survey-question.html',
   styleUrl: './aq-survey-question.css',
-  host: {
-    class: 'aq-question',
-    '[attr.aria-describedby]': 'invalid() ? errorId() : null',
-  },
 })
 export class AqSurveyQuestion {
-  readonly field = input.required<SurveyField>({ alias: 'aqSurveyQuestion' });
+  readonly field = input.required<SurveyField>();
   readonly index = input.required<number>();
   readonly answer = input<AnswerValue>();
   readonly invalid = input(false);
+  readonly disabled = input(false);
   readonly identifierPrefix = input('aq');
   readonly answerChanged = output<AnswerValue>();
 

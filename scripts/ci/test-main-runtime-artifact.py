@@ -193,7 +193,7 @@ class RuntimeArtifactTests(unittest.TestCase):
             for path in (artifact, workspace, commands):
                 path.mkdir()
             (artifact / "source-sha").write_text(source + "\n")
-            family = "coglatas-pr-functional" if event == "pull_request" else "coglatas-main-runtime"
+            family = "coglatas-pr-functional" if event in ("pull_request", "merge_group") else "coglatas-main-runtime"
             (artifact / "runtime-image-name").write_text((image or family + ":" + SHA) + "\n")
             (artifact / "runtime-image-id").write_text(identity + "\n")
             with tarfile.open(artifact / "dotnet-release-build.tar", "w") as archive:
@@ -219,8 +219,8 @@ class RuntimeArtifactTests(unittest.TestCase):
                                     capture_output=True, text=True)
             return result, exported.read_text() if exported.exists() else ""
 
-    def test_matching_main_and_pr_artifacts_restore(self):
-        for event in ("push", "pull_request"):
+    def test_matching_main_pr_and_merge_group_artifacts_restore(self):
+        for event in ("push", "pull_request", "merge_group"):
             result, exported = self.restore(event=event)
             with self.subTest(event=event):
                 self.assertEqual(0, result.returncode, result.stderr)
@@ -237,6 +237,11 @@ class RuntimeArtifactTests(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertNotEqual(0, result.returncode)
                 self.assertEqual("", exported)
+
+    def test_merge_group_rejects_main_runtime(self):
+        result, exported = self.restore(event="merge_group", image="coglatas-main-runtime:" + SHA)
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual("", exported)
 
     def test_missing_required_artifact_members_fail_before_export(self):
         for member in ("source-sha", "runtime-image-name", "runtime-image-id",
@@ -273,7 +278,7 @@ class AcceptanceImageReuseTests(unittest.TestCase):
 
     def prepare_mbj02_evidence_fixture(self, root):
         """Run the actual receipt protocol against explicitly synthetic inputs."""
-        for name in ("mbj02-trx-receipt.py", "mbj02-issue527-required-tests.txt", "verify-trx-results.sh"):
+        for name in ("ci_safe_xml.py", "mbj02-trx-receipt.py", "mbj02-issue527-required-tests.txt", "verify-trx-results.sh"):
             target = root / "scripts/ci" / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / "scripts/ci" / name, target)

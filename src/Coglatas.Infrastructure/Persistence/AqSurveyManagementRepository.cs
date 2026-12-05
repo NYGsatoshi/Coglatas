@@ -18,11 +18,14 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         where T : Entity, ITenantEntity =>
         Rows<T>().SingleOrDefaultAsync(predicate, cancellationToken);
 
-    public async Task<IReadOnlyList<T>> PageAsync<T>(
+    public Task<IReadOnlyList<T>> PageAsync<T>(
         Expression<Func<T, bool>> predicate, Guid? after, int take, CancellationToken cancellationToken)
-        where T : Entity, ITenantEntity
+        where T : Entity, ITenantEntity =>
+        PageRowsAsync(Rows<T>().Where(predicate), after, take, cancellationToken);
+
+    private static async Task<IReadOnlyList<T>> PageRowsAsync<T>(
+        IQueryable<T> rows, Guid? after, int take, CancellationToken cancellationToken) where T : Entity
     {
-        var rows = Rows<T>().Where(predicate);
         if (after is { } id)
             rows = rows.Where(item => item.Id.CompareTo(id) > 0);
         return await rows.OrderBy(item => item.Id).Take(take).ToListAsync(cancellationToken);
@@ -32,13 +35,34 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         where T : Entity, ITenantEntity =>
         Rows<T>().AnyAsync(predicate, cancellationToken);
 
+    public async Task<long> LatestArchivedDraftRevisionAsync(Guid ownerId, bool forTarget, CancellationToken cancellationToken) =>
+        await Rows<SurveyQuestionDraft>().Where(draft => draft.ArchivedAtUtc != null &&
+                (forTarget ? draft.SurveyTargetId == ownerId : draft.FormDefinitionId == ownerId))
+            .MaxAsync(draft => (long?)draft.Revision, cancellationToken) ?? 0;
+
     public Task<FormVersion?> FindCommonVersionAsync(Guid formId, Guid versionId, CancellationToken cancellationToken) =>
         Rows<FormVersion>().Include(x => x.Fields)
             .SingleOrDefaultAsync(x => x.Id == versionId && x.FormDefinitionId == formId, cancellationToken);
 
-    public Task<TargetQuestionSetVersion?> FindAdditionalVersionAsync(Guid targetId, Guid versionId, CancellationToken cancellationToken) =>
-        Rows<TargetQuestionSetVersion>().Include(x => x.Fields)
-            .SingleOrDefaultAsync(x => x.Id == versionId && x.SurveyTargetId == targetId, cancellationToken);
+    public Task<TargetQuestionSetVersion?> FindPublishedAdditionalVersionAsync(
+        Guid targetId, Guid versionId, CancellationToken cancellationToken) =>
+        LinearPublishedAdditionalVersions(targetId).Include(x => x.Fields)
+            .SingleOrDefaultAsync(x => x.Id == versionId, cancellationToken);
+
+    public Task<IReadOnlyList<TargetQuestionSetVersion>> PagePublishedAdditionalVersionsAsync(
+        Guid targetId, Guid? after, int take, CancellationToken cancellationToken) =>
+        PageRowsAsync(LinearPublishedAdditionalVersions(targetId), after, take, cancellationToken);
+
+    public Task<int?> ReadLatestAdditionalVersionNumberAsync(Guid targetId, CancellationToken cancellationToken) =>
+        Rows<TargetQuestionSetVersion>().Where(version => version.SurveyTargetId == targetId)
+            .MaxAsync(version => (int?)version.Number, cancellationToken);
+
+    private IQueryable<TargetQuestionSetVersion> LinearPublishedAdditionalVersions(Guid targetId)
+    {
+        var schemas = Rows<PublishedSurveySchema>().Where(schema => schema.SurveyTargetId == targetId && schema.BranchSnapshotJson == null);
+        return Rows<TargetQuestionSetVersion>().Where(version => version.SurveyTargetId == targetId &&
+            schemas.Any(schema => schema.TargetQuestionSetVersionId == version.Id && schema.TenantId == version.TenantId));
+    }
 
     public async Task<IReadOnlySet<Guid>> ReadSchemasWithQuestionsAsync(Guid[] schemaIds, CancellationToken cancellationToken)
     {

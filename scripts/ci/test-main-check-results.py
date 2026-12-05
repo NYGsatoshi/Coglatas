@@ -21,8 +21,8 @@ SHA = "a" * 40
 
 def execution():
     return {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main",
-            "GITHUB_REPOSITORY": "NYGsatoshi/Coglatas", "GITHUB_SHA": SHA,
-            "GITHUB_WORKFLOW_REF": "NYGsatoshi/Coglatas/.github/workflows/main-build-artifacts.yml@refs/heads/main",
+            "GITHUB_REPOSITORY_ID": "1261244608", "GITHUB_REPOSITORY": "Coglatate/Coglatas", "GITHUB_SHA": SHA,
+            "GITHUB_WORKFLOW_REF": "Coglatate/Coglatas/.github/workflows/main-build-artifacts.yml@refs/heads/main",
             "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}
 
 
@@ -103,7 +103,8 @@ class MainCheckResultTests(unittest.TestCase):
     def test_foreign_pr_manual_non_main_stale_workflow_and_invalid_execution_rejects(self):
         changes = ({"GITHUB_EVENT_NAME": "pull_request"}, {"GITHUB_EVENT_NAME": "workflow_dispatch"},
                    {"GITHUB_REF": "refs/heads/other"}, {"GITHUB_REPOSITORY": "fork/Coglatas"},
-                   {"GITHUB_WORKFLOW_REF": "NYGsatoshi/Coglatas/.github/workflows/ci.yml@refs/heads/main"},
+                   {"GITHUB_REPOSITORY_ID": "42"}, {"GITHUB_REPOSITORY_ID": ""},
+                   {"GITHUB_WORKFLOW_REF": "Coglatate/Coglatas/.github/workflows/ci.yml@refs/heads/main"},
                    {"GITHUB_SHA": "a" * 7}, {"GITHUB_SHA": "$(unsafe)"}, {"GITHUB_RUN_ID": "0"},
                    {"GITHUB_RUN_ID": "missing"}, {"GITHUB_RUN_ATTEMPT": "0"}, {"GITHUB_RUN_ATTEMPT": ""},
                    {"GITHUB_RUN_ATTEMPT": "missing"}, {"GITHUB_RUN_ATTEMPT": "01"})

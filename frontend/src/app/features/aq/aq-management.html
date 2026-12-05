@@ -5,6 +5,10 @@
   @if (failed() && (!data() || !presentationError())) { <p role="alert">操作を完了できませんでした。アクセス権や現在の設定を確認してください。</p> }
   @if (outcome()) { <p role="status">{{ outcome() }}</p> }
   <button type="button" data-testid="aq-refresh-management" [disabled]="busy()" (click)="load()">更新</button>
+  @if (participantPresentation(); as selected) {
+    <app-aq-participant-editor [presentationId]="selected.id" [projectId]="selected.projectId" [title]="selected.title"
+      (closed)="closeParticipantEditor()" (accessLost)="load(true)" (assignmentsSaved)="participantAssignmentsSaved()" />
+  }
   @if (!busy() && !failed() && !data()) {
     <h2>受付の初期設定</h2>
     <form (submit)="initializeReception($event)">
@@ -65,7 +69,22 @@
           <label><input type="checkbox" [checked]="event.settings.accountBindingAllowed" (change)="setEventSetting('accountBindingAllowed', $any($event.target).checked)"> 同意によるアカウント連携を許可</label>
         }
         <button type="button" (click)="rotateProgram()">発表一覧リンクを発行または更新</button>
-        @if (programCode()) { <p><a [routerLink]="['/aq/events', programCode()]">発表一覧の公開リンク</a></p> }
+        @if (event.settings.programPublished) {
+          <app-aq-qr-share [eventId]="id" [programRevision]="event.versionNo" [projectId]="projectId()" [suspended]="busy()" />
+          <button type="button" (click)="downloadProgramQr('png')">{{ copy.downloadProgramQr }} PNG</button>
+          <button type="button" (click)="downloadProgramQr('svg')">{{ copy.downloadProgramQr }} SVG</button>
+          <label>{{ copy.programQrPrintLayout }}
+            <select #programPrintLayout data-testid="aq-program-print-layout">
+              <option value="compact">{{ copy.programQrPrintCompact }}</option>
+              <option value="poster">{{ copy.programQrPrintPoster }}</option>
+            </select>
+          </label>
+          <button type="button" data-testid="aq-program-print" (click)="downloadProgramQr('pdf', programPrintLayout.value)">
+            {{ copy.programQrPrint }}
+          </button>
+        }
+        @if (!event.settings.programPublished && programCode()) { <p><a [routerLink]="['/aq/events', programCode()]">発表一覧の公開リンク</a></p> }
+        <app-aq-qr-history [path]="eventPath() + '/program-code/qr-history'" label="発表一覧のQR作成履歴" />
       </fieldset>
       <form class="aq-panel aq-grid" data-testid="aq-event-reception-window"
         (submit)="saveReceptionWindow($event, null, eventReceptionStart.value, eventReceptionEnd.value)">
@@ -134,12 +153,17 @@
               <p class="aq-meta"><time [attr.datetime]="row.presentation.startAt">{{ formatPresentationTime(row.presentation.startAt) }}</time>
                 – <time [attr.datetime]="row.presentation.endAt">{{ formatPresentationTime(row.presentation.endAt) }}</time></p>
             }
-            <button #editTrigger type="button" data-testid="aq-edit-presentation" [disabled]="busy() || !!presentationEdit()"
+            <button #editTrigger type="button" data-testid="aq-edit-presentation" [disabled]="busy() || !!presentationEdit() || !!participantPresentation()"
               [attr.aria-label]="presentationCopy.presentationEdit + ' · ' + row.presentation.title"
               (click)="beginPresentationEdit(row, editTrigger)">{{ presentationCopy.presentationEdit }}</button>
-            <button #duplicateTrigger type="button" data-testid="aq-duplicate-presentation" [disabled]="busy() || !!presentationEdit()"
+            <button #duplicateTrigger type="button" data-testid="aq-duplicate-presentation" [disabled]="busy() || !!presentationEdit() || !!participantPresentation()"
               [attr.aria-label]="presentationCopy.presentationDuplicate + ' · ' + row.presentation.title"
               (click)="beginPresentationEdit(row, duplicateTrigger, 'duplicate')">{{ presentationCopy.presentationDuplicate }}</button>
+            <button #participantTrigger type="button" data-testid="aq-assign-participants"
+              [disabled]="busy() || !projectId() || !!presentationEdit() || !!participantPresentation()"
+              [attr.lang]="i18n.localeTag()"
+              [attr.aria-label]="participantCopy.edit + ' · ' + row.presentation.title"
+              (click)="openParticipantEditor(row.presentation, participantTrigger)">{{ participantCopy.edit }}</button>
           </li>
         } @empty {
           @if (!presentationList().loading() && !failed()) {
@@ -150,6 +174,34 @@
       @if (presentationList().nextCursor()) {
         <button type="button" data-testid="aq-more-presentations" [disabled]="busy() || presentationList().loading()"
           (click)="loadMorePresentationResults()">{{ presentationCopy.morePresentations }}</button>
+      }
+      @if (presentationList().items().length) {
+        <div class="aq-panel aq-grid" data-testid="aq-presentation-results">
+          <h3>{{ copy.presentationResults }}</h3>
+          <label>{{ copy.presentationResultsSelection }}
+            <select data-testid="aq-presentation-results-selection" [value]="resultPresentationId()" [disabled]="busy()" (change)="loadPresentationResults($any($event.target).value)">
+              <option value="">選択してください</option>
+              @for (row of presentationList().items(); track row.presentation.id) {
+                <option [value]="row.presentation.id">{{ row.presentation.title }}</option>
+              }
+            </select>
+          </label>
+          @let results = presentationResults();
+          @switch (results.state) {
+            @case ('loading') { <p role="status">読み込み中…</p> }
+            @case ('failed') {
+              <p role="alert">{{ copy.presentationResultsUnavailable }}</p>
+              <button type="button" [disabled]="busy()" (click)="loadPresentationResults(resultPresentationId())">再読み込み</button>
+            }
+            @case ('ready') {
+              <p role="status">{{ results.settings.resultsStopped ? copy.presentationResultsStopped :
+                results.settings.effectiveResultsStopped ? copy.presentationResultsEventStop : copy.presentationResultsOpen }}</p>
+              <button type="button" [disabled]="busy()" (click)="updatePresentationResults()">
+                {{ results.settings.resultsStopped ? copy.resumePresentationResults : copy.stopPresentationResults }}
+              </button>
+            }
+          }
+        </div>
       }
       @if (presentationEdit(); as edit) {
         <form class="aq-panel aq-grid" aria-labelledby="aq-presentation-edit-heading" (submit)="savePresentationEdit($event)">
@@ -199,9 +251,15 @@
       </form>
     </section>
     <section class="aq-management-section" aria-labelledby="aq-management-roster">
-      <h2 id="aq-management-roster">名簿の取り込み</h2>
-      <p>UTF-8 のCSV、またはセルに文字列を入力した1シートのXLSXを使用します。列は presentationId、role、personRef、pendingRosterRef の順です。</p>
-      <label>名簿ファイル <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" [disabled]="busy()" (change)="upload($event)"></label>
+      <h2 id="aq-management-roster" [attr.lang]="i18n.localeTag()">{{ presentationCopy.rosterImport }}</h2>
+      <p [attr.lang]="i18n.localeTag()">{{ presentationCopy.rosterFileInstructions }}</p>
+      <div class="aq-actions" [attr.lang]="i18n.localeTag()">
+        <a href="aq-templates/presentation-roster.csv" download="presentation-roster.csv">{{ presentationCopy.rosterTemplateCsv }}</a>
+        <a href="aq-templates/presentation-roster-ooxml.zip" download="presentation-roster.xlsx">{{ presentationCopy.rosterTemplateXlsx }}</a>
+      </div>
+      <label [attr.lang]="i18n.localeTag()">{{ presentationCopy.rosterFile }}
+        <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" [disabled]="busy()" (change)="upload($event)">
+      </label>
       @if (preview(); as result) {
         <p>確認待ちの割り当て {{ result.proposedAssignments.length }}件</p>
         @if (result.diagnostics.length) {
@@ -244,6 +302,17 @@
       @if (projectId()) {
         <form (submit)="createForm($event)">
           <label>新しいフォーム名 <input type="text" required [value]="formTitle()" (input)="formTitle.set($any($event.target).value)"></label>
+          <label>{{ copy.formTemplate }}
+            <select data-testid="aq-standard-template" [disabled]="busy()"
+              (change)="standardTemplateVersion.set($any($event.target).value)">
+              <option value="" [selected]="!standardTemplateVersion()">{{ copy.blankForm }}</option>
+              <optgroup [label]="copy.standardTemplates">
+                <option value="presentation-feedback-v1" [selected]="standardTemplateVersion() === 'presentation-feedback-v1'">
+                  {{ copy.presentationFeedbackTemplate }}
+                </option>
+              </optgroup>
+            </select>
+          </label>
           <button type="submit" [disabled]="busy()">共通フォームを追加</button>
         </form>
       }
@@ -295,14 +364,49 @@
             }
           }
         }
+        @if (questionVersions().items().length) {
+          <div class="aq-actions">
+            <label>{{ copy.restorePublicationLabel }}
+              <select data-testid="aq-restore-version" [disabled]="busy()"
+                (change)="restorationVersionId.set($any($event.target).value)">
+                <option value="" [selected]="!restorationVersionId()">{{ copy.selectComparisonVersion }}</option>
+                @for (version of questionVersions().items(); track version.id) {
+                  <option [value]="version.id" [selected]="version.id === restorationVersionId()">第 {{ version.versionNo }} 版</option>
+                }
+              </select>
+            </label>
+            @if (editingKind() === 'target' && targetVersions.nextCursor()) {
+              <button type="button" [disabled]="busy() || targetVersions.loading()"
+                (click)="loadMoreRestorationVersions()">{{ copy.moreVersions }}</button>
+            }
+            <button type="button" data-testid="aq-restore-question-draft"
+              [disabled]="busy() || !restorationVersionId() || questionDraftStatus() === 'unsaved'"
+              (click)="restoreQuestionDraft()">{{ copy.restoreQuestionDraft }}</button>
+          </div>
+        }
         <div class="aq-actions">
           <button type="button" data-testid="aq-save-question-draft" [disabled]="busy()"
             (click)="saveQuestionDraft()">{{ copy.saveQuestionDraft }}</button>
           <button type="button" data-testid="aq-load-question-draft" [disabled]="busy()"
             (click)="loadQuestionDraft()">{{ copy.loadQuestionDraft }}</button>
+          @if (canArchiveQuestionDraft()) {
+            <button type="button" data-testid="aq-archive-question-draft" [disabled]="busy()"
+              [attr.aria-expanded]="draftArchiveRevision() !== null"
+              (click)="toggleQuestionDraftArchiveConfirmation()">{{ copy.archiveQuestionDraft }}</button>
+          }
         </div>
+        @if (draftArchiveRevision() !== null && canArchiveQuestionDraft()) {
+          <div class="aq-panel" data-testid="aq-confirm-draft-archive">
+            <p>{{ copy.confirmArchiveQuestionDraft }}</p>
+            <p>{{ copy.archiveDraftRevision }} {{ draftArchiveRevision() }}</p>
+            <button type="button" data-testid="aq-confirm-archive-question-draft" [disabled]="busy()"
+              (click)="archiveQuestionDraft()">{{ copy.archiveQuestionDraft }}</button>
+            <button type="button" [disabled]="busy()"
+              (click)="draftArchiveRevision.set(null)">{{ copy.duplicateFormCancel }}</button>
+          </div>
+        }
         @if (questionDraftStatus(); as status) {
-          <p [attr.role]="status === 'conflict' || status === 'failed' ? 'alert' : 'status'">
+          <p [attr.role]="status === 'conflict' || status === 'restore-conflict' || status === 'failed' ? 'alert' : 'status'">
             {{ copy.questionDraftStatus[status] }}
           </p>
         }
@@ -372,14 +476,14 @@
                       <label>{{ copy.optionLabel }} {{ optionIndex + 1 }}（英語）<input type="text" lang="en" maxlength="1000" [readOnly]="busy()"
                         [value]="option.labelTranslations?.en ?? ''" (input)="translateOption(field.fieldKey, option.optionKey, 'en', $any($event.target).value)"></label>
                       <div class="aq-question-order">
-                        <button type="button" data-testid="aq-option-move-up"
+                        <button #optionUp type="button" data-testid="aq-option-move-up"
                           [attr.aria-label]="copy.moveUp + ' ' + copy.optionLabel + ' ' + (optionIndex + 1)"
                           [disabled]="busy() || optionIndex === 0"
-                          (click)="moveOption(field.fieldKey, option.optionKey, -1)">{{ copy.moveUp }}</button>
-                        <button type="button"
+                          (click)="moveOption(field.fieldKey, option.optionKey, -1, optionUp, optionDown)">{{ copy.moveUp }}</button>
+                        <button #optionDown type="button" data-testid="aq-option-move-down"
                           [attr.aria-label]="copy.moveDown + ' ' + copy.optionLabel + ' ' + (optionIndex + 1)"
                           [disabled]="busy() || optionIndex === (field.options?.length ?? 0) - 1"
-                          (click)="moveOption(field.fieldKey, option.optionKey, 1)">{{ copy.moveDown }}</button>
+                          (click)="moveOption(field.fieldKey, option.optionKey, 1, optionDown, optionUp)">{{ copy.moveDown }}</button>
                         <button type="button" data-testid="aq-option-remove"
                           [attr.aria-label]="copy.removeOption + ' ' + (optionIndex + 1)"
                           [disabled]="busy() || !canRemoveOption(field)"
@@ -392,12 +496,12 @@
                   (click)="addOption(field.fieldKey)">{{ copy.addOption }}</button>
               }
               <div class="aq-question-order">
-                <button type="button" data-testid="aq-question-move-up"
-                  [attr.aria-label]="copy.moveUp + ': ' + field.label"
-                  [disabled]="busy() || i === 0" (click)="moveField(field.fieldKey, -1)">{{ copy.moveUp }}</button>
-                <button type="button" data-testid="aq-question-move-down"
-                  [attr.aria-label]="copy.moveDown + ': ' + field.label"
-                  [disabled]="busy() || i === fields().length - 1" (click)="moveField(field.fieldKey, 1)">{{ copy.moveDown }}</button>
+                <button #questionUp type="button" data-testid="aq-question-move-up"
+                  [attr.aria-label]="copy.moveUp + ': ' + field.label + ' (' + (i + 1) + '/' + fields().length + ')'"
+                  [disabled]="busy() || i === 0" (click)="moveField(field.fieldKey, -1, questionUp, questionDown)">{{ copy.moveUp }}</button>
+                <button #questionDown type="button" data-testid="aq-question-move-down"
+                  [attr.aria-label]="copy.moveDown + ': ' + field.label + ' (' + (i + 1) + '/' + fields().length + ')'"
+                  [disabled]="busy() || i === fields().length - 1" (click)="moveField(field.fieldKey, 1, questionDown, questionUp)">{{ copy.moveDown }}</button>
                 <button type="button" data-testid="aq-question-duplicate" [disabled]="busy()"
                   [attr.aria-label]="copy.duplicateQuestion + ' ' + field.label"
                   (click)="duplicateField(field.fieldKey)">{{ copy.duplicateQuestion }}</button>
@@ -424,17 +528,24 @@
           <button type="submit" [disabled]="busy()">設問を追加</button>
         </form>
         @if (editingKind() === 'common' && formId()) {
-          <app-aq-design-preview [title]="selectedFormTitle()" [fields]="fields()" />
+          <app-aq-design-preview [formId]="formId()" [title]="selectedFormTitle()" [fields]="fields()" />
         }
         <label>{{ copy.versionReason }}
           <input type="text" data-testid="aq-version-reason" [value]="versionReason()"
-            (input)="versionReason.set($any($event.target).value)">
+            (input)="versionReason.set($any($event.target).value); incompatibleTargetPublication.set(false)">
         </label>
         @if (previousFields().length) {
           <label>
             <input type="checkbox" data-testid="aq-compatible-correction" [checked]="compatibleCorrection()"
-              [disabled]="busy()" (change)="compatibleCorrection.set($any($event.target).checked)">
+              [disabled]="busy()" (change)="compatibleCorrection.set($any($event.target).checked); incompatibleTargetPublication.set(false)">
             {{ copy.compatibleCorrection }}
+          </label>
+        }
+        @if (targetPublicationConfirmationAvailable()) {
+          <label>
+            <input type="checkbox" data-testid="aq-confirm-target-replacement" [checked]="incompatibleTargetPublication()"
+              [disabled]="busy()" (change)="incompatibleTargetPublication.set($any($event.target).checked)">
+            {{ copy.confirmTargetPublicationReplacement }}
           </label>
         }
         @if (compatibleCorrection()) {
@@ -444,20 +555,20 @@
             <p role="status">{{ copy.correctionReasonRequired }}</p>
           }
         }
-        @if (questionComparisonSource() || (editingKind() === 'common' && versions.items().length)) {
+        @if (questionVersions().items().length) {
           <details data-testid="aq-question-differences">
             <summary>{{ copy.compareQuestions }}</summary>
-            @if (editingKind() === 'common' && versions.items().length) {
-              <label>{{ copy.comparisonVersion }}
-                <select data-testid="aq-compare-version" [disabled]="busy()"
-                  (change)="compareQuestionVersion($any($event.target).value)">
-                  <option value="">{{ copy.selectComparisonVersion }}</option>
-                  @for (version of versions.items(); track version.id) {
-                    <option [value]="version.id">第 {{ version.versionNo }} 版</option>
-                  }
-                </select>
-              </label>
-            }
+            <label>{{ copy.comparisonVersion }}
+              <select data-testid="aq-compare-version" [disabled]="busy()"
+                (change)="compareQuestionVersion($any($event.target).value)">
+                <option value="" [selected]="!questionComparisonSource()">{{ copy.selectComparisonVersion }}</option>
+                @for (version of questionVersions().items(); track version.id) {
+                  <option [value]="version.id" [selected]="version.id === questionComparisonSource()?.id">
+                    第 {{ version.versionNo }} 版
+                  </option>
+                }
+              </select>
+            </label>
             @if (questionComparisonSource(); as source) {
               <p>{{ copy.comparingQuestions }} 第 {{ source.versionNo }} 版</p>
             }
@@ -492,7 +603,7 @@
             <button type="button" data-testid="aq-publish-common"
               [disabled]="busy() || !fields().length || invalidQuestionLabels() || invalidQuestionSettings() || invalidCorrection() || draftReviewPending()" (click)="publishQuestions('common')">共通設問を公開</button>
           } @else {
-            <button type="button" [disabled]="busy() || !targetId() || invalidQuestionLabels() || invalidQuestionSettings() || invalidCorrection() || draftReviewPending()" (click)="publishQuestions('target')">この発表の追加設問を公開</button>
+            <button type="button" data-testid="aq-publish-target" [disabled]="busy() || !targetId() || invalidQuestionLabels() || invalidQuestionSettings() || invalidCorrection() || draftReviewPending()" (click)="publishQuestions('target')">この発表の追加設問を公開</button>
           }
           @if (editingKind() === 'common' && formId()) {
             <button type="button" [disabled]="busy()" (click)="createCampaign()">このフォームでアンケートを作る</button>
@@ -559,6 +670,35 @@
             <button type="button" [disabled]="busy() || versions.loading()"
               (click)="loadMore(versions, versionsPath(formId()))">{{ copy.moreVersions }}</button>
           }
+          @if (targetPresentation() && commonVersion()) {
+            <label [attr.lang]="i18n.localeTag()">{{ targetThemeCopy.theme }}
+              <select data-testid="aq-target-public-theme" [value]="targetTheme()" [disabled]="busy()"
+                (change)="targetTheme.set($any($event.target).value)">
+                <option value="">{{ targetThemeCopy.inherit }}</option>
+                @for (option of targetThemeOptions; track option) {
+                  <option [value]="option">{{ targetThemeCopy[option] }}</option>
+                }
+              </select>
+            </label>
+            @if (targetThemePreview(); as theme) {
+              <div class="aq-panel" [aqSurveyTheme]="theme">
+                <button class="aq-primary" type="button" disabled>{{ targetThemeCopy.sample }}</button>
+              </div>
+            }
+            <label [attr.lang]="i18n.localeTag()">{{ targetDescriptionCopy.label }}
+              <textarea data-testid="aq-target-public-description" [attr.aria-describedby]="targetDescriptionError() ? 'aq-target-description-hint aq-target-description-error' : 'aq-target-description-hint'"
+                [attr.aria-invalid]="targetDescriptionError()" rows="3"
+                [maxLength]="targetDescriptionLimit" [disabled]="busy()" [value]="targetDescription()"
+                (input)="targetDescription.set($any($event.target).value)"></textarea>
+            </label>
+            <p id="aq-target-description-hint" [attr.lang]="i18n.localeTag()">{{ targetDescriptionCopy.hint }}</p>
+            @if (targetDescriptionError()) {
+              <p id="aq-target-description-error" role="alert" [attr.lang]="i18n.localeTag()">{{ targetDescriptionCopy.invalid }}</p>
+            }
+            @if (targetDescription().trim()) {
+              <app-aq-description [source]="targetDescription()" [interactiveLinks]="false" />
+            }
+          }
           <button type="button" [disabled]="busy() || !targetPresentation() || !commonVersion()" (click)="createTarget()">発表に割り当てる</button>
         </div>
         <label>発表
@@ -591,12 +731,16 @@
                     <time [attr.datetime]="target.effectiveStartsAt">{{ formatReceptionTime(target.effectiveStartsAt, event.settings.timeZone) }}</time>
                     — <time [attr.datetime]="target.effectiveEndsAt">{{ formatReceptionTime(target.effectiveEndsAt, event.settings.timeZone) }}</time>
                   </p>
+                  <app-aq-reception-countdown [startsAt]="target.effectiveStartsAt" [endsAt]="target.effectiveEndsAt" />
                 }
                 @if (receptionWindowError() === target.id) { <p role="alert">{{ copy.invalidReceptionWindow }}</p> }
                 <button type="submit" [disabled]="busy()">{{ copy.saveReceptionWindow }}</button>
               </form>
             }
             @if (target.id === targetId()) {
+              @if (!event.settings.resultsStopped && !target.settings.resultsStopped) {
+                <app-aq-target-report-count [presentationId]="target.presentationId" [targetId]="target.id" />
+              }
               <div class="aq-panel aq-actions">
                 @if (target.settings.receptionStopped !== undefined) {
                   <button type="button" [disabled]="busy()" (click)="updateTargetSettings(target, {receptionStopped: !target.settings.receptionStopped})">
@@ -632,7 +776,7 @@
           }
           <div class="aq-panel aq-grid">
             <p>追加設問を使わない場合は、空の版を公開してください。</p>
-            <button type="button" [disabled]="busy()" (click)="editQuestions('target'); focusSection(questionsHeading)">この発表の追加設問を編集</button>
+            <button type="button" data-testid="aq-edit-target-questions" [disabled]="busy()" (click)="editQuestions('target'); focusSection(questionsHeading)">この発表の追加設問を編集</button>
             <button type="button" data-testid="aq-rotate-target" [disabled]="busy()" (click)="rotateTarget()">回答リンクを発行または更新</button>
             @if (programHasTarget()) {
               <button type="button" data-testid="aq-remove-program-target" [disabled]="busy()"
@@ -645,6 +789,7 @@
         }
         @if (selectedTarget()) {
           <app-aq-qr-share [campaignId]="campaignId()" [targetId]="targetId()" [projectId]="projectId()" [suspended]="busy()" />
+          <app-aq-qr-history [path]="campaignQrHistoryPath()" [targetId]="targetId()" label="この発表のQR作成履歴" />
         }
         <div class="aq-actions">
           <button type="button" [disabled]="busy() || !selectedTarget()" (click)="download('png')">QR画像 PNG</button>
@@ -659,6 +804,7 @@
           </label>
           <button type="button" [disabled]="busy()" (click)="download('pdf', batchPrintLayout.value)">一括印刷用PDF</button>
         </div>
+        <app-aq-qr-history [path]="campaignQrHistoryPath()" label="一括QR資料の作成履歴" />
       }
     </section>
     <section class="aq-management-section" aria-labelledby="aq-management-invitations">

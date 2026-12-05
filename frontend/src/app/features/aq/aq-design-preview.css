@@ -5,6 +5,8 @@ button { padding-inline: 1rem; }
 .preview-controls label { display: grid; gap: var(--coglatas-space-1); }
 .preview-surface {
   display: grid;
+  gap: var(--aq-theme-spacing);
+  border-radius: var(--aq-theme-radius);
   padding: var(--coglatas-space-4);
   box-sizing: border-box;
   background: var(--coglatas-color-bg-surface);
@@ -12,5 +14,5 @@ button { padding-inline: 1rem; }
   margin-inline: auto;
 }
 .preview-surface h4 { margin: 0; border-block-end: 2px solid var(--coglatas-color-action-primary); }
-.preview-submit { background: var(--coglatas-color-action-primary); color: var(--preview-action-text); }
+.preview-submit { background: var(--coglatas-color-action-primary); color: var(--coglatas-color-action-primary-text); border-radius: var(--aq-theme-radius); }
 .preview-phone { max-inline-size: 24rem; }

@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(41, operations.Length);
+        Assert.Equal(46, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -54,6 +54,10 @@ public sealed class AqManagementOpenApiTests
         Assert.True(JsonSchema(root, create.GetProperty("413")).TryGetProperty("code", out _));
         Assert.True(create.GetProperty("415").GetProperty("content").TryGetProperty("application/problem+json", out _));
         Assert.True(EnvelopeData(root, forms.GetProperty("get").GetProperty("responses"), "200").TryGetProperty("items", out _));
+        var workspaceForms = paths.GetProperty("/api/v1/core/workspaces/{workspaceId}/survey-forms")
+            .GetProperty("get").GetProperty("responses");
+        var workspaceForm = Resolve(root, EnvelopeData(root, workspaceForms, "200").GetProperty("items").GetProperty("items"));
+        Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("canPublishFirstVersion", out _));
 
         foreach (var owner in new[] { "/api/v1/core/forms/{formId}", "/api/v1/core/survey-targets/{targetId}" })
         {
@@ -61,7 +65,12 @@ public sealed class AqManagementOpenApiTests
             var readDraft = EnvelopeData(root, draft.GetProperty("get").GetProperty("responses"), "200");
             Assert.True(readDraft.TryGetProperty("revision", out _));
             Assert.True(readDraft.TryGetProperty("questions", out _));
-            Assert.True(draft.GetProperty("put").GetProperty("responses").TryGetProperty("409", out _));
+            Assert.True(readDraft.TryGetProperty("archiveEnabled", out _));
+            var updateDraft = draft.GetProperty("put");
+            Assert.True(updateDraft.GetProperty("responses").TryGetProperty("409", out _));
+            var draftRequest = JsonSchema(root, updateDraft.GetProperty("requestBody"));
+            Assert.True(draftRequest.TryGetProperty("restoreFromVersionId", out _));
+            Assert.True(draftRequest.TryGetProperty("archive", out _));
             var patchQuestion = paths.GetProperty(owner + "/question-draft/questions").GetProperty("patch");
             Assert.True(patchQuestion.GetProperty("responses").TryGetProperty("409", out _));
         }
@@ -99,6 +108,26 @@ public sealed class AqManagementOpenApiTests
         var rotate = paths.GetProperty("/api/v1/core/events/{eventId}/program-code/rotate")
             .GetProperty("post").GetProperty("responses");
         Assert.True(EnvelopeData(root, rotate, "200").TryGetProperty("entryRef", out _));
+        var programQrOperation = paths.GetProperty("/api/v1/core/events/{eventId}/program-code/qr-export").GetProperty("get");
+        Assert.Contains(programQrOperation.GetProperty("parameters").EnumerateArray(), item =>
+            item.GetProperty("name").GetString() == "layout" && item.GetProperty("in").GetString() == "query");
+        var programQr = programQrOperation.GetProperty("responses").GetProperty("200").GetProperty("content");
+        Assert.Equal(["application/pdf", "image/png", "image/svg+xml"],
+            programQr.EnumerateObject().Select(item => item.Name).Order(StringComparer.Ordinal));
+        foreach (var programImage in programQr.EnumerateObject())
+            Assert.Equal("binary", Resolve(root, programImage.Value.GetProperty("schema")).GetProperty("format").GetString());
+        foreach (var path in new[] { "/api/v1/core/events/{eventId}/program-code/qr-history", "/api/v1/core/survey-campaigns/{campaignId}/qr-history" })
+        {
+            var history = paths.GetProperty(path).GetProperty("get").GetProperty("responses");
+            var historyData = EnvelopeData(root, history, "200");
+            var historyRow = Resolve(root, historyData.GetProperty("items").GetProperty("items")).GetProperty("properties");
+            Assert.True(historyRow.TryGetProperty("actorRef", out _));
+            Assert.True(historyRow.TryGetProperty("codeGenerationRefs", out _));
+            Assert.True(historyData.TryGetProperty("nextCursor", out _));
+        }
+        var programShare = paths.GetProperty("/api/v1/core/events/{eventId}/program-code/qr-share")
+            .GetProperty("get").GetProperty("responses");
+        Assert.True(EnvelopeData(root, programShare, "200").TryGetProperty("programUrl", out _));
         var share = paths.GetProperty("/api/v1/core/survey-campaigns/{campaignId}/qr-share")
             .GetProperty("get").GetProperty("responses");
         var shareData = EnvelopeData(root, share, "200");
