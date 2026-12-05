@@ -15,7 +15,8 @@ public static class FeedbackCsvFormatter
     private static readonly UTF8Encoding CsvEncoding = new(encoderShouldEmitUTF8Identifier: true);
     private static readonly FrozenSet<string> AggregateColumns = FrozenSet.ToFrozenSet(
         ["questionKey", "questionLabel", "responseCount", "eligibleDenominator",
-            "choiceKey", "choiceLabel", "choiceCount", "numericMean"],
+            "choiceKey", "choiceLabel", "choiceCount", "numericMean", "numericMedian", "numericModes",
+            "numericLowerQuartile", "numericUpperQuartile", "populationStdDev", "numericFrequencies"],
         StringComparer.Ordinal);
     private static readonly FrozenSet<string> DetailColumns = FrozenSet.ToFrozenSet(
         ["submittedAtUtc", "questionKey", "questionLabel", "answerValue", "respondentName"],
@@ -158,10 +159,30 @@ public static class FeedbackCsvFormatter
                     "choiceCount" => choice is null ? Missing : Numeric(Number(choice.Responses)),
                     "numericMean" => question.Mean is { } mean
                         ? Numeric(mean.ToString("0.############################", CultureInfo.InvariantCulture)) : Missing,
-                    _ => Missing
+                    _ => NumericStatistic(column, question.Statistics)
                 });
             }
         }
+    }
+
+    private static FeedbackExportCell NumericStatistic(string column, FeedbackNumericStatistics? statistics)
+    {
+        if (statistics is null)
+            return Missing;
+
+        // Statistics provide invariant decimal strings to retain their exact values across JSON clients.
+        // In an export, write those strings as JSON numbers and use the same representation in other formats.
+        return column switch
+        {
+            "numericMedian" => Numeric(statistics.Median),
+            "numericLowerQuartile" => Numeric(statistics.LowerQuartile),
+            "numericUpperQuartile" => Numeric(statistics.UpperQuartile),
+            "populationStdDev" => Numeric(statistics.PopulationStandardDeviation.ToString("R", CultureInfo.InvariantCulture)),
+            "numericModes" => new($"[{string.Join(',', statistics.Modes)}]", JsonValueKind.Array),
+            "numericFrequencies" => new($"[{string.Join(',', statistics.Frequencies.Select(frequency =>
+                $"{{\"value\":{frequency.Value},\"responses\":{Number(frequency.Responses)}}}"))}]", JsonValueKind.Array),
+            _ => Missing
+        };
     }
 
     private static IEnumerable<IEnumerable<FeedbackExportCell>> DetailRows(

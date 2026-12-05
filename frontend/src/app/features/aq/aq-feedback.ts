@@ -702,6 +702,10 @@ export class AqFeedbackDetail {
 
   protected requestExport(mode: 'aggregate' | 'detail'): void {
     const columns = mode === 'aggregate' ? ['questionLabel', 'choiceCount'] : ['questionLabel', 'answerValue'];
+    if (mode === 'aggregate' && this.summary()?.questions.some(question => question.statistics)) {
+      columns.push('eligibleDenominator', 'numericMean', 'numericMedian', 'numericModes',
+        'numericLowerQuartile', 'numericUpperQuartile', 'populationStdDev', 'numericFrequencies');
+    }
     this.perform(this.api.command<ExportRequest>('POST', this.presentationPath() + '/feedback-export', {
       mode, columns,
     }, createCryptographicUuid()), { exportStatus: 'requested' }, result => this.exportId.set(result.exportRequestId));
