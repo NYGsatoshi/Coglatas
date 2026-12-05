@@ -31,7 +31,8 @@ public sealed record AqPublicProgramEntry(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Venue,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? PresenterDisplayNames = null);
 
-public sealed record AqPublicOption(string OptionKey, string Label);
+public sealed record AqPublicOption(string OptionKey, string Label,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SurveyLabelTranslations? LabelTranslations = null);
 
 public sealed record AqPublicField(
     string FieldKey,
@@ -50,13 +51,20 @@ public sealed record AqPublicForm(
     bool AccountOptInAvailable,
     string ReceptionState,
     string LocalMarkerKey,
-    string Notice);
+    string Notice,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReceptionReason = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RequiresConfirmation = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DescriptionMarkdown = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqPublicTheme? Theme = null);
+
+public sealed record AqPublicTheme(string Background, string Text, string ActionBackground,
+    string ActionText, string Font, string Radius, string Spacing);
 
 public sealed record AqPublicReceipt(string RequestId);
 
-public sealed record AqPublicCommandResult(string? ErrorCode, AqPublicReceipt? Receipt = null)
+public sealed record AqPublicCommandResult(string? ErrorCode, AqPublicReceipt? Receipt = null, string? Reason = null)
 {
-    public static AqPublicCommandResult Reject(string code) => new(code);
+    public static AqPublicCommandResult Reject(string code, string? reason = null) => new(code, Reason: reason);
     public static AqPublicCommandResult Accept(AqPublicReceipt receipt) => new(null, receipt);
 }
 
@@ -70,7 +78,8 @@ public sealed record AqPublicSurveyTarget(
     FormDefinition Definition,
     IReadOnlyList<FormFieldDefinition> Fields,
     bool AccountEligible,
-    bool ParentCanReceive = true);
+    bool ParentCanReceive = true,
+    PublishedSurveyComponentSnapshots? Components = null);
 
 public sealed record AqPublicWritePlan(
     string IntentDigest,

@@ -55,6 +55,20 @@ public sealed class AqPublicSurveyReplayTests
         Assert.Equal(0, store.Commits);
     }
 
+    [Fact]
+    public async Task ABranchedAdmissionDecisionRejectsUnvisitedValuesBeforePreparingAWrite()
+    {
+        var (service, store) = Create(branchDecisionOnly: true);
+        var invalid = await SubmitAsync(service, store, "retry-key-4", "request-unvisited",
+            """[{"fieldKey":"number","value":1},{"fieldKey":"text","value":"unvisited"}]""");
+        var valid = await SubmitAsync(service, store, "retry-key-4", "request-reached",
+            """[{"fieldKey":"number","value":1}]""");
+
+        Assert.Equal("ValidationFailed", invalid.ErrorCode);
+        Assert.Equal("request-reached", valid.Receipt?.RequestId);
+        Assert.Equal(0, store.Commits);
+    }
+
     private static Task<AqPublicCommandResult> SubmitAsync(
         AqPublicSurveyService service, ReceiptStore store, string key, string requestId, string answers)
     {
@@ -64,7 +78,7 @@ public sealed class AqPublicSurveyReplayTests
             requestId, CancellationToken.None);
     }
 
-    private static (AqPublicSurveyService Service, ReceiptStore Store) Create()
+    private static (AqPublicSurveyService Service, ReceiptStore Store) Create(bool branchDecisionOnly = false)
     {
         var project = new Project { TenantId = Guid.NewGuid(), WorkspaceId = Guid.NewGuid() };
         var activity = new ActivityEvent { TenantId = project.TenantId, ProjectId = project.Id };
@@ -84,7 +98,25 @@ public sealed class AqPublicSurveyReplayTests
         var extra = TargetQuestionSetVersion.Publish(target, 1, [], Start);
         var schema = PublishedSurveySchema.Compose(target, common, extra, "version-original", Start);
         target.Publish(target.VersionNo, schema);
-        var store = new ReceiptStore(new AqPublicSurveyTarget(target, schema, settings, campaign, definition, common.Fields, false));
+        PublishedSurveyComponentSnapshots? components = null;
+        if (branchDecisionOnly)
+        {
+            const string layout = """
+                {"version":1,"questions":[
+                  {"fieldKey":"number","transitions":[
+                    {"condition":{"kind":"comparison","fieldKey":"number","comparison":"equal","operand":1},
+                     "destination":{"kind":"complete"}}
+                  ]},
+                  {"fieldKey":"choices","transitions":[]},
+                  {"fieldKey":"text","transitions":[]}
+                ]}
+                """;
+            var revision = SurveyBranchPublication.Prepare(target, schema, common, extra, 2, "branch-version", layout, Start);
+            schema = PublishedSurveySchema.AssembleInactiveBranch(target, common, revision);
+            components = new PublishedSurveyComponentSnapshots(common.SnapshotJson, revision.AdditionalVersion.SnapshotJson);
+        }
+        var store = new ReceiptStore(new AqPublicSurveyTarget(target, schema, settings, campaign, definition,
+            common.Fields, false, Components: components), branchDecisionOnly);
         return (new AqPublicSurveyService(store, new Guest(), new FixedClock()), store);
     }
 
@@ -102,7 +134,7 @@ public sealed class AqPublicSurveyReplayTests
         public bool IsAuthenticated => false;
     }
 
-    private sealed class ReceiptStore(AqPublicSurveyTarget survey) : IAqPublicSurveyStore
+    private sealed class ReceiptStore(AqPublicSurveyTarget survey, bool decisionOnly) : IAqPublicSurveyStore
     {
         private SubmissionIdempotency? _receipt;
 
@@ -121,7 +153,7 @@ public sealed class AqPublicSurveyReplayTests
             CancellationToken cancellationToken)
         {
             var decision = decide(survey, _receipt);
-            if (decision.Plan is { } plan)
+            if (!decisionOnly && decision.Plan is { } plan)
             {
                 var submission = FormSubmission.SubmitSurvey(survey.Definition, survey.Target, survey.Schema, plan.Answers, plan.SubmittedAt);
                 _receipt = SubmissionIdempotency.Record(submission, keyDigest, plan.IntentDigest,

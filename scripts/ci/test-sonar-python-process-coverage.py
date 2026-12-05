@@ -575,7 +575,16 @@ class PythonProcessCoverageTests(unittest.TestCase):
             folder = Path(directory)
             clone = folder / 'scripts/ci/mbj02-trx-receipt.py'
             clone.parent.mkdir(parents=True)
-            clone.write_text('print("SYNTHETIC_COPY_CONTROL")\n', encoding='utf-8')
+            bootstrap = (BOOTSTRAP / 'sitecustomize.py').resolve()
+            # Startup begins tracing inside sitecustomize. Execute its tracked
+            # file under the active tracer to provide a positive source control.
+            clone.write_text(
+                'import os, runpy\n'
+                'del os.environ["COVERAGE_PROCESS_START"]\n'
+                f'runpy.run_path({str(bootstrap)!r})\n'
+                'print("SYNTHETIC_COPY_CONTROL")\n',
+                encoding='utf-8',
+            )
             data = folder / 'data'
             env = self.environment()
             env['SONAR_PYTHON_SOURCE_ROOT'] = ROOT.as_posix()
@@ -587,7 +596,9 @@ class PythonProcessCoverageTests(unittest.TestCase):
             self.run_python(['-m', 'coverage', 'combine', '--rcfile=' + str(CONFIG)], folder, env)
             measured = coverage.CoverageData(basename=str(data))
             measured.read()
-            self.assertEqual(list(measured.measured_files()), [], 'Temporary copies must not enter source-bound reports.')
+            measured_paths = {Path(filename).resolve() for filename in measured.measured_files()}
+            self.assertEqual(measured_paths, {bootstrap},
+                             'Only the tracked bootstrap may be measured while executing a temporary copy.')
 
     def test_disabled_bootstrap_does_not_dispatch_coverage_startup(self):
         startup = mock.Mock()

@@ -45,12 +45,11 @@
 .aq-progress p { margin: 0; }
 .aq-progress progress { inline-size: 100%; accent-color: var(--coglatas-color-action-primary); }
 .aq-page .aq-form-fields { border: 0; padding: 0; background: transparent; }
-.aq-question-number { color: var(--coglatas-color-text-secondary); }
-.aq-required { color: var(--coglatas-color-danger); font-size: .8em; }
-.aq-question label { padding-block: .4rem; }
 .aq-page .aq-primary { background: var(--coglatas-color-action-primary-fill); color: var(--coglatas-color-action-primary-text); font-weight: 650; }
 .aq-page .aq-primary:not(:disabled):hover { background: var(--coglatas-color-action-primary-fill-hover); }
 .aq-page .aq-primary:disabled { opacity: .65; }
+.aq-themed form, .aq-themed .aq-grid { gap: var(--aq-theme-spacing); }
+.aq-themed fieldset, .aq-themed .aq-panel, .aq-themed .aq-primary { border-radius: var(--aq-theme-radius); }
 .aq-submit, .aq-more { inline-size: 100%; }
 .aq-list { list-style: none; display: grid; gap: .75rem; padding: 0; }
 .aq-list p, .aq-panel p { margin-block: .25rem; white-space: pre-wrap; }
@@ -60,6 +59,16 @@
 .aq-management-section { margin-block: 1rem; }
 .aq-management-section > h2 { margin-block-start: 0; }
 .aq-management-section h2:focus { outline: 2px solid var(--coglatas-color-focus); outline-offset: 3px; }
+.aq-drag-handle { display: inline-grid; place-items: center; min-width: 2rem; min-height: 2rem; cursor: grab; touch-action: none; }
+.aq-drag-handle:active { cursor: grabbing; }
+.aq-presentation-view { margin-block-start: 1rem; }
+.aq-page .aq-presentation-view button[aria-pressed='true'] {
+  border-color: var(--coglatas-color-action-primary);
+  background: var(--coglatas-color-bg-surface-subtle);
+  font-weight: 650;
+}
+.aq-presentation-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); }
+.aq-presentation-title { font-weight: 650; }
 .aq-question-order { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .75rem; }
 .aq-response-total { font-size: 1.25rem; font-weight: 650; background: var(--coglatas-color-bg-elevated); border-radius: .5rem; padding: 1rem; }
 @media (min-width: 64rem) { .aq-management { max-inline-size: 70rem; } }

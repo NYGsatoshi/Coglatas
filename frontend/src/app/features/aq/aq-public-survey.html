@@ -1,6 +1,7 @@
-<main lang="ja" class="aq-page aq-audience">
+<main [attr.lang]="i18n.localeTag()" class="aq-page aq-audience" [aqSurveyTheme]="survey()?.theme ?? null">
   <header class="aq-header">
-    <h1>{{ survey()?.title ?? copy.survey }}</h1>
+    <h1 id="aq-survey-title">{{ survey()?.title ?? copy.survey }}</h1>
+    <app-aq-public-language />
     @if (survey(); as form) {
       <p class="aq-meta">{{ form.nameMode === 'anonymous' ? copy.anonymousMode :
         form.nameMode === 'optionalName' ? copy.optionalNameMode : copy.requiredNameMode }}</p>
@@ -12,19 +13,60 @@
     <button type="button" (click)="load()">{{ copy.retryLoad }}</button>
   }
   @if (survey(); as form) {
-    <p class="aq-notice">{{ form.notice }}</p>
+    @if (form.descriptionMarkdown; as description) {
+      <app-aq-description [source]="description" />
+    }
+    <p class="aq-notice">{{ displayNotice(form.notice) }}</p>
     @switch (state()) {
       @case ('accepted') { <p #outcome tabindex="-1" role="status">{{ copy.accepted }}</p> }
       @case ('pending') {
         <p #outcome tabindex="-1" role="alert">{{ copy.pending }}</p>
-        <button type="button" (click)="retry()">{{ copy.retrySubmit }}</button>
+        <button type="button" [disabled]="checkingReplacement()" (click)="retry()">{{ copy.retrySubmit }}</button>
+        <form (submit)="retryWithReplacement($event, replacement.value)">
+          <label>{{ copy.replacementLink }}
+            <input #replacement name="replacementLink" type="text" inputmode="url" autocomplete="off" required>
+          </label>
+          <button type="submit" [disabled]="checkingReplacement()">{{ copy.retryReplacement }}</button>
+        </form>
+        @if (replacementUnavailable()) { <p role="alert">{{ copy.replacementUnavailable }}</p> }
       }
+      @case ('publicationChanged') {
+        <p #outcome tabindex="-1" role="alert">{{ copy.formChanged }}</p>
+        <button type="button" (click)="reloadPublication()">{{ copy.retryLoad }}</button>
+      }
+      @case ('replacementMismatch') { <p #outcome tabindex="-1" role="alert">{{ copy.replacementMismatch }}</p> }
       @case ('expired') { <p #outcome tabindex="-1" role="alert">{{ copy.expired }}</p> }
+      @case ('closed') { <p #outcome tabindex="-1" role="alert">{{ receptionMessage(submissionClosedReason()) }}</p> }
+    }
+    @if (state() === 'review' || state() === 'checking') {
+      <section class="aq-panel aq-grid" aria-labelledby="aq-review-title">
+        <h2 id="aq-review-title" #outcome tabindex="-1">{{ copy.review }}</h2>
+        <p>{{ form.title }}</p>
+        <dl>
+          @if (reviewBody()?.name; as name) {
+            <dt>{{ copy.name }}</dt><dd>{{ name }}</dd>
+          }
+          @if (reviewBody()?.accountOptIn) {
+            <dt>{{ copy.linkedAccount }}</dt><dd>{{ copy.yes }}</dd>
+          }
+          @for (answer of reviewAnswers(); track answer.key) {
+            <dt>{{ answer.label }}</dt><dd>{{ answer.value }}</dd>
+          }
+        </dl>
+        @if (confirmationUnavailable()) { <p role="alert">{{ copy.confirmationUnavailable }}</p> }
+        <div class="aq-actions">
+          <button type="button" [disabled]="state() === 'checking'" (click)="cancelReview()">{{ copy.editResponse }}</button>
+          <button type="button" class="aq-primary" [disabled]="state() === 'checking'" (click)="confirm()">
+            {{ state() === 'checking' ? copy.checkingReception : copy.confirmSubmission }}
+          </button>
+        </div>
+      </section>
     }
     @if (state() === 'ready' || state() === 'sending' || state() === 'rejected') {
       @if (state() === 'rejected') { <p #outcome tabindex="-1" role="alert">{{ copy.rejected }}</p> }
+      @if (formChanged()) { <p #outcome tabindex="-1" role="alert">{{ copy.formChanged }}</p> }
       @if (form.receptionState === 'closed') {
-        <p role="status">{{ copy.closed }}</p>
+        <p role="status">{{ receptionMessage(form.receptionReason) }}</p>
       } @else if (marked()) {
         <p role="status">{{ copy.alreadyAccepted }}</p>
       } @else {
@@ -35,7 +77,7 @@
               [attr.max]="form.fields.length"></progress>
           </div>
         }
-        <form (submit)="submit($event)">
+        <form #responseForm tabindex="-1" aria-labelledby="aq-survey-title" (submit)="submit($event)">
           <fieldset [disabled]="state() === 'sending'" class="aq-grid aq-form-fields">
             @if (form.nameMode !== 'anonymous') {
               <label>{{ copy.name }} @if (form.nameMode === 'requiredName') { ({{ copy.required }}) }
@@ -47,51 +89,11 @@
               }
             }
             @for (field of form.fields; track field.fieldKey; let i = $index) {
-              <fieldset class="aq-question" [attr.aria-describedby]="invalidFields().has(field.fieldKey) ? 'aq-field-error-' + i : null">
-                <legend><span class="aq-question-number" aria-hidden="true">{{ i + 1 }}.</span> {{ field.label }} @if (field.required) { <span class="aq-required">{{ copy.required }}</span> }</legend>
-                @switch (field.type) {
-                  @case ('text') {
-                    <textarea [required]="field.required" [attr.aria-label]="field.label"
-                      [attr.minlength]="field.constraints?.minLength" [attr.maxlength]="field.constraints?.maxLength"
-                      [value]="answers().get(field.fieldKey) ?? ''" (input)="setAnswer(field.fieldKey, $any($event.target).value)"></textarea>
-                  }
-                  @case ('date') {
-                    <input type="date" [required]="field.required" [attr.aria-label]="field.label"
-                      [attr.min]="field.constraints?.minimumDate" [attr.max]="field.constraints?.maximumDate"
-                      [value]="answers().get(field.fieldKey) ?? ''" (input)="setAnswer(field.fieldKey, $any($event.target).value)">
-                  }
-                  @case ('boolean') {
-                    <label><input type="radio" [name]="'aq-' + i" [required]="field.required"
-                      [checked]="answers().get(field.fieldKey) === true" (change)="setAnswer(field.fieldKey, true)"> {{ copy.yes }}</label>
-                    <label><input type="radio" [name]="'aq-' + i" [required]="field.required"
-                      [checked]="answers().get(field.fieldKey) === false" (change)="setAnswer(field.fieldKey, false)"> {{ copy.no }}</label>
-                  }
-                  @case ('singleChoice') {
-                    @for (option of field.options ?? []; track option.optionKey) {
-                      <label><input type="radio" [name]="'aq-' + i" [required]="field.required"
-                        [checked]="answers().get(field.fieldKey) === option.optionKey"
-                        (change)="setAnswer(field.fieldKey, option.optionKey)"> {{ option.label }}</label>
-                    }
-                  }
-                  @case ('multipleChoice') {
-                    @for (option of field.options ?? []; track option.optionKey) {
-                      <label><input type="checkbox" [checked]="chosen(field.fieldKey, option.optionKey)"
-                        (change)="selectChoice(field.fieldKey, option.optionKey, $any($event.target).checked)"> {{ option.label }}</label>
-                    }
-                  }
-                  @default {
-                    <input type="number" [required]="field.required" [attr.aria-label]="field.label"
-                      [attr.min]="field.constraints?.minimum" [attr.max]="field.constraints?.maximum"
-                      [attr.step]="field.constraints?.step ?? 'any'" [value]="answers().get(field.fieldKey) ?? ''"
-                      (input)="setAnswer(field.fieldKey, $any($event.target).valueAsNumber)">
-                  }
-                }
-                @if (invalidFields().has(field.fieldKey)) {
-                  <p [id]="'aq-field-error-' + i" role="alert">{{ copy.invalid }}</p>
-                }
-              </fieldset>
+              <app-aq-survey-question [field]="field" [index]="i" [answer]="answers().get(field.fieldKey)"
+                [invalid]="invalidFields().has(field.fieldKey)" (answerChanged)="setAnswer(field.fieldKey, $event)" />
             }
-            <button type="submit" class="aq-primary aq-submit">{{ state() === 'sending' ? copy.submitting : copy.submit }}</button>
+            <button type="submit" class="aq-primary aq-submit">{{ state() === 'sending' ? copy.submitting :
+              form.requiresConfirmation ? copy.review : copy.submit }}</button>
           </fieldset>
         </form>
       }

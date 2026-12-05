@@ -12,6 +12,7 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
 {
     public const int DefaultPageSize = 25;
     public const int MaximumPageSize = 100;
+    public const string ResponseCapacityExhausted = "responseCapacityExhausted";
     private const int MaximumRespondentNameLength = 120;
     private static readonly JsonSerializerOptions PublicFieldOptions = new(JsonSerializerDefaults.Web)
     {
@@ -29,6 +30,11 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
             return null;
         }
         var fields = survey.Fields.Select(ToPublicField).ToArray();
+        var receptionReason = ClosedReason(survey, clock.UtcNow);
+        if (receptionReason is null && IsCapacityExhausted(survey))
+            receptionReason = ResponseCapacityExhausted;
+        var appearance = ReadPublishedAppearance(survey);
+        var theme = appearance is { RenderTheme: true } ? appearance.Theme : null;
         return new AqPublicForm(
             survey.Definition.Title, survey.Schema.VersionRef, survey.Schema.SchemaDigest, fields,
             survey.Settings.NameMode switch
@@ -39,11 +45,33 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
                 _ => throw new InvalidOperationException("Unknown name mode.")
             },
             CanOptIn(survey),
-            IsOpen(survey, clock.UtcNow) ? "open" : "closed",
+            receptionReason is null ? "open" : "closed",
             survey.Target.LocalMarkerKey,
             survey.Settings.NameMode == SurveyNameMode.Anonymous
                 ? "回答は、閲覧権限のある発表者や審査員などに表示されます。自由記述には個人情報を書かないでください。"
-                : "回答は、閲覧権限のある発表者や審査員などに表示されます。入力した氏名や連携したアカウントの情報は、本人情報の閲覧権限を持つ担当者にのみ表示されます。自由記述には個人情報を書かないでください。");
+                : "回答は、閲覧権限のある発表者や審査員などに表示されます。入力した氏名や連携したアカウントの情報は、本人情報の閲覧権限を持つ担当者にのみ表示されます。自由記述には個人情報を書かないでください。",
+            receptionReason, survey.Target.RequiresConfirmation, appearance?.DescriptionMarkdown,
+            theme is null ? null : new AqPublicTheme(theme.Background.ToString(), theme.Text.ToString(),
+                theme.ActionBackground.ToString(), theme.ActionText.ToString(),
+                JsonNamingPolicy.CamelCase.ConvertName(theme.Font.ToString()),
+                JsonNamingPolicy.CamelCase.ConvertName(theme.Radius.ToString()),
+                JsonNamingPolicy.CamelCase.ConvertName(theme.Spacing.ToString())));
+    }
+
+    private static PublishedSurveyAppearance? ReadPublishedAppearance(AqPublicSurveyTarget survey)
+    {
+        if (survey.Schema.AppearanceSnapshotJson is not { } json)
+            return null;
+
+        try
+        {
+            return PublishedSurveyAppearance.ReadSnapshot(survey.Target, survey.Schema, json);
+        }
+        catch (Exception exception) when (exception is ArgumentException or JsonException or InvalidOperationException)
+        {
+            // An unusable optional appearance must not prevent access to the published questions.
+            return null;
+        }
     }
 
     public Task<AqPublicCommandResult> SubmitAsync(
@@ -101,11 +129,12 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
         }
 
         if (!string.Equals(input.VersionRef, survey.Schema.VersionRef, StringComparison.Ordinal) ||
-            !string.Equals(input.SchemaDigest, survey.Schema.SchemaDigest, StringComparison.Ordinal) ||
-            !IsOpen(survey, now))
+            !string.Equals(input.SchemaDigest, survey.Schema.SchemaDigest, StringComparison.Ordinal))
         {
-            return Reject("InvalidStateTransition");
+            return Reject("InvalidStateTransition", "publicationChanged");
         }
+        if (ClosedReason(survey, now) is { } closedReason)
+            return Reject("InvalidStateTransition", closedReason);
         if (input.AccountOptIn && !CanOptIn(survey))
         {
             return Reject("ValidationFailed");
@@ -116,31 +145,50 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
         {
             return Reject("ValidationFailed");
         }
-        if (!TryValidateAnswers(survey.Fields, canonicalAnswers, out var answers))
+        if (canonicalAnswers.Count > survey.Fields.Count)
+            return Reject("ValidationFailed");
+        var answers = ParseCanonicalAnswers(canonicalAnswers);
+        if (survey.Schema.ValidateSubmissionAnswers(answers, survey.Components).Error is not null)
         {
             return Reject("ValidationFailed");
         }
         var acceptedAt = clock.UtcNow;
-        if (!IsOpen(survey, acceptedAt) || acceptedAt < survey.Schema.PublishedAtUtc)
+        if (acceptedAt < survey.Schema.PublishedAtUtc)
         {
             return Reject("InvalidStateTransition");
+        }
+        if (ClosedReason(survey, acceptedAt) is { } currentReason)
+            return Reject("InvalidStateTransition", currentReason);
+        if (IsCapacityExhausted(survey))
+        {
+            return Reject("InvalidStateTransition", ResponseCapacityExhausted);
         }
         var plan = new AqPublicWritePlan(
             intentDigest, requestId, input.Name, linkedAccount, answers, acceptedAt);
         return new AqPublicWriteDecision(AqPublicCommandResult.Accept(new AqPublicReceipt(requestId)), plan);
     }
 
-    private static AqPublicWriteDecision Reject(string code) => new(AqPublicCommandResult.Reject(code));
+    private static AqPublicWriteDecision Reject(string code, string? reason = null) => new(AqPublicCommandResult.Reject(code, reason));
 
     private static bool CanOptIn(AqPublicSurveyTarget survey) =>
         survey.AccountEligible && survey.Settings.NameMode != SurveyNameMode.Anonymous &&
         survey.Settings.AccountBinding == SurveyAccountBinding.ExplicitOptIn;
 
-    private static bool IsOpen(AqPublicSurveyTarget survey, DateTimeOffset now) =>
-        survey is { ParentCanReceive: true, Settings.ReceptionStopped: false, Campaign.IsEnabled: true, Target.IsEnabled: true } &&
-        survey.Settings.StartsAtUtc <= now && now < survey.Settings.EndsAtUtc &&
-        (survey.Target.StartsAtUtc is not { } start || start <= now) &&
-        (survey.Target.EndsAtUtc is not { } end || now < end);
+    private static string? ClosedReason(AqPublicSurveyTarget survey, DateTimeOffset now)
+    {
+        if (!survey.ParentCanReceive || !survey.Campaign.IsEnabled || !survey.Target.IsEnabled)
+            return "deactivated";
+        if (survey.Settings.ReceptionStopped || survey.Target.ReceptionStopped)
+            return "manualStop";
+        if (now >= survey.Settings.EndsAtUtc || now >= survey.Target.EndsAtUtc)
+            return "windowExpired";
+        if (now < survey.Settings.StartsAtUtc || now < survey.Target.StartsAtUtc)
+            return "notStarted";
+        return null;
+    }
+
+    private static bool IsCapacityExhausted(AqPublicSurveyTarget survey) =>
+        survey.Campaign.IsResponseCapacityExhausted || survey.Target.IsResponseCapacityExhausted;
 
     private AqPublicSession? GetSession() =>
         currentUser is { IsAuthenticated: true, UserId: { } userId, SessionId: { } sessionId }
@@ -166,7 +214,7 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
         var published = field.ToSurveyField();
         var options = published.Options.Count == 0
             ? null
-            : published.Options.Select(option => new AqPublicOption(option.OptionKey, option.Label)).ToArray();
+            : published.Options.Select(option => new AqPublicOption(option.OptionKey, option.Label, option.LabelTranslations)).ToArray();
         JsonElement? constraints = null;
         if (published.Constraints is { } rules)
         {
@@ -245,34 +293,14 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
         }
     }
 
-    private static bool TryValidateAnswers(
-        IReadOnlyList<FormFieldDefinition> fields,
-        IReadOnlyDictionary<string, string> values,
-        out Dictionary<string, JsonElement> answers)
+    private static Dictionary<string, JsonElement> ParseCanonicalAnswers(IReadOnlyDictionary<string, string> values)
     {
-        answers = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-        if (values.Count == 0 || values.Count > fields.Count)
+        var answers = new Dictionary<string, JsonElement>(values.Count, StringComparer.Ordinal);
+        foreach (var (key, serialized) in values)
         {
-            return false;
-        }
-        foreach (var field in fields)
-        {
-            if (!values.TryGetValue(field.FieldKey, out var serialized))
-            {
-                if (field.IsRequired)
-                {
-                    return false;
-                }
-                continue;
-            }
-
             using var value = JsonDocument.Parse(serialized);
-            if (!field.ToSurveyField().Accepts(value.RootElement))
-            {
-                return false;
-            }
-            answers.Add(field.FieldKey, value.RootElement.Clone());
+            answers.Add(key, value.RootElement.Clone());
         }
-        return answers.Count == values.Count;
+        return answers;
     }
 }

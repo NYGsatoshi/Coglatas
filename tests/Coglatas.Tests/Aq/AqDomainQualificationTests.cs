@@ -15,6 +15,61 @@ namespace Coglatas.Tests.Aq;
 public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 {
     [PostgreSqlFact]
+    public Task PublishedCompanionsRoundTripWithoutActivatingTheBranchedSchema() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var fixture = await SeedAsync(database, host, project, activity);
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var original = await db.Set<PublishedSurveySchema>().SingleAsync(row => row.Id == fixture.SchemaId);
+            var target = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == fixture.TargetId);
+            var common = await db.Set<FormVersion>().Include(row => row.Fields)
+                .SingleAsync(row => row.Id == original.FormVersionId);
+            var previousAdditional = await db.Set<TargetQuestionSetVersion>().Include(row => row.Fields)
+                .SingleAsync(row => row.Id == original.TargetQuestionSetVersionId);
+            var layout = JsonSerializer.Serialize(new
+            {
+                version = 1,
+                questions = PublishedSurveySchema.ReadFields(common.SnapshotJson, previousAdditional.SnapshotJson)
+                    .Select(field => new { fieldKey = field.FieldKey, transitions = Array.Empty<object>() }),
+            });
+            var time = DateTimeOffset.UtcNow;
+            var branch = SurveyBranchPublication.Prepare(target, original, common, previousAdditional,
+                previousAdditional.Number + 1, "synthetic-inactive-branch", layout, time);
+            var inactive = PublishedSurveySchema.AssembleInactiveBranch(target, common, branch);
+            var themeVersion = TargetQuestionSetVersion.Publish(target, branch.AdditionalVersion.Number + 1, [], time);
+            var (themed, _) = PublishedSurveyAppearance.Compose(target, common, themeVersion, "synthetic-inactive-theme",
+                time, null, null, null, new FormDesignLayer(Radius: FormDesignRadius.Large));
+            db.AddRange(branch.AdditionalVersion, themeVersion, inactive, themed);
+            await db.SaveChangesAsync();
+
+            db.ChangeTracker.Clear();
+            var reopened = await db.Set<PublishedSurveySchema>().SingleAsync(row => row.Id == inactive.Id);
+            var appearance = await db.Set<PublishedSurveySchema>().SingleAsync(row => row.Id == themed.Id);
+            var active = await db.Set<PublishedSurveySchema>().SingleAsync(row => row.Id == original.Id);
+            var reloadedTarget = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == target.Id);
+            var savedAdditional = await db.Set<TargetQuestionSetVersion>()
+                .SingleAsync(row => row.Id == reopened.TargetQuestionSetVersionId);
+            Assert.Equal(previousAdditional.SnapshotJson, savedAdditional.SnapshotJson);
+            Assert.Equal(branch.Branches.Json, PublishedSurveySchema.ReadBranchSnapshot(common.SnapshotJson,
+                savedAdditional.SnapshotJson, reopened.BranchSnapshotJson, reopened.SchemaDigest)?.Json);
+            Assert.Equal(FormDesignRadius.Large, PublishedSurveyAppearance.ReadSnapshot(
+                reloadedTarget, appearance, appearance.AppearanceSnapshotJson!).Theme.Radius);
+            Assert.Equal(PublishedSurveySchema.ComputeDigest(common.SnapshotJson, themeVersion.SnapshotJson), appearance.SchemaDigest);
+            Assert.Null(active.BranchSnapshotJson);
+            Assert.Null(active.AppearanceSnapshotJson);
+            Assert.Equal(fixture.Digest, active.SchemaDigest);
+            Assert.Equal(active.Id, reloadedTarget.PublishedSchemaId);
+            Assert.Throws<InvalidOperationException>(() => reloadedTarget.Publish(reloadedTarget.VersionNo, reopened));
+
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            using var response = await GetDataAsync(guest, SurveyRoute + fixture.TargetCode);
+            Assert.Equal(fixture.Digest, response.RootElement.GetProperty("data").GetProperty("schemaDigest").GetString());
+
+            db.Entry(reopened).Property(row => row.BranchSnapshotJson).CurrentValue = null;
+            await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
+        });
+
+    [PostgreSqlFact]
     public Task PublishedTargetsRetainSharedVersionAndSeparateOrderedFieldSnapshots() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {

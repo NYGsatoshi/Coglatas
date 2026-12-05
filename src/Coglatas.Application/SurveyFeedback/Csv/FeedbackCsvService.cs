@@ -51,7 +51,7 @@ public sealed class FeedbackCsvService(
         {
             var outcome = await idempotency.ExecuteAsync(intent, async token =>
             {
-                var built = await BuildAsync(actor, presentationId, request, token);
+                var built = await BuildAsync(actor, presentationId, request, FeedbackExportFormat.Csv, token);
                 if (!built.IsSuccess)
                     throw new FeedbackCsvRejectedException(built.ErrorDetail!);
 
@@ -85,7 +85,7 @@ public sealed class FeedbackCsvService(
             return Forward<FeedbackCsvStatus, AuthorizedExport>(access);
 
         var export = access.Value!;
-        var prepared = await RevalidatePackageAsync(export, cancellationToken);
+        var prepared = await RevalidatePackageAsync(export, FeedbackExportFormat.Csv, cancellationToken);
         if (clock.UtcNow < export.Request.ExpiresAtUtc &&
             prepared.ErrorDetail?.Code is "ExportExpired" or "ConcurrentModification" or "ExportTooLarge")
             return Result<FeedbackCsvStatus>.Success(new FeedbackCsvStatus(id, "revoked", null));
@@ -115,7 +115,7 @@ public sealed class FeedbackCsvService(
         {
             var outcome = await idempotency.ExecuteAsync(intent, async token =>
             {
-                var prepared = await RevalidatePackageAsync(export, token);
+                var prepared = await RevalidatePackageAsync(export, FeedbackExportFormat.Csv, token);
                 if (!prepared.IsSuccess)
                     throw new FeedbackCsvRejectedException(GrantFailure(prepared.ErrorDetail!));
 
@@ -137,7 +137,7 @@ public sealed class FeedbackCsvService(
             // Replay must pass the package checks again. The receipt is no proof of current authority.
             if (outcome.Disposition == IdempotentCreateDisposition.Replayed)
             {
-                var current = await RevalidatePackageAsync(export, cancellationToken);
+                var current = await RevalidatePackageAsync(export, FeedbackExportFormat.Csv, cancellationToken);
                 if (!current.IsSuccess)
                     return Result<FeedbackCsvGrantResponse>.Failure(GrantFailure(current.ErrorDetail!));
             }
@@ -156,7 +156,11 @@ public sealed class FeedbackCsvService(
         }
     }
 
-    public async Task<Result<FeedbackCsvFile>> DownloadAsync(Guid id, Guid grantId, CancellationToken cancellationToken)
+    public Task<Result<FeedbackCsvFile>> DownloadAsync(Guid id, Guid grantId, CancellationToken cancellationToken) =>
+        DownloadAsync(id, grantId, FeedbackExportFormat.Csv, cancellationToken);
+
+    public async Task<Result<FeedbackCsvFile>> DownloadAsync(
+        Guid id, Guid grantId, FeedbackExportFormat format, CancellationToken cancellationToken)
     {
         var access = await FindAuthorizedRequestAsync(id, cancellationToken);
         if (!access.IsSuccess)
@@ -171,11 +175,18 @@ public sealed class FeedbackCsvService(
         if (clock.UtcNow >= grant.ExpiresAtUtc)
             return Expired<FeedbackCsvFile>();
 
-        var package = await RevalidatePackageAsync(export, cancellationToken);
+        var package = await RevalidatePackageAsync(export, format, cancellationToken);
         if (!package.IsSuccess)
             return package.ErrorDetail?.Code == "ConcurrentModification" ? Expired<FeedbackCsvFile>() : package;
 
-        await AuditAsync(export.Actor, export.Scope, "SurveyFeedbackCsvDeliveryAuthorized", grant.Id, cancellationToken);
+        var action = format switch
+        {
+            FeedbackExportFormat.Json => "SurveyFeedbackJsonDeliveryAuthorized",
+            FeedbackExportFormat.Xlsx => "SurveyFeedbackXlsxDeliveryAuthorized",
+            FeedbackExportFormat.Pdf => "SurveyFeedbackPdfDeliveryAuthorized",
+            _ => "SurveyFeedbackCsvDeliveryAuthorized"
+        };
+        await AuditAsync(export.Actor, export.Scope, action, grant.Id, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         if (clock.UtcNow >= grant.ExpiresAtUtc)
@@ -186,14 +197,14 @@ public sealed class FeedbackCsvService(
     }
 
     private async Task<Result<FeedbackCsvFile>> RevalidatePackageAsync(
-        AuthorizedExport export, CancellationToken cancellationToken)
+        AuthorizedExport export, FeedbackExportFormat format, CancellationToken cancellationToken)
     {
         if (clock.UtcNow >= export.Request.ExpiresAtUtc)
             return Expired<FeedbackCsvFile>();
 
         var columns = JsonSerializer.Deserialize<string[]>(export.Request.ColumnsJson);
         var request = new FeedbackCsvRequest(export.Request.Mode, columns);
-        var built = await BuildAsync(export.Actor, export.Request.PresentationId, request, cancellationToken);
+        var built = await BuildAsync(export.Actor, export.Request.PresentationId, request, format, cancellationToken);
         if (!built.IsSuccess)
             return built;
 
@@ -204,7 +215,8 @@ public sealed class FeedbackCsvService(
     }
 
     private async Task<Result<FeedbackCsvFile>> BuildAsync(
-        FeedbackActor actor, Guid presentationId, FeedbackCsvRequest request, CancellationToken cancellationToken)
+        FeedbackActor actor, Guid presentationId, FeedbackCsvRequest request, FeedbackExportFormat format,
+        CancellationToken cancellationToken)
     {
         var access = await AuthorizeAsync(actor, presentationId, request.Mode, cancellationToken);
         if (!access.IsSuccess)
@@ -217,7 +229,7 @@ public sealed class FeedbackCsvService(
         var context = new AuthorizationContext(actor.UserId, actor.TenantId, "SurveyFeedback", RedactionPurpose.ExportBuild,
             presentationId.ToString("N"), RedactionAuthorizationState.Allowed,
             request.Mode == "detail" ? FieldAccessPolicySnapshot.ThroughConfidential : FieldAccessPolicySnapshot.StandardAuthorized);
-        var result = FeedbackCsvFormatter.Format(request, source.Value!, redaction, context);
+        var result = FeedbackCsvFormatter.Format(request, source.Value!, redaction, context, format);
         var current = await AuthorizeAsync(actor, presentationId, request.Mode, cancellationToken);
         return current.IsSuccess ? result : Forward<FeedbackCsvFile, PresentationFeedbackScope>(current);
     }

@@ -9,7 +9,20 @@ using Coglatas.Domain.Enums;
 
 namespace Coglatas.Domain.Entities;
 
-public sealed record SurveyOption(string OptionKey, string Label);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SurveyLabelTranslations(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Ja = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? En = null)
+{
+    public bool IsValid() => (Ja is not null || En is not null) &&
+        ValidLabel(Ja) && ValidLabel(En);
+
+    private static bool ValidLabel(string? label) =>
+        label is null || label.Length <= 1000 && !string.IsNullOrWhiteSpace(label) && !label.Contains('\0');
+}
+
+public sealed record SurveyOption(string OptionKey, string Label,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SurveyLabelTranslations? LabelTranslations = null);
 
 public sealed record SurveyFieldConstraints(
     int? MinLength = null,
@@ -20,7 +33,15 @@ public sealed record SurveyFieldConstraints(
     DateOnly? MinimumDate = null,
     DateOnly? MaximumDate = null,
     int? MinChoices = null,
-    int? MaxChoices = null);
+    int? MaxChoices = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ChoiceOrderVersion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SurveyLabelTranslations? LabelTranslations = null)
+{
+    public bool SupportsChoiceOrder(SurveyFieldType type) =>
+        ChoiceOrderVersion is null ||
+        ChoiceOrderVersion == SurveyAttemptOrder.CurrentAlgorithmVersion &&
+        type is SurveyFieldType.SingleChoice or SurveyFieldType.MultipleChoice;
+}
 
 public sealed record SurveyField(
     string FieldKey,
@@ -48,6 +69,8 @@ public sealed record SurveyField(
         ArgumentException.ThrowIfNullOrWhiteSpace(FieldKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(Label);
         ArgumentNullException.ThrowIfNull(Options);
+        if (!HasValidLabelTranslations())
+            throw new ArgumentException("A translated question or option label must contain 1 to 1000 characters.");
         var isChoice = Type is SurveyFieldType.SingleChoice or SurveyFieldType.MultipleChoice;
         if (!Enum.IsDefined(Type) || isChoice != (Options.Count > 0)
             || Options.Any(option => string.IsNullOrWhiteSpace(option.OptionKey) || string.IsNullOrWhiteSpace(option.Label))
@@ -72,12 +95,19 @@ public sealed record SurveyField(
             || rule.MinLength < 0 || rule.MaxLength < 0 || rule.MinLength > rule.MaxLength
             || rule.Minimum > rule.Maximum || rule.Step <= 0 || rule.MinimumDate > rule.MaximumDate
             || rule.MinChoices < 0 || rule.MaxChoices <= 0 || rule.MinChoices > rule.MaxChoices
-            || rule.MinChoices > Options.Count || rule.MaxChoices > Options.Count
+            || rule.MinChoices > Options.Count || rule.MaxChoices > Options.Count || !rule.SupportsChoiceOrder(Type)
             || Type == SurveyFieldType.Scale && (rule.Minimum is null || rule.Maximum is null || rule.Step is null))
         {
             throw new ArgumentException("The field has invalid or inapplicable constraints.");
         }
     }
+
+    public bool HasValidLabelTranslations() => Constraints?.LabelTranslations?.IsValid() != false &&
+        Options.All(HasValidOptionLabelTranslations);
+
+    // Serialized input can contain a null element even when published options are declared non-null.
+    private static bool HasValidOptionLabelTranslations(SurveyOption? option) =>
+        option is not null && option.LabelTranslations?.IsValid() != false;
 
     private bool AcceptsText(string value) =>
         (!Required || !string.IsNullOrWhiteSpace(value))
@@ -149,6 +179,8 @@ internal static class SurveySchemaSnapshot
     internal static string WritePart<T>(T value) => JsonSerializer.Serialize(value, Options);
 }
 
+public sealed record PublishedSurveyComponentSnapshots(string Common, string Additional);
+
 public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
 {
     private PublishedSurveySchema()
@@ -173,6 +205,8 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
     public Guid TargetQuestionSetVersionId { get; private set; }
     public string VersionRef { get; private set; } = string.Empty;
     public string SchemaDigest { get; private set; } = string.Empty;
+    public string? BranchSnapshotJson { get; private set; }
+    public string? AppearanceSnapshotJson { get; private set; }
     public DateTimeOffset PublishedAtUtc { get; private set; }
     public IReadOnlyList<PublishedSurveySchemaField> Fields => _fields.AsReadOnly();
 
@@ -219,12 +253,110 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
             .. SurveySchemaSnapshot.ReadPart<SurveyField[]>(additionalSnapshotJson)
         ]);
 
+    internal void SetNewAppearance(PublishedSurveyAppearance appearance) =>
+        AppearanceSnapshotJson = appearance.WriteSnapshot();
+
+    internal FormFieldDefinition[] ReadSubmissionFields() =>
+        Fields.OrderBy(link => link.SortOrder).Select(link =>
+            link.FormFieldDefinition ?? throw new ArgumentException("The published fields are required.")).ToArray();
+
+    public SurveyBranchPathResult ValidateSubmissionAnswers(IReadOnlyDictionary<string, JsonElement> answers,
+        PublishedSurveyComponentSnapshots? components = null)
+    {
+        var fields = ReadSubmissionFields();
+        if (BranchSnapshotJson is not null && components is null)
+            throw new InvalidOperationException("Branch admission requires the pinned published component snapshots.");
+
+        var branches = components is null ? null
+            : ReadBranchSnapshot(components.Common, components.Additional, BranchSnapshotJson, SchemaDigest);
+        if (branches is not null)
+        {
+            branches.RequirePublishedFields(fields.Select(field => field.ToSurveyField()).ToArray());
+            return answers.Count == 0
+                ? new SurveyBranchPathResult([], SurveyBranchAnswerError.Empty)
+                : branches.ValidateAnswers(answers);
+        }
+
+        if (answers.Count == 0)
+            return new SurveyBranchPathResult([], SurveyBranchAnswerError.Empty);
+
+        var remaining = answers.ToDictionary(answer => answer.Key, answer => answer.Value, StringComparer.Ordinal);
+        var unmatchedCount = remaining.Count;
+        var reached = new List<string>();
+        foreach (var field in fields)
+        {
+            reached.Add(field.FieldKey);
+            if (remaining.Remove(field.FieldKey, out var value))
+            {
+                unmatchedCount--;
+                if (!field.ToSurveyField().Accepts(value))
+                    return new SurveyBranchPathResult(reached.AsReadOnly(), SurveyBranchAnswerError.Invalid, field.FieldKey);
+            }
+            else if (field.IsRequired)
+            {
+                return new SurveyBranchPathResult(reached.AsReadOnly(), SurveyBranchAnswerError.Required, field.FieldKey);
+            }
+        }
+
+        return new SurveyBranchPathResult(reached.AsReadOnly(),
+            unmatchedCount != 0 ? SurveyBranchAnswerError.OutsidePath : null);
+    }
+
+    public static PublishedSurveySchema AssembleInactiveBranch(
+        SurveyTarget target, FormVersion common, SurveyBranchPublication revision)
+    {
+        if (target.PublishedSchemaId != revision.PreviousSchemaId ||
+            target.VersionNo != revision.ExpectedTargetVersionNo || common.Id != revision.CommonVersionId)
+        {
+            throw new InvalidOperationException("The current survey publication has changed.");
+        }
+
+        var schema = Compose(target, common, revision.AdditionalVersion, revision.VersionRef,
+            revision.AdditionalVersion.PublishedAtUtc);
+        schema.BranchSnapshotJson = revision.Branches.Json;
+        schema.SchemaDigest = revision.SchemaDigest;
+        return schema;
+    }
+
     public static string ComputeDigest(string commonSnapshotJson, string additionalSnapshotJson)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData("AQ-SCHEMA-v1"u8);
         AppendSnapshot(hash, commonSnapshotJson);
         AppendSnapshot(hash, additionalSnapshotJson);
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    public static string ComputeDigest(string commonSnapshotJson, string additionalSnapshotJson, SurveyBranchSnapshot branches)
+    {
+        ArgumentNullException.ThrowIfNull(branches);
+        branches.RequirePublishedFields(ReadFields(commonSnapshotJson, additionalSnapshotJson));
+        return ComputeBranchDigest(commonSnapshotJson, additionalSnapshotJson, branches.Json);
+    }
+
+    /// <summary>Reconstructs trusted stored branch metadata after verifying the composed schema digest.</summary>
+    public static SurveyBranchSnapshot? ReadBranchSnapshot(string commonSnapshotJson, string additionalSnapshotJson,
+        string? branchSnapshotJson, string schemaDigest)
+    {
+        var branches = branchSnapshotJson is null ? null
+            : SurveyBranchSnapshot.Read(branchSnapshotJson, ReadFields(commonSnapshotJson, additionalSnapshotJson));
+        var expected = branches is null ? ComputeDigest(commonSnapshotJson, additionalSnapshotJson)
+            : ComputeBranchDigest(commonSnapshotJson, additionalSnapshotJson, branches.Json);
+        if (!string.Equals(expected, schemaDigest, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The published survey snapshot does not match its schema digest.");
+        }
+
+        return branches;
+    }
+
+    private static string ComputeBranchDigest(string commonSnapshotJson, string additionalSnapshotJson, string branchSnapshotJson)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData("AQ-SCHEMA-v2"u8);
+        AppendSnapshot(hash, commonSnapshotJson);
+        AppendSnapshot(hash, additionalSnapshotJson);
+        AppendSnapshot(hash, branchSnapshotJson);
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 

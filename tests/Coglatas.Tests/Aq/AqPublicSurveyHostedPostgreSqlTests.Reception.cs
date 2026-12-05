@@ -42,8 +42,10 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 clock.UtcNow = closing;
                 using (var closed = await SubmitAsync(guest, survey.TargetCode, "synthetic-at-close", body))
                     await AssertErrorAsync(closed, HttpStatusCode.Conflict, "InvalidStateTransition");
+                var beforeReplay = await CaptureReplayStateAsync(database, 2, survey.TargetId);
                 using (var replay = await SubmitAsync(guest, survey.TargetCode, firstKey, body))
                     Assert.Equal(firstReceipt, await ReadMinimalReceiptAsync(replay));
+                Assert.Equal(beforeReplay, await CaptureReplayStateAsync(database, 2, survey.TargetId));
 
                 clock.UtcNow = opening.AddHours(24);
                 using (var expired = await SubmitAsync(guest, survey.TargetCode, firstKey, body))

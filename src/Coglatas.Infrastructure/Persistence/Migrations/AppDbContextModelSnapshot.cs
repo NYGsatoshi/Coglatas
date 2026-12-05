@@ -3550,6 +3550,11 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("RespondentUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("ResponseCapacityAccounted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -3598,6 +3603,8 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.ToTable("form_submissions", null, t =>
                         {
                             t.HasCheckConstraint("CK_form_submissions_lock", "jsonb_typeof(\"FieldLockSnapshotJson\") = 'object'");
+
+                            t.HasCheckConstraint("CK_form_submissions_response_capacity_scope", "\"SurveyTargetId\" IS NOT NULL OR NOT \"ResponseCapacityAccounted\"");
 
                             t.HasCheckConstraint("CK_form_submissions_shape", "(\"SurveyTargetId\" IS NULL AND \"PublishedSurveySchemaId\" IS NULL) OR\n(\"SurveyTargetId\" IS NOT NULL AND \"PublishedSurveySchemaId\" IS NOT NULL AND \"RespondentUserId\" IS NULL)");
                         });
@@ -5315,6 +5322,12 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AppearanceSnapshotJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("BranchSnapshotJson")
+                        .HasColumnType("text");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -5368,6 +5381,10 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
 
                     b.ToTable("published_survey_schemas", null, t =>
                         {
+                            t.HasCheckConstraint("CK_published_survey_schemas_appearance_bytes", " \"AppearanceSnapshotJson\" IS NULL OR octet_length(\"AppearanceSnapshotJson\") BETWEEN 1 AND 8192 ");
+
+                            t.HasCheckConstraint("CK_published_survey_schemas_branch_bytes", " \"BranchSnapshotJson\" IS NULL OR octet_length(\"BranchSnapshotJson\") BETWEEN 1 AND 65536 ");
+
                             t.HasCheckConstraint("CK_published_survey_schemas_digest", "\"SchemaDigest\" ~ '^[0-9a-f]{64}$'");
                         });
                 });
@@ -6264,6 +6281,9 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<long>("AcceptedResponseCount")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -6278,6 +6298,12 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
 
                     b.Property<bool>("IsPublished")
                         .HasColumnType("boolean");
+
+                    b.Property<bool>("ResponseCapacityHistoryReconciled")
+                        .HasColumnType("boolean");
+
+                    b.Property<long?>("ResponseLimit")
+                        .HasColumnType("bigint");
 
                     b.Property<Guid?>("RetentionPolicyId")
                         .HasColumnType("uuid");
@@ -6300,7 +6326,10 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("FormDefinitionId", "TenantId");
 
-                    b.ToTable("survey_campaigns", (string)null);
+                    b.ToTable("survey_campaigns", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_survey_campaigns_response_capacity", "\"AcceptedResponseCount\" >= 0 AND\n(\"ResponseLimit\" IS NULL OR (\"ResponseLimit\" >= 0 AND \"ResponseLimit\" <= 9007199254740991 AND \"ResponseCapacityHistoryReconciled\"))");
+                        });
                 });
 
             modelBuilder.Entity("Coglatas.Domain.Entities.SurveyFeedbackExportGrant", b =>
@@ -6502,6 +6531,51 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Coglatas.Domain.Entities.SurveyQuestionDraft", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ArchivedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("FormDefinitionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("QuestionsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("SurveyTargetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("FormDefinitionId", "TenantId")
+                        .IsUnique()
+                        .HasFilter("\"FormDefinitionId\" IS NOT NULL AND \"ArchivedAtUtc\" IS NULL");
+
+                    b.HasIndex("SurveyTargetId", "TenantId")
+                        .IsUnique()
+                        .HasFilter("\"SurveyTargetId\" IS NOT NULL AND \"ArchivedAtUtc\" IS NULL");
+
+                    b.ToTable("survey_question_drafts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_survey_question_drafts_owner", "num_nonnulls(\"FormDefinitionId\", \"SurveyTargetId\") = 1");
+
+                            t.HasCheckConstraint("CK_survey_question_drafts_revision", "\"Revision\" >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Coglatas.Domain.Entities.SurveyRespondentIdentity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6552,6 +6626,9 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<long>("AcceptedResponseCount")
+                        .HasColumnType("bigint");
+
                     b.Property<Guid>("CampaignId")
                         .HasColumnType("uuid");
 
@@ -6580,6 +6657,18 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("PublishedSchemaId")
                         .HasColumnType("uuid");
+
+                    b.Property<bool>("ReceptionStopped")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("RequiresConfirmation")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ResponseCapacityHistoryReconciled")
+                        .HasColumnType("boolean");
+
+                    b.Property<long?>("ResponseLimit")
+                        .HasColumnType("bigint");
 
                     b.Property<bool>("ResultsStopped")
                         .HasColumnType("boolean");
@@ -6615,6 +6704,8 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
 
                     b.ToTable("survey_targets", null, t =>
                         {
+                            t.HasCheckConstraint("CK_survey_targets_response_capacity", "\"AcceptedResponseCount\" >= 0 AND\n(\"ResponseLimit\" IS NULL OR (\"ResponseLimit\" >= 0 AND \"ResponseLimit\" <= 9007199254740991 AND \"ResponseCapacityHistoryReconciled\"))");
+
                             t.HasCheckConstraint("CK_survey_targets_window", "\"StartsAtUtc\" IS NULL OR \"EndsAtUtc\" IS NULL OR \"StartsAtUtc\" < \"EndsAtUtc\"");
                         });
                 });
@@ -10301,6 +10392,21 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.HasOne("Coglatas.Domain.Entities.ActivityEvent", null)
                         .WithMany()
                         .HasForeignKey("EventId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Coglatas.Domain.Entities.SurveyTarget", null)
+                        .WithMany()
+                        .HasForeignKey("SurveyTargetId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Coglatas.Domain.Entities.SurveyQuestionDraft", b =>
+                {
+                    b.HasOne("Coglatas.Domain.Entities.FormDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("FormDefinitionId", "TenantId")
                         .HasPrincipalKey("Id", "TenantId")
                         .OnDelete(DeleteBehavior.Restrict);
 
