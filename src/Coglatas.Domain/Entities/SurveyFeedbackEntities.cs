@@ -187,6 +187,18 @@ public sealed class FeedbackReportCase : AuditableEntity, ITenantEntity
     public Guid? DisposedByUserId { get; private set; }
     public DateTimeOffset? DisposedAtUtc { get; private set; }
     public string? DispositionReason { get; private set; }
+    public Guid? FollowUpTaskId { get; private set; }
+
+    public void LinkFollowUpTask(Guid taskId, long expectedVersionNo)
+    {
+        if (VersionNo != expectedVersionNo || Status != FeedbackReportStatus.Open || FollowUpTaskId.HasValue)
+        {
+            throw new InvalidOperationException("The report cannot accept a follow-up Task.");
+        }
+
+        FollowUpTaskId = taskId;
+        VersionNo++;
+    }
 
     public void Dispose(bool dismiss, Guid actorId, string reason, long expectedVersionNo, DateTimeOffset utcNow)
     {

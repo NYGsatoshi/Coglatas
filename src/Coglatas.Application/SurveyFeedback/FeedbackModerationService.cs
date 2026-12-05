@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Projects;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 
@@ -12,7 +13,9 @@ public sealed class FeedbackModerationService(
     IAuditLogger audit,
     ISurveyFeedbackInvalidation invalidation,
     ISurveyFeedbackCursor cursors,
-    IClock clock)
+    IClock clock,
+    IProjectService projects,
+    ITaskAuthorizationService taskAuthorization)
 {
     public Task<Result<FeedbackReportDto>> ReportAsync(Guid answerId, string? reason, CancellationToken cancellationToken) =>
         repository.InWriteTransactionAsync(async token =>
@@ -163,10 +166,77 @@ public sealed class FeedbackModerationService(
         }
 
         var answer = await repository.FindAnswerAsync(actor.TenantId, report.FormSubmissionValueId, cancellationToken);
+        var projectId = access!.Scope.ProjectId;
+        var followUpTask = await ReadFollowUpTaskAsync(report, projectId, cancellationToken);
+        var canCreateFollowUpTask = report is { Status: FeedbackReportStatus.Open, FollowUpTaskId: null } &&
+            await taskAuthorization.CanCreateTask(actor.UserId, projectId, cancellationToken);
         return Result<FeedbackReportDetail>.Success(new FeedbackReportDetail(ToDto(report), report.PresentationId,
             report.Reason, report.CreatedAt, answer is null ? null : answer.IsHidden ? "hidden" : "visible",
-            report.DispositionReason, report.DisposedAtUtc));
+            report.DispositionReason, report.DisposedAtUtc, canCreateFollowUpTask ? true : null, followUpTask));
     }
+
+    public Task<Result<FeedbackFollowUpTaskResult>> CreateFollowUpTaskAsync(Guid reportId, long expectedVersionNo,
+        CancellationToken cancellationToken) =>
+        repository.InWriteTransactionAsync(async token =>
+        {
+            var actor = await authorization.ReadActorAsync(token);
+            if (actor is null)
+            {
+                return SurveyFeedbackService.AuthenticationRequired<FeedbackFollowUpTaskResult>();
+            }
+
+            var report = await repository.GetReportAsync(actor.TenantId, reportId, token);
+            var access = report is null ? null : await authorization.ReadAccessAsync(actor, report.PresentationId, token);
+            if (report is null || !await CanModerateAsync(actor, access, token))
+            {
+                return SurveyFeedbackService.NotFound<FeedbackFollowUpTaskResult>();
+            }
+
+            var scope = access!.Scope;
+            var projectId = scope.ProjectId;
+            if (!await taskAuthorization.CanCreateTask(actor.UserId, projectId, token))
+            {
+                return Result<FeedbackFollowUpTaskResult>.Failure(
+                    new ApplicationErrorDetail("CapabilityDenied", "You are not allowed to create Tasks in this Project."));
+            }
+
+            if (expectedVersionNo <= 0)
+            {
+                return SurveyFeedbackService.Invalid<FeedbackFollowUpTaskResult>();
+            }
+
+            if (report.FollowUpTaskId.HasValue)
+            {
+                var existing = await ReadFollowUpTaskAsync(report, projectId, token);
+                return existing is null
+                    ? SurveyFeedbackService.NotFound<FeedbackFollowUpTaskResult>()
+                    : Result<FeedbackFollowUpTaskResult>.Success(new(ToDto(report), existing));
+            }
+
+            if (report.VersionNo != expectedVersionNo)
+            {
+                return Conflict<FeedbackFollowUpTaskResult>("RowVersionConflict");
+            }
+
+            if (report.Status != FeedbackReportStatus.Open)
+            {
+                return Conflict<FeedbackFollowUpTaskResult>("InvalidStateTransition");
+            }
+
+            var created = await projects.CreateTaskAsync(projectId,
+                new CreateTaskItemRequest(null, "Review reported feedback", null, TaskPriority.Medium, null, null), token);
+            if (created.Value is not { } task)
+            {
+                return Conflict<FeedbackFollowUpTaskResult>("InvalidStateTransition");
+            }
+
+            report.LinkFollowUpTask(task.Id, expectedVersionNo);
+            await audit.LogAsync(new AuditLogEntry(actor.UserId, "Feedback.ReportFollowUpTaskCreated",
+                nameof(FeedbackReportCase), report.Id, WorkspaceId: scope.WorkspaceId, ProjectId: projectId,
+                Metadata: new Dictionary<string, object?> { ["taskId"] = task.Id }, TenantId: actor.TenantId), token);
+            await invalidation.InvalidateAsync(actor.TenantId, report.PresentationId, token);
+            return Result<FeedbackFollowUpTaskResult>.Success(new(ToDto(report), new(projectId, task.Id)));
+        }, cancellationToken, "RowVersionConflict");
 
     public Task<Result<FeedbackReportDto>> ResolveAsync(Guid reportId, string resolution, string? reason,
         long expectedVersionNo, CancellationToken cancellationToken) =>
@@ -322,6 +392,18 @@ public sealed class FeedbackModerationService(
             readState.IsRead = read;
             return Result<FeedbackReaderState>.Success(new FeedbackReaderState(read, observedRevision));
         }, cancellationToken);
+
+    private async Task<FeedbackFollowUpTaskReference?> ReadFollowUpTaskAsync(FeedbackReportCase report, Guid projectId,
+        CancellationToken cancellationToken)
+    {
+        if (report.FollowUpTaskId is not { } taskId)
+        {
+            return null;
+        }
+
+        var task = await projects.GetTaskAsync(taskId, cancellationToken);
+        return task.Value?.ProjectId == projectId ? new(projectId, taskId) : null;
+    }
 
     private async Task<bool> CanModerateAsync(FeedbackActor actor, PresentationFeedbackAccess? access,
         CancellationToken cancellationToken) =>

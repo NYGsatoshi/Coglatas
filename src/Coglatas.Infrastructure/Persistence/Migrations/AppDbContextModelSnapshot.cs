@@ -2520,6 +2520,9 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<Guid?>("FollowUpTaskId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("FormSubmissionValueId")
                         .HasColumnType("uuid");
 
@@ -2550,6 +2553,8 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedAt");
+
+                    b.HasIndex("FollowUpTaskId");
 
                     b.HasIndex("TenantId");
 
@@ -9269,6 +9274,11 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Coglatas.Domain.Entities.FeedbackReportCase", b =>
                 {
+                    b.HasOne("Coglatas.Domain.Entities.TaskItem", null)
+                        .WithMany()
+                        .HasForeignKey("FollowUpTaskId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Coglatas.Domain.Entities.FormSubmissionValue", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "FormSubmissionValueId")

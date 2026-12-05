@@ -56,7 +56,8 @@ public sealed class AqResponseOpenApiTests
         AssertOptionalFields(schemas, "FeedbackInvitationApprovalRow", "invitation", "inviterLabel", "recipientLabel");
         AssertOptionalFields(schemas, "FeedbackInvitationSummary", "status", "expiresAt");
         AssertOptionalFields(schemas, "FeedbackInvitationDto", "status", "expiresAt");
-        AssertOptionalFields(schemas, "FeedbackReportDetail", "reason", "visibility", "dispositionReason", "disposedAtUtc");
+        AssertOptionalFields(schemas, "FeedbackReportDetail", "reason",
+            "visibility", "dispositionReason", "disposedAtUtc", "canCreateFollowUpTask", "followUpTask");
         AssertOptionalFields(schemas, "FeedbackAnswer", "visibility", "value", "visibilityVersionNo", "label", "choiceLabels");
         AssertOptionalFields(schemas, "FeedbackQuestionSummary", "denominator", "distribution", "mean", "labels");
         AssertOptionalFields(schemas, "FeedbackOptionCount", "optionKey", "labels");
@@ -65,6 +66,17 @@ public sealed class AqResponseOpenApiTests
             .GetProperty("required").EnumerateArray().Select(name => name.GetString()).Order(StringComparer.Ordinal));
         Assert.Equal(["readerState", "submission"], schemas.GetProperty("FeedbackInboxRow")
             .GetProperty("required").EnumerateArray().Select(name => name.GetString()).Order(StringComparer.Ordinal));
+
+        var followUp = document.RootElement.GetProperty("paths")
+            .GetProperty("/api/v1/core/feedback/reports/{id}/follow-up-task").GetProperty("post");
+        var followUpRequest = followUp.GetProperty("requestBody").GetProperty("content")
+            .GetProperty("application/json").GetProperty("schema");
+        if (followUpRequest.TryGetProperty("$ref", out var followUpRequestRef))
+            followUpRequest = schemas.GetProperty(followUpRequestRef.GetString()!.Split('/')[^1]);
+        Assert.Equal("expectedVersionNo", Assert.Single(followUpRequest.GetProperty("required")
+            .EnumerateArray()).GetString());
+        Assert.True(followUp.GetProperty("responses").GetProperty("200").GetProperty("content")
+            .TryGetProperty("application/json", out _));
 
         const string targetReportCountPath =
             "/api/v1/core/presentations/{presentationId}/survey-targets/{targetId}/feedback-report-count";

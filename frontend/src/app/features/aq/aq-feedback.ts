@@ -13,6 +13,7 @@ import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 
 type Relation = 'own' | 'assigned' | 'granted' | 'managed';
+type ActionMessage = string | { exportStatus: AqFeedbackExportStatus } | { followUpTaskCreated: true };
 interface ActionCapabilities {
   report: boolean;
   invite: boolean;
@@ -49,6 +50,21 @@ interface ReportQueueEntry {
   report: { reportId: string; state: 'open' | 'resolved' | 'dismissed'; versionNo: number };
   openedAtUtc: string;
 }
+interface FollowUpTaskReference { projectId: string; taskId: string }
+interface ReportDetail {
+  report: ReportQueueEntry['report'];
+  reason: string;
+  canCreateFollowUpTask?: boolean;
+  followUpTask?: FollowUpTaskReference;
+}
+interface FollowUpTaskResult {
+  report: ReportQueueEntry['report'];
+  followUpTask: FollowUpTaskReference;
+}
+const FOLLOW_UP_COPY = {
+  ja: { create: 'タスクを作成', open: 'タスクを開く', created: 'フォローアップのタスクを作成しました。' },
+  en: { create: 'Create follow-up Task', open: 'Open follow-up Task', created: 'Follow-up Task created.' },
+};
 interface Recipient { recipientRef: string; label: string }
 interface ExportRequest { exportRequestId: string }
 type ExportFormat = 'csv' | 'json' | 'xlsx' | 'pdf';
@@ -403,6 +419,15 @@ export class AqFeedbackHome {
           }
           @if (reportUnderReview(); as entry) {
             <p class="aq-panel">{{ reportOriginalReason() }}</p>
+            @if (followUpTask(); as task) {
+              <a [attr.lang]="i18n.localeTag()" [routerLink]="['/projects', task.projectId, 'tasks', task.taskId]">
+                {{ followUpCopy.open }}
+              </a>
+            } @else if (canCreateFollowUpTask()) {
+              <button type="button" [attr.lang]="i18n.localeTag()" [disabled]="actionBusy()" (click)="createFollowUpTask(entry)">
+                {{ followUpCopy.create }}
+              </button>
+            }
             <form class="aq-panel" (submit)="resolveReport($event, entry)">
               <label>処理の理由 <textarea required [value]="resolutionReason()" (input)="resolutionReason.set($any($event.target).value)"></textarea></label>
               <label>処理結果
@@ -467,6 +492,7 @@ export class AqFeedbackDetail {
   private readonly destroyRef = inject(DestroyRef);
   protected readonly i18n = inject(I18nService);
   protected readonly copy = AQ_WORKSPACE_COPY;
+  protected get followUpCopy() { return FOLLOW_UP_COPY[this.i18n.locale()]; }
   protected get exportCopy() { return AQ_FEEDBACK_EXPORT_COPY[this.i18n.locale()]; }
   protected readonly display = displayFeedbackAnswer;
   protected readonly summary = signal<Summary | null>(null);
@@ -493,6 +519,8 @@ export class AqFeedbackDetail {
   private reportQueueGeneration = 0;
   protected readonly reportUnderReview = signal<ReportQueueEntry | null>(null);
   protected readonly reportOriginalReason = signal('');
+  protected readonly canCreateFollowUpTask = signal(false);
+  protected readonly followUpTask = signal<FollowUpTaskReference | null>(null);
   protected readonly resolutionReason = signal('');
   protected readonly resolution = signal<'resolve' | 'dismiss'>('resolve');
   protected readonly reason = signal('');
@@ -500,11 +528,12 @@ export class AqFeedbackDetail {
   protected readonly noteKind = signal('private-notes');
   protected readonly actionBusy = signal(false);
   protected readonly actionFailed = signal(false);
-  private readonly actionResult = signal<string | { exportStatus: AqFeedbackExportStatus }>('');
+  private readonly actionResult = signal<ActionMessage>('');
   protected readonly actionMessage = computed(() => {
     const result = this.actionResult();
     if (typeof result === 'string') return result ? { text: result, language: 'ja' } : null;
-    return { text: this.exportCopy.status[result.exportStatus], language: this.i18n.localeTag() };
+    const text = 'exportStatus' in result ? this.exportCopy.status[result.exportStatus] : this.followUpCopy.created;
+    return { text, language: this.i18n.localeTag() };
   });
   protected readonly exportId = signal('');
   private generation = 0;
@@ -521,7 +550,11 @@ export class AqFeedbackDetail {
       this.exportId.set('');
       this.load();
     });
-    bindFeedbackRefresh(() => this.load(), () => this.id);
+    bindFeedbackRefresh(
+      () => this.load(undefined, { restoreReport: this.reportUnderReview() }),
+      () => this.id,
+      () => this.load(),
+    );
   }
 
   protected filterQuestion(fieldKey: string): void {
@@ -531,7 +564,11 @@ export class AqFeedbackDetail {
     this.load(undefined, { keepSummary: true });
   }
 
-  protected load(cursor?: string, { keepSummary = false, revalidatingModeration = false } = {}): void {
+  protected load(cursor?: string, { keepSummary = false, revalidatingModeration = false, restoreReport }: {
+    keepSummary?: boolean;
+    revalidatingModeration?: boolean;
+    restoreReport?: ReportQueueEntry | null;
+  } = {}): void {
     if (!this.id || (cursor && this.actionBusy())) return;
     const generation = ++this.generation;
     const path = 'presentations/' + aqSegment(this.id);
@@ -565,7 +602,10 @@ export class AqFeedbackDetail {
           this.loading.set(false);
           if (!cursor) {
             this.loadActions(generation);
-            if (!revalidatingModeration) this.loadReportQueue();
+            if (!revalidatingModeration) {
+              this.loadReportQueue();
+              if (restoreReport && this.generation === generation) this.reviewReport(restoreReport);
+            }
           }
         },
         error: () => {
@@ -657,7 +697,7 @@ export class AqFeedbackDetail {
 
   protected reviewReport(entry: ReportQueueEntry): void {
     const generation = this.reportQueueGeneration;
-    this.perform(this.api.read<{ report: ReportQueueEntry['report']; reason: string }>(
+    this.perform(this.api.read<ReportDetail>(
       'feedback/reports/' + aqSegment(entry.report.reportId)),
       '通報の内容を表示しています。', detail => {
         if (generation !== this.reportQueueGeneration) return;
@@ -670,7 +710,22 @@ export class AqFeedbackDetail {
           this.resolution.set('resolve');
         }
         this.reportOriginalReason.set(detail.reason);
+        this.canCreateFollowUpTask.set(detail.canCreateFollowUpTask === true);
+        this.followUpTask.set(detail.followUpTask ?? null);
         this.reportUnderReview.set({ ...entry, report: detail.report });
+      }, this.handleModerationError);
+  }
+
+  protected createFollowUpTask(entry: ReportQueueEntry): void {
+    if (!this.canCreateFollowUpTask() || entry.report.state !== 'open') return;
+    const generation = this.reportQueueGeneration;
+    this.perform(this.api.command<FollowUpTaskResult>(
+      'POST', 'feedback/reports/' + aqSegment(entry.report.reportId) + '/follow-up-task',
+      { expectedVersionNo: entry.report.versionNo }), { followUpTaskCreated: true }, result => {
+        if (generation !== this.reportQueueGeneration) return;
+        this.reportUnderReview.set({ ...entry, report: result.report });
+        this.canCreateFollowUpTask.set(false);
+        this.followUpTask.set(result.followUpTask);
       }, this.handleModerationError);
   }
 
@@ -736,7 +791,7 @@ export class AqFeedbackDetail {
     return 'presentations/' + aqSegment(this.id);
   }
 
-  private perform<T>(operation: Observable<T>, message: string | { exportStatus: AqFeedbackExportStatus }, done: (data: T) => void,
+  private perform<T>(operation: Observable<T>, message: ActionMessage, done: (data: T) => void,
     onError?: (error: unknown) => void): void {
     if (this.actionBusy()) return;
     const generation = this.generation;
@@ -811,6 +866,8 @@ export class AqFeedbackDetail {
     this.hiddenAnswer.set(null);
     this.reportUnderReview.set(null);
     this.reportOriginalReason.set('');
+    this.canCreateFollowUpTask.set(false);
+    this.followUpTask.set(null);
     this.resolutionReason.set('');
     this.resolution.set('resolve');
   }

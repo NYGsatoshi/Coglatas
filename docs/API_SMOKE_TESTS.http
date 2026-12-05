@@ -243,3 +243,16 @@ X-Tenant-Slug: {{tenantSlug}}
 ### Platform audit logs
 GET {{baseUrl}}/api/platform/audit-logs?page=1&pageSize=20
 Cookie: {{authCookie}}
+
+
+### Create a follow-up Task for an open synthetic feedback report
+# Replace the report UUID and expected version using the report detail.
+POST {{baseUrl}}/api/v1/core/feedback/reports/00000000-0000-0000-0000-000000000020/follow-up-task
+Cookie: {{authCookie}}
+X-Tenant-Slug: {{tenantSlug}}
+X-CSRF-Token: <paste-csrf-token-here>
+Content-Type: application/json
+
+{
+  "expectedVersionNo": 1
+}

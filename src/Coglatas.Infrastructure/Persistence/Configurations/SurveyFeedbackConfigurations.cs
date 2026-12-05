@@ -65,6 +65,8 @@ public sealed class FeedbackReportCaseConfiguration : IEntityTypeConfiguration<F
         builder.Property(report => report.VersionNo).IsConcurrencyToken();
         builder.Property(report => report.Reason).HasMaxLength(1000);
         builder.Property(report => report.DispositionReason).HasMaxLength(1000);
+        builder.HasOne<TaskItem>().WithMany().HasForeignKey(report => report.FollowUpTaskId)
+            .OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(report => new { report.TenantId, report.PresentationId, report.Status });
         builder.HasOne<FormSubmissionValue>().WithMany()
             .HasForeignKey(report => new { report.TenantId, report.FormSubmissionValueId })

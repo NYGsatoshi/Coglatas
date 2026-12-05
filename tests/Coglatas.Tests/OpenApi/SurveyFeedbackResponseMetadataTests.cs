@@ -27,6 +27,8 @@ public sealed class SurveyFeedbackResponseMetadataTests
         StatusCodes.Status200OK, typeof(ApiSuccessEnvelope<FeedbackInvitationDto>))]
     [InlineData(typeof(FeedbackModerationController), nameof(FeedbackModerationController.Report),
         StatusCodes.Status201Created, typeof(ApiSuccessEnvelope<FeedbackReportDto>))]
+    [InlineData(typeof(FeedbackModerationController), nameof(FeedbackModerationController.CreateFollowUpTask),
+        StatusCodes.Status200OK, typeof(ApiSuccessEnvelope<FeedbackFollowUpTaskResult>))]
     [InlineData(typeof(FeedbackModerationController), nameof(FeedbackModerationController.Void),
         StatusCodes.Status200OK, typeof(ApiSuccessEnvelope<FeedbackSubmissionDto>))]
     [InlineData(typeof(FeedbackCsvController), nameof(FeedbackCsvController.Create),
