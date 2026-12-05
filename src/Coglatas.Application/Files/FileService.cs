@@ -33,6 +33,8 @@ public sealed class FileService(
     , IFileObjectService
 {
     private static readonly TimeSpan FileDownloadGrantLifetime = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan ExpiredGrantRetention = TimeSpan.FromHours(1);
+    private const int ExpiredGrantCleanupBatchSize = 100;
     private const int MaxFileListPageSize = 100;
     private const int MaxGrantPurposeLength = 200;
 
@@ -408,6 +410,12 @@ public sealed class FileService(
             ExpiresAt = clock.UtcNow.Add(FileDownloadGrantLifetime)
         };
 
+        // Expired grants can no longer be redeemed; remove a bounded batch in the
+        // same unit of work so issuance cannot grow the table without limit.
+        await downloadGrants.DeleteExpiredAsync(
+            clock.UtcNow.Subtract(ExpiredGrantRetention),
+            ExpiredGrantCleanupBatchSize,
+            cancellationToken);
         await downloadGrants.AddAsync(grant, cancellationToken);
         await auditLogger.LogAsync(new AuditLogEntry(
             userId,
