@@ -15,6 +15,11 @@ const ja = {
   choiceDistributionOption: '選択肢',
   choiceDistributionCount: '選択した回答数',
   numericValue: '値',
+  numericHistogram: 'ヒストグラム',
+  numericRange: '値の範囲',
+  numericRangeCount: '範囲ごとの回答数',
+  histogramRange: (start: string, end: string, inclusive: boolean) =>
+    `${start} 以上 ${end} ${inclusive ? '以下' : '未満'}`,
   unavailableQuestionLabel: '質問名を確認できません',
   unavailableChoiceLabel: '選択肢名を確認できません',
   responseCount: (count: number) => `${count}件`,
@@ -37,6 +42,11 @@ const en: typeof ja = {
   choiceDistributionOption: 'Choice',
   choiceDistributionCount: 'Responses selecting this choice',
   numericValue: 'Value',
+  numericHistogram: 'Histogram',
+  numericRange: 'Value range',
+  numericRangeCount: 'Responses per range',
+  histogramRange: (start, end, inclusive) =>
+    `${start} or more, ${inclusive ? 'up to and including' : 'below'} ${end}`,
   unavailableQuestionLabel: 'Question label unavailable',
   unavailableChoiceLabel: 'Choice label unavailable',
   responseCount: count => count === 1 ? '1 response' : `${count} responses`,

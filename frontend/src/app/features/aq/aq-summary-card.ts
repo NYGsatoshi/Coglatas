@@ -101,6 +101,33 @@ export interface QuestionSummary {
           </table>
         </details>
       }
+      @if (numericHistogram(); as bins) {
+        <details class="aq-histogram">
+          <summary>{{ copy.numericHistogram }}</summary>
+          <table>
+            <caption>{{ questionLabel }} · {{ copy.numericHistogram }}</caption>
+            <thead><tr>
+              <th scope="col">{{ copy.numericRange }}</th>
+              <th scope="col">{{ copy.numericRangeCount }}
+                <span class="aq-frequency-axis">
+                  <span>0</span><span>{{ copy.responseCount(question().denominator) }}</span>
+                </span>
+              </th>
+            </tr></thead>
+            <tbody>
+              @for (bin of bins; track bin.start) {
+                <tr>
+                  <th scope="row">{{ copy.histogramRange(bin.start, bin.end, $last) }}</th>
+                  <td>{{ bin.responses }}
+                    <meter aria-hidden="true" min="0" [attr.max]="question().denominator"
+                      [attr.value]="bin.responses"></meter>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </details>
+      }
     }
     @if (question().distribution; as distribution) {
       @if (distribution.length) {
@@ -145,7 +172,7 @@ export interface QuestionSummary {
     .aq-box-axis span:only-child { margin-inline: auto; }
     caption { text-align: start; font-weight: 600; }
     .aq-frequency-axis { display: flex; justify-content: space-between; gap: .5rem; font-weight: normal; }
-    .aq-frequency-count meter { min-inline-size: 4rem; }
+    .aq-frequency-count meter, .aq-histogram meter { min-inline-size: 4rem; }
     .aq-choice-distribution { inline-size: 100%; }
     .aq-choice-distribution td { inline-size: 40%; }
     meter { display: block; inline-size: 100%; block-size: 1rem;
@@ -179,6 +206,46 @@ export class AqQuestionSummaryCard {
     };
   });
 
+  protected readonly numericHistogram = computed(() => {
+    const { denominator, statistics } = this.question();
+    // The exact-frequency table already gives a clearer view for a few distinct values.
+    if (!statistics || statistics.frequencies.length < 4 ||
+        !Number.isSafeInteger(denominator) || denominator <= 0) return null;
+
+    const frequencies: { value: bigint; responses: number }[] = [];
+    let total = 0;
+    let previous: bigint | null = null;
+    for (const item of statistics.frequencies) {
+      const value = scaledSummaryDecimal(item.value);
+      if (value === null || (previous !== null && value <= previous) ||
+          !this.canShowBar(item.responses, denominator) || item.responses === 0 ||
+          item.responses > denominator - total) return null;
+
+      frequencies.push({ value, responses: item.responses });
+      total += item.responses;
+      previous = value;
+    }
+    // Do not derive bins or their boundaries from a partial frequency release.
+    if (total !== denominator) return null;
+
+    const start = frequencies[0].value;
+    const range = frequencies[frequencies.length - 1].value - start;
+    const count = Math.min(frequencies.length, 8);
+    if (range < BigInt(count)) return null;
+
+    const size = BigInt(count);
+    // Round internal edges up to the next server decimal unit. The final edge includes the maximum.
+    const edge = (index: number) => formatSummaryDecimal(start + (range * BigInt(index) + size - 1n) / size);
+    const bins = Array.from({ length: count }, (_, index) => ({
+      start: edge(index), end: edge(index + 1), responses: 0,
+    }));
+    for (const { value, responses } of frequencies) {
+      const index = Math.min(Number((value - start) * size / range), count - 1);
+      bins[index].responses += responses;
+    }
+    return bins;
+  });
+
   protected canShowBar(count: number, denominator: number): boolean {
     return Number.isSafeInteger(count) && Number.isSafeInteger(denominator) &&
       denominator > 0 && count >= 0 && count <= denominator;
@@ -195,4 +262,17 @@ function scaledSummaryDecimal(value: string): bigint | null {
   if (scale < 0 || decimalExponent > 28) return null;
 
   return BigInt(sign + whole + fraction) * 10n ** BigInt(scale);
+}
+
+function formatSummaryDecimal(value: bigint): string {
+  const sign = value < 0n ? '-' : '';
+  const digits = (value < 0n ? -value : value).toString().padStart(29, '0');
+  const decimalPoint = digits.length - 28;
+  let fractionEnd = digits.length;
+  while (fractionEnd > decimalPoint && digits[fractionEnd - 1] === '0') {
+    fractionEnd--;
+  }
+  const whole = digits.slice(0, decimalPoint);
+  const fraction = digits.slice(decimalPoint, fractionEnd);
+  return fraction ? sign + whole + '.' + fraction : sign + whole;
 }
