@@ -30,6 +30,7 @@ public static class HttpSecurityPolicy
     public const string AuthenticationMutationRateLimitPolicy = "auth-mutation";
     public const string TenantExportRateLimitPolicy = "tenant-export";
     public const string AdminRateLimitPolicy = "admin-security";
+    public const string FeedbackReportRateLimitPolicy = "feedback-report";
     public const string AuditDecisionRateLimitPolicy = "audit-decision";
 
     public static readonly TimeSpan AuthenticationCookieLifetime = TimeSpan.FromHours(8);
@@ -137,6 +138,7 @@ public static class HttpSecurityPolicy
         AddFixedWindowPolicy(options, AuthenticationMutationRateLimitPolicy, 20, TimeSpan.FromMinutes(1));
         AddFixedWindowPolicy(options, TenantExportRateLimitPolicy, 6, TimeSpan.FromMinutes(10));
         AddFixedWindowPolicy(options, AdminRateLimitPolicy, 120, TimeSpan.FromMinutes(1));
+        AddFixedWindowPolicy(options, FeedbackReportRateLimitPolicy, 20, TimeSpan.FromMinutes(1));
         // Each accepted audit decision change durably appends a decision row and an audit-log row.
         AddFixedWindowPolicy(options, AuditDecisionRateLimitPolicy, 20, TimeSpan.FromMinutes(1));
     }
