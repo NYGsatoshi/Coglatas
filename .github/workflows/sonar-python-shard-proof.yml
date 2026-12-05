@@ -6,6 +6,8 @@ on:
     paths:
       - ".github/workflows/sonar-python-shard-proof.yml"
       - "scripts/ci/*sonar-python-sharding.py"
+      - "scripts/ci/ci_safe_xml.py"
+      - "scripts/ci/*sonar-openapi-reproduction.py"
       - "scripts/ci/*sonar-scanner-identity-trial.py"
       - ".github/workflows/sonarcloud-ci.yml"
       - "scripts/ci/sonar-python.coveragerc"
@@ -28,7 +30,8 @@ jobs:
       github.repository_id == '1261244608' && github.repository_owner_id == '362703801' &&
       github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.repo.id == github.repository_id &&
       (github.base_ref == 'main' || startsWith(github.head_ref, 'ci/sonar-coverage-python-sharding-') ||
-        startsWith(github.head_ref, 'ci/sonar-coverage-sharding-compiler-handoff-'))
+        startsWith(github.head_ref, 'ci/sonar-coverage-sharding-compiler-handoff-') ||
+        startsWith(github.head_ref, 'ci/sonar-coverage-sharding-main-sync-'))
     strategy:
       fail-fast: false
       matrix:
@@ -121,8 +124,9 @@ jobs:
           mv -- "artifacts/sonar-python-shard-proof/sonar-python-shard-proof-baseline-$GITHUB_RUN_ATTEMPT" "$RUNNER_TEMP/sonar-python-baseline"
           python3 -B scripts/ci/verify-sonar-python-sharding.py compare --mode single-pass
           python3 -B - <<'PY'
-          import importlib.util, json, os
+          import importlib.util, json, os, sys
           from pathlib import Path
+          sys.path.insert(0, str(Path('scripts/ci').resolve()))
           spec = importlib.util.spec_from_file_location("proof", "scripts/ci/verify-sonar-python-sharding.py")
           module = importlib.util.module_from_spec(spec)
           spec.loader.exec_module(module)

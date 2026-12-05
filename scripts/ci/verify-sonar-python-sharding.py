@@ -15,6 +15,8 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
+from ci_safe_xml import parse_xml_file
+
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ".github/workflows/sonarcloud-ci.yml"
 CONTROL_LOOP = "scripts/ci/sonar-python-controls.sh"
@@ -226,7 +228,7 @@ def native_json(path: Path) -> dict:
 
 
 def native_xml(path: Path) -> bytes:
-    root = ET.parse(path).getroot()
+    root = parse_xml_file(path)
     if root.tag != "coverage" or not root.findall(".//class"):
         raise ValueError("Invalid native Python XML")
     # Only the coverage.py report generation timestamp is volatile.

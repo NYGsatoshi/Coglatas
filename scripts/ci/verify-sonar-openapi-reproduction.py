@@ -61,7 +61,8 @@ def write_fixture(folder: Path, count: int) -> Path:
     items = ET.SubElement(target, "ItemGroup")
     for index in range(count):
         name = FIXTURE_PREFIX + str(index + 1) + ".xml"
-        (folder / name).write_text("<AnalysisInput><Settings /></AnalysisInput>\n", encoding="utf-8")
+        with (folder / name).open("x", encoding="utf-8") as stream:
+            stream.write("<AnalysisInput><Settings /></AnalysisInput>\n")
         ET.SubElement(items, "AdditionalFiles", {
             "Include": "$(MSBuildThisFileDirectory)" + name,
         })
@@ -72,7 +73,8 @@ def write_fixture(folder: Path, count: int) -> Path:
         "Overwrite": "true",
     })
     path = folder / "probe.targets"
-    ET.ElementTree(project).write(path, encoding="utf-8", xml_declaration=True)
+    with path.open("xb") as stream:
+        ET.ElementTree(project).write(stream, encoding="utf-8", xml_declaration=True)
     return path
 
 

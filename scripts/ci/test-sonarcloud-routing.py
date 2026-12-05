@@ -275,6 +275,17 @@ class SonarCloudRoutingTests(unittest.TestCase):
                 self.assertNotIn("SONAR_TOKEN", proof)
                 self.assertNotIn("secrets.", proof)
 
+    def test_python_proof_routes_shared_xml_parser_and_staging_changes(self) -> None:
+        proof = (ROOT / ".github/workflows/sonar-python-shard-proof.yml").read_text(encoding="utf-8")
+        self.assertIn('      - "scripts/ci/ci_safe_xml.py"', proof)
+        self.assertIn('      - "scripts/ci/*sonar-openapi-reproduction.py"', proof)
+        self.assertIn("startsWith(github.head_ref, 'ci/sonar-coverage-sharding-main-sync-')", proof)
+        self.assertIn("sys.path.insert(0, str(Path('scripts/ci').resolve()))", proof)
+        verifier = (ROOT / "scripts/ci/verify-sonar-python-sharding.py").read_text(encoding="utf-8")
+        self.assertIn("from ci_safe_xml import parse_xml_file", verifier)
+        self.assertIn("root = parse_xml_file(path)", verifier)
+        self.assertNotIn("ET.parse(path)", verifier)
+
     def test_coverage_exclusions_are_limited_to_ci_test_code(self) -> None:
         properties = (ROOT / ".sonarcloud.properties").read_text(encoding="utf-8")
         settings = dict(
