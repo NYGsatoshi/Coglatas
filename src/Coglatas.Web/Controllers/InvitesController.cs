@@ -24,6 +24,22 @@ public sealed class InvitesController(IAuthService authService) : ControllerBase
             : InviteProblem(result.Error, "Invite validation failed.");
     }
 
+    // Preferred validation route: the bearer token is carried in the request body so that it is not
+    // recorded in URLs, browser history, or URL-based request logs.
+    [HttpPost("validate")]
+    [AllowAnonymous]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ValidateByBody(
+        [FromBody] ValidateInviteRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await authService.ValidateInviteAsync(request.Token, cancellationToken);
+        return result.IsSuccess
+            ? Ok(result.Value)
+            : InviteProblem(result.Error, "Invite validation failed.");
+    }
+
     // Accepting a valid invitation establishes the session, so authentication cannot be required beforehand.
     [HttpPost("accept")]
     [AllowAnonymous]
@@ -48,4 +64,10 @@ public sealed class InvitesController(IAuthService authService) : ControllerBase
             detail: string.IsNullOrWhiteSpace(detail) ? "Invite is invalid." : detail,
             statusCode: StatusCodes.Status404NotFound);
     }
+}
+
+public sealed record ValidateInviteRequest
+{
+    [Required, RegularExpression("^[a-f0-9]{64}$")]
+    public string Token { get; init; } = string.Empty;
 }

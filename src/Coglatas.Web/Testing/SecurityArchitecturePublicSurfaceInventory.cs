@@ -15,7 +15,7 @@ internal static class SecurityArchitecturePublicSurfaceInventory
     {
         ("/api/auth/login", "POST") => "PUBLIC_CREDENTIAL_EXCHANGE",
         ("/api/auth/register-by-invite", "POST") or ("/api/invites/accept", "POST") => "PUBLIC_INVITE_CREDENTIAL_EXCHANGE",
-        ("/api/invites/validate", "GET") => "PUBLIC_INVITE_TOKEN_VALIDATION",
+        ("/api/invites/validate", "GET" or "POST") => "PUBLIC_INVITE_TOKEN_VALIDATION",
         ("/api/auth/status", "GET") => "PUBLIC_AUTHENTICATION_STATUS",
         ("/api/security/csrf-token", "GET") => "PUBLIC_ANTIFORGERY_BOOTSTRAP",
         ("/api/v1/public/events/{code}/presentations", "GET") or
@@ -38,7 +38,7 @@ internal static class SecurityArchitecturePublicSurfaceInventory
     {
         ("/api/auth/login", "POST") => "AUTH_SERVICE_PASSWORD_AND_ACCOUNT_STATE",
         ("/api/auth/register-by-invite", "POST") or ("/api/invites/accept", "POST") or
-        ("/api/invites/validate", "GET") => "AUTH_SERVICE_CURRENT_HASHED_INVITE_SCOPE_AND_EXPIRY",
+        ("/api/invites/validate", "GET" or "POST") => "AUTH_SERVICE_CURRENT_HASHED_INVITE_SCOPE_AND_EXPIRY",
         ("/api/v1/public/events/{code}/presentations", "GET") or
         ("/api/v1/public/surveys/{code}", "GET") => "SURVEY_STORE_TYPED_CODE_CURRENT_PUBLICATION",
         ("/api/v1/public/surveys/{code}/submissions", "POST") => "SURVEY_STORE_TYPED_CODE_CURRENT_ADMISSION_AND_ANTIFORGERY",
