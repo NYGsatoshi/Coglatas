@@ -129,6 +129,11 @@ internal static class PostgreSqlMigrationTestDatabase
                 // EF/Npgsql returns the migration connection to its pool when the context is disposed.
                 // A template database must have no active pooled connections before CREATE DATABASE ... TEMPLATE.
                 ClearPool(templateConnectionString);
+                // xUnit v2 has no assembly fixture disposal hook. Register once, after successful migration.
+                // Capture only this process's exact generated database name, never sweep a shared server.
+                var adminConnectionString = source.ConnectionString;
+                AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+                    DropOwnedTemplateOnExit(adminConnectionString, templateDatabaseName);
             }
             catch
             {
@@ -144,6 +149,31 @@ internal static class PostgreSqlMigrationTestDatabase
         finally
         {
             MigratedTemplateGate.Release();
+        }
+    }
+
+    private static void DropOwnedTemplateOnExit(string adminConnectionString, string databaseName)
+    {
+        try
+        {
+            // Shutdown must not depend on the pool or on an unbounded async task.
+            var settings = new NpgsqlConnectionStringBuilder(adminConnectionString)
+            {
+                Pooling = false,
+                Timeout = 5,
+                CommandTimeout = 5
+            };
+            using var admin = new NpgsqlConnection(settings.ConnectionString);
+            admin.Open();
+            // Do not force-disconnect another session. Only the captured owned template is eligible.
+            using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{databaseName}\"", admin);
+            drop.ExecuteNonQuery();
+        }
+        catch (Exception)
+        {
+            // A forced termination or unavailable server cannot guarantee cleanup. The disposable
+            // CI service checks for surviving templates after the test host exits. Never log secrets.
+            Console.Error.WriteLine("Owned migrated PostgreSQL test template cleanup did not complete.");
         }
     }
 

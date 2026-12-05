@@ -5,6 +5,7 @@ on:
     paths:
       - 'tests/Coglatas.Tests/SecurityArchitecture/**'
       - 'tests/Coglatas.Tests/TestInfrastructure/**'
+      - 'tests/Coglatas.Tests/PostgreSql/PostgreSqlMigrationTestDatabase.cs'
       - 'scripts/ci/sec17_file_policy_execution.py'
       - 'scripts/ci/test_sec17_file_policy_execution.py'
       - 'scripts/ci/test_sec_arch_evidence.py'
@@ -92,6 +93,17 @@ jobs:
           --filter "FullyQualifiedName=Coglatas.Tests.SecurityArchitecture.SecurityArchitectureFilePolicyTransportTests.ActualWorkspaceFileSharingPolicyReauthorizesEstablishedAndFreshTransportAndReplay"
           --logger "trx;LogFileName=sec17-file-policy.trx"
           --results-directory artifacts/sec17-file-policy
+      - name: Require no migrated templates after test host exits
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          remaining="$(docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U coglatas_ci -d coglatas_ci -Atc "SELECT count(*) FROM pg_catalog.pg_database WHERE starts_with(datname, 'coglatas_test_template_')")"
+          if [[ "$remaining" != "0" ]]; then
+            echo "::error::A process-owned PostgreSQL test template survived test host exit"
+            exit 1
+          fi
       - name: Require exact native File policy execution and capture closed evidence
         if: always()
         run: >-
