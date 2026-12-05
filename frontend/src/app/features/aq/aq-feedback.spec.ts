@@ -119,6 +119,7 @@ describe('AQ historical answer labels', () => {
                 case 'feedback/inbox':
                   return of({
                     unreadCount: 1,
+                    unresolvedReportCount: 0,
                     items: [{ submission: answerRow, readerState: { observedRevision: 1, isRead: false } }],
                   });
                 default:
@@ -152,6 +153,51 @@ describe('AQ historical answer labels', () => {
     expect(paragraphs.filter(text => text.includes('選択肢名を確認できません'))).toHaveLength(2);
     if (path === '/inbox') {
       expect(harness.routeNativeElement!.textContent).not.toContain('Moderated question');
+    }
+  });
+
+  it('switches the review inbox locale without changing the response or read-state command', async () => {
+    const i18n = TestBed.inject(I18nService);
+    const original = i18n.locale();
+    try {
+      i18n.setLocale('en');
+      const harness = await RouterTestingHarness.create('/inbox');
+      const root = harness.routeNativeElement!;
+      const section = root.querySelector('section')!;
+      const text = () => section.textContent ?? '';
+      const readButton = () => section.querySelector<HTMLButtonElement>('li button')!;
+      expect(section.lang).toBe('en');
+      expect(text()).toContain('Review inbox');
+      expect(text()).toContain('Unread responses: 1');
+      expect(text()).toContain('Unresolved reports: 0');
+      expect(text()).toContain('Choice label unavailable');
+      expect(text()).toContain('Published option label');
+      expect([...section.querySelectorAll('li p')].map(row => row.textContent?.trim()))
+        .toEqual(expect.arrayContaining(['Yes', 'No']));
+      const time = section.querySelector('time')!;
+      expect(time.textContent).toBe(i18n.formatDateTime(answerRow.submittedAt, {
+        dateStyle: 'medium', timeStyle: 'medium',
+      }));
+      expect(readButton().textContent).toBe('Mark as read');
+
+      i18n.setLocale('ja');
+      harness.detectChanges();
+      expect(section.lang).toBe('ja');
+      expect(text()).toContain('レビュー受信箱');
+      expect(text()).toContain('Published option label');
+      expect(time.dateTime).toBe(answerRow.submittedAt);
+      expect(time.textContent).toBe(i18n.formatDateTime(answerRow.submittedAt, {
+        dateStyle: 'medium', timeStyle: 'medium',
+      }));
+      expect(readButton().textContent).toBe('既読にする');
+      expect(command).not.toHaveBeenCalled();
+      readButton().click();
+      expect(command).toHaveBeenCalledOnce();
+      expect(command).toHaveBeenCalledWith('PATCH', `feedback/submissions/${answerRow.id}/read-state`, {
+        isRead: true, observedRevision: 1,
+      });
+    } finally {
+      i18n.setLocale(original);
     }
   });
 

@@ -10,6 +10,7 @@ import { createCryptographicUuid, createLocalOpaqueId } from '../../core/securit
 import { AnswerValue, AqApi, Page, aqSegment } from './aq-api';
 import { AQ_FEEDBACK_EXPORT_COPY, type AqFeedbackExportStatus } from './aq-feedback-export-copy';
 import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
+import { AQ_FEEDBACK_INBOX_COPY } from './aq-feedback-inbox-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 
 type Relation = 'own' | 'assigned' | 'granted' | 'managed';
@@ -69,14 +70,14 @@ interface Comparison {
   };
 }
 
-function displayFeedbackAnswer(answer: FeedbackAnswer): string {
+function displayFeedbackAnswer(answer: FeedbackAnswer, copy = AQ_FEEDBACK_INBOX_COPY.ja): string {
   if (answer.choiceLabels) {
-    return answer.choiceLabels.map(label => label || AQ_WORKSPACE_COPY.unavailableChoiceLabel).join('、');
+    return answer.choiceLabels.map(label => label || copy.unavailableChoiceLabel).join(copy.choiceSeparator);
   }
   const value = answer.value;
   if (value === undefined || value === null) return '';
-  if (Array.isArray(value)) return AQ_WORKSPACE_COPY.unavailableChoiceLabel;
-  if (typeof value === 'boolean') return value ? 'はい' : 'いいえ';
+  if (Array.isArray(value)) return copy.unavailableChoiceLabel;
+  if (typeof value === 'boolean') return value ? copy.yes : copy.no;
   return String(value);
 }
 
@@ -860,47 +861,55 @@ interface InboxEntry {
 interface InboxPage extends Page<InboxEntry> { unreadCount: number; unresolvedReportCount?: number }
 
 @Component({
-  imports: [RouterLink, DatePipe],
+  imports: [RouterLink],
   styleUrl: './aq-page.css',
   template: `
-    <section lang="ja" class="aq-page">
-      <a routerLink="/aq/feedback">発表一覧へ</a>
-      <h1>レビュー受信箱</h1>
+    <section [attr.lang]="i18n.localeTag()" class="aq-page">
+      <a routerLink="/aq/feedback">{{ copy.presentations }}</a>
+      <h1>{{ copy.title }}</h1>
       <div class="aq-actions">
-        <label>既読状態
+        <label>{{ copy.readStatus }}
           <select (change)="readFilter.set($any($event.target).value); load()">
-            <option value="">すべて</option>
-            <option value="unread">未読</option>
-            <option value="read">既読</option>
+            <option value="">{{ copy.all }}</option>
+            <option value="unread">{{ copy.unread }}</option>
+            <option value="read">{{ copy.read }}</option>
           </select>
         </label>
-        <label>通報
+        <label>{{ copy.reports }}
           <select (change)="reportFilter.set($any($event.target).value); load()">
-            <option value="">すべて</option>
-            <option value="open">未解決</option>
-            <option value="resolved">解決済み</option>
+            <option value="">{{ copy.all }}</option>
+            <option value="open">{{ copy.open }}</option>
+            <option value="resolved">{{ copy.resolved }}</option>
           </select>
         </label>
-        <button type="button" [disabled]="loading()" (click)="load()">更新</button>
+        <button type="button" [disabled]="loading()" (click)="load()">{{ copy.refresh }}</button>
       </div>
-      @if (loading()) { <p role="status">読み込み中…</p> }
-      @if (failed()) { <p role="alert">受信箱の操作を完了できませんでした。</p> }
+      @if (loading()) { <p role="status">{{ copy.loading }}</p> }
+      @if (failed()) { <p role="alert">{{ copy.failed }}</p> }
       @if (inbox(); as data) {
-        <p>未読 {{ data.unreadCount }}件 @if (data.unresolvedReportCount !== undefined) { · 未解決の通報 {{ data.unresolvedReportCount }}件 }</p>
+        <p>
+          {{ copy.unreadCount(i18n.formatNumber(data.unreadCount)) }}
+          @if (data.unresolvedReportCount !== undefined) {
+            · {{ copy.unresolvedReportCount(i18n.formatNumber(data.unresolvedReportCount)) }}
+          }
+        </p>
         <ul class="aq-list">
           @for (entry of data.items; track entry.submission.id) {
             <li>
-              <a [routerLink]="['/aq/feedback', entry.submission.presentationId]">発表のフィードバック</a>
-              <p><time [attr.datetime]="entry.submission.submittedAt">{{ entry.submission.submittedAt | date:'medium' }}</time> · {{ entry.readerState.isRead ? '既読' : '未読' }}</p>
+              <a [routerLink]="['/aq/feedback', entry.submission.presentationId]">{{ copy.feedback }}</a>
+              <p>
+                <time [attr.datetime]="entry.submission.submittedAt">{{ i18n.formatDateTime(entry.submission.submittedAt, dateOptions) }}</time>
+                · {{ entry.readerState.isRead ? copy.read : copy.unread }}
+              </p>
               @for (answer of entry.submission.answers; track answer.id) {
                 @if (answer.visibility === 'visible') { <p>{{ display(answer) }}</p> }
               }
-              <button type="button" [disabled]="busy()" (click)="toggle(entry)">{{ entry.readerState.isRead ? '未読にする' : '既読にする' }}</button>
+              <button type="button" [disabled]="busy()" (click)="toggle(entry)">{{ entry.readerState.isRead ? copy.markUnread : copy.markRead }}</button>
             </li>
-          } @empty { <li>表示できる回答はありません。</li> }
+          } @empty { <li>{{ copy.empty }}</li> }
         </ul>
         @if (data.nextCursor) {
-          <button type="button" [disabled]="loading()" (click)="load(data.nextCursor)">さらに表示</button>
+          <button type="button" [disabled]="loading()" (click)="load(data.nextCursor)">{{ copy.more }}</button>
         }
       }
     </section>
@@ -909,7 +918,14 @@ interface InboxPage extends Page<InboxEntry> { unreadCount: number; unresolvedRe
 export class AqFeedbackInbox {
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
-  protected readonly display = displayFeedbackAnswer;
+  protected readonly i18n = inject(I18nService);
+  protected readonly dateOptions = { dateStyle: 'medium', timeStyle: 'medium' } as const;
+  protected get copy() { return AQ_FEEDBACK_INBOX_COPY[this.i18n.locale()]; }
+
+  protected display(answer: FeedbackAnswer): string {
+    return displayFeedbackAnswer(answer, this.copy);
+  }
+
   protected readonly inbox = signal<InboxPage | null>(null);
   protected readonly readFilter = signal('');
   protected readonly reportFilter = signal('');
