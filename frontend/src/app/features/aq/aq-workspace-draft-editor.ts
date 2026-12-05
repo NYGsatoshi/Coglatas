@@ -1,5 +1,5 @@
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
-import { Component, DestroyRef, Injector, OnInit, computed, inject, input, output, signal } from '@angular/core';
+import { Component, DestroyRef, Injector, OnInit, WritableSignal, computed, inject, input, output, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LucideGripVertical } from '@lucide/angular';
@@ -15,10 +15,12 @@ interface QuestionDraft { revision: number; questions: { field: SurveyField }[] 
 interface SurveyVersion { id: string; versionNo: number }
 type DraftStatus = 'loading' | 'ready' | 'saving' | 'publishing' | 'failed' | 'conflict' | 'unavailable';
 const DRAFT_AUTOSAVE_DELAY_MS = 650;
+const QUESTION_HISTORY_LIMIT = 50;
+type ChoiceOptions = NonNullable<SurveyField['options']>;
 
 const labels = {
   en: {
-    moveUp: 'Move up', moveDown: 'Move down',
+    moveUp: 'Move up', moveDown: 'Move down', undo: 'Undo question edit', redo: 'Redo question edit',
     question: 'Question', addText: 'Add text question', addQuestion: 'Add question',
     questionType: 'Question type', option: 'Option', addOption: 'Add option', removeOption: 'Remove option',
     translations: 'Optional translations', languages: { ja: 'Japanese', en: 'English' },
@@ -36,7 +38,7 @@ const labels = {
     cancelPublish: 'Cancel', publishConflict: 'This publication changed. Return to the survey list and reopen the form.',
   },
   ja: {
-    moveUp: '上へ移動', moveDown: '下へ移動',
+    moveUp: '上へ移動', moveDown: '下へ移動', undo: '設問の編集を元に戻す', redo: '設問の編集をやり直す',
     question: '設問', addText: '自由記述の設問を追加', addQuestion: '設問を追加',
     questionType: '設問の種類', option: '選択肢', addOption: '選択肢を追加', removeOption: '選択肢を削除',
     translations: '翻訳（任意）', languages: { ja: '日本語', en: '英語' },
@@ -95,6 +97,10 @@ const labels = {
       } @else if (readyToEdit()) {
         <form (submit)="save($event)">
           <fieldset [disabled]="editingBlocked()">
+            <div class="aq-actions">
+              <button type="button" [disabled]="!undoStack().length" (click)="undo()">{{ copy().undo }}</button>
+              <button type="button" [disabled]="!redoStack().length" (click)="redo()">{{ copy().redo }}</button>
+            </div>
             <div cdkDropList [cdkDropListData]="fields()" [cdkDropListDisabled]="editingBlocked()"
               (cdkDropListDropped)="dropQuestion($event)">
               @for (field of fields(); track field.fieldKey; let index = $index) {
@@ -115,15 +121,29 @@ const labels = {
                     (labelChanged)="rename(field.fieldKey, $event)" (settingChanged)="setQuestionSetting(field.fieldKey, $event)" />
                   <p class="aq-meta">{{ copy().types[field.type] }}</p>
                   @if (field.type === 'singleChoice' || field.type === 'multipleChoice') {
-                    @for (option of field.options; track option.optionKey; let optionIndex = $index) {
-                      <label>{{ copy().option }} {{ optionIndex + 1 }}
-                        <input type="text" maxlength="1000" [value]="option.label"
-                          (input)="renameOption(field.fieldKey, option.optionKey, $any($event.target).value)">
-                      </label>
-                      <button type="button" [disabled]="!canRemoveOption(field)"
-                        [attr.aria-label]="copy().removeOption + ' ' + (optionIndex + 1)"
-                        (click)="removeOption(field.fieldKey, option.optionKey)">{{ copy().removeOption }}</button>
-                    }
+                    <div cdkDropList [cdkDropListData]="field.options ?? []" [cdkDropListDisabled]="editingBlocked()"
+                      (cdkDropListDropped)="dropOption(field.fieldKey, $event)">
+                      @for (option of field.options; track option.optionKey; let optionIndex = $index) {
+                        <div cdkDrag [cdkDragData]="option.optionKey">
+                          <span cdkDragHandle class="aq-drag-handle" aria-hidden="true">
+                            <svg lucideGripVertical width="20" height="20" aria-hidden="true"></svg>
+                          </span>
+                          <label>{{ copy().option }} {{ optionIndex + 1 }}
+                            <input type="text" maxlength="1000" [value]="option.label"
+                              (input)="renameOption(field.fieldKey, option.optionKey, $any($event.target).value)">
+                          </label>
+                          <button type="button" [disabled]="!canRemoveOption(field)"
+                            [attr.aria-label]="copy().removeOption + ' ' + (optionIndex + 1)"
+                            (click)="removeOption(field.fieldKey, option.optionKey)">{{ copy().removeOption }}</button>
+                          <button #optionUp type="button" [disabled]="$first"
+                            [attr.aria-label]="copy().question + ' ' + (index + 1) + ' ' + copy().option + ' ' + (optionIndex + 1) + ' ' + copy().moveUp"
+                            (click)="moveOption(field.fieldKey, option.optionKey, -1, optionUp, optionDown)">{{ copy().moveUp }}</button>
+                          <button #optionDown type="button" [disabled]="$last"
+                            [attr.aria-label]="copy().question + ' ' + (index + 1) + ' ' + copy().option + ' ' + (optionIndex + 1) + ' ' + copy().moveDown"
+                            (click)="moveOption(field.fieldKey, option.optionKey, 1, optionDown, optionUp)">{{ copy().moveDown }}</button>
+                        </div>
+                      }
+                    </div>
                     <button type="button" [disabled]="(field.options?.length ?? 0) >= 100"
                       (click)="addOption(field.fieldKey)">{{ copy().addOption }}</button>
                   }
@@ -196,6 +216,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected readonly editingBlocked = computed(() => ['loading', 'publishing', 'conflict', 'unavailable'].includes(this.status()));
   private autosaveTimer: ReturnType<typeof setTimeout> | undefined;
   protected readonly fields = signal<SurveyField[]>([]);
+  protected readonly undoStack = signal<SurveyField[][]>([]);
+  protected readonly redoStack = signal<SurveyField[][]>([]);
   protected readonly questionType = signal<SurveyField['type']>('text');
   protected readonly questionTypes = Object.keys(labels.en.types) as SurveyField['type'][];
   protected readonly translationLanguages = ['ja', 'en'] as const;
@@ -221,6 +243,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
 
   protected load(): void {
     this.cancelAutosave();
+    this.resetEditHistory();
     this.status.set('loading');
     this.revision.set(null);
     this.versions.set({ items: [] });
@@ -285,10 +308,29 @@ export class AqWorkspaceDraftEditor implements OnInit {
       ? options.filter(option => option.optionKey !== optionKey) : options);
   }
 
-  private updateOptions(fieldKey: string,
-                        update: (options: NonNullable<SurveyField['options']>, field: SurveyField) => SurveyField['options']): void {
-    this.update(fields => fields.map(field => field.fieldKey === fieldKey
-      ? { ...field, options: update(field.options ?? [], field) } : field));
+  protected moveOption(fieldKey: string, optionKey: string, offset: -1 | 1,
+                       trigger: HTMLButtonElement, opposite: HTMLButtonElement): void {
+    const moved = this.updateOptions(fieldKey, options => {
+      const index = options.findIndex(option => option.optionKey === optionKey);
+      return reordered(options, index, index + offset);
+    });
+    if (moved) restoreReorderFocus(trigger, opposite, this.injector);
+  }
+
+  protected dropOption(fieldKey: string, event: CdkDragDrop<ChoiceOptions, ChoiceOptions, string>): void {
+    if (!event.isPointerOverContainer || event.previousContainer !== event.container) return;
+    this.updateOptions(fieldKey, options => reordered(
+      options, options.findIndex(option => option.optionKey === event.item.data), event.currentIndex));
+  }
+
+  private updateOptions(fieldKey: string, update: (options: ChoiceOptions, field: SurveyField) => ChoiceOptions): boolean {
+    return this.update(fields => fields.map(field => {
+      if (field.fieldKey !== fieldKey || (field.type !== 'singleChoice' && field.type !== 'multipleChoice')) return field;
+      const current = field.options ?? [];
+      const next = update(current, field);
+      return next.length === current.length && next.every((option, index) => option === current[index])
+        ? field : { ...field, options: next };
+    }));
   }
 
   protected rename(fieldKey: string, label: string): void {
@@ -330,7 +372,10 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.api.command<SurveyVersion>('POST', this.path() + '/versions', {
       action: 'publish', expectedVersionNo: this.formVersionNo(), expectedDraftRevision,
     }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
-      next: version => this.published.emit(version.versionNo),
+      next: version => {
+        this.resetEditHistory();
+        this.published.emit(version.versionNo);
+      },
       error: error => {
         if (error instanceof HttpErrorResponse && error.status === 409) this.publishConflict.set(true);
         this.fail(error);
@@ -360,9 +405,41 @@ export class AqWorkspaceDraftEditor implements OnInit {
     return true;
   }
 
-  private update(change: (fields: SurveyField[]) => SurveyField[]): void {
-    if (this.editingBlocked() || !this.readyToEdit()) return;
-    this.fields.update(change);
+  protected undo(): void {
+    this.restoreEdit(this.undoStack, this.redoStack);
+  }
+
+  protected redo(): void {
+    this.restoreEdit(this.redoStack, this.undoStack);
+  }
+
+  private restoreEdit(source: WritableSignal<SurveyField[][]>, destination: WritableSignal<SurveyField[][]>): void {
+    const history = source();
+    const snapshot = history.at(-1);
+    if (!snapshot || this.editingBlocked() || !this.readyToEdit()) return;
+    destination.update(items => [...items, this.fields()]);
+    source.set(history.slice(0, -1));
+    this.applyEdit(snapshot);
+  }
+
+  private resetEditHistory(): void {
+    this.undoStack.set([]);
+    this.redoStack.set([]);
+  }
+
+  private update(change: (fields: SurveyField[]) => SurveyField[]): boolean {
+    if (this.editingBlocked() || !this.readyToEdit()) return false;
+    const current = this.fields();
+    const next = change(current);
+    if (next.length === current.length && next.every((item, index) => item === current[index])) return false;
+    this.undoStack.update(items => [...items.slice(1 - QUESTION_HISTORY_LIMIT), current]);
+    this.redoStack.set([]);
+    this.applyEdit(next);
+    return true;
+  }
+
+  private applyEdit(fields: SurveyField[]): void {
+    this.fields.set(fields);
     this.confirmingPublish.set(false);
     this.changed.set(true);
     this.saved.set(false);
@@ -417,6 +494,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   private fail(error: unknown): void {
     if (error instanceof HttpErrorResponse) {
       if ([401, 403, 404].includes(error.status)) {
+        this.resetEditHistory();
         this.revision.set(null);
         this.fields.set([]);
         this.versions.set({ items: [] });

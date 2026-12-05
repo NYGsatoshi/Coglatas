@@ -233,6 +233,50 @@ describe('Workspace survey draft editor', () => {
     expect(command).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps choice keys and translations while undo and redo save against the latest revision', () => {
+    vi.useFakeTimers();
+    const first = { optionKey: 'first', label: 'First', labelTranslations: { ja: '最初' } };
+    const second = { optionKey: 'second', label: 'Second', labelTranslations: { ja: '次' } };
+    const choice: SurveyField = { ...field, type: 'singleChoice', options: [first, second] };
+    const reordered = { ...choice, options: [second, first] };
+    const saving = new Subject<ReturnType<typeof draft>>();
+    const command = vi.fn().mockReturnValueOnce(saving)
+      .mockReturnValueOnce(of(draft(5, choice)))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })))
+      .mockReturnValueOnce(of(draft(6, reordered)));
+    const fixture = render(vi.fn().mockReturnValue(of(draft(3, choice))), command, true);
+    const root: HTMLElement = fixture.nativeElement;
+    const button = (name: string) => Array.from(root.querySelectorAll('button')).find(
+      item => item.textContent?.trim() === name)!;
+
+    root.querySelector<HTMLButtonElement>('[aria-label="Question 1 Option 2 Move up"]')!.click();
+    fixture.detectChanges();
+    vi.advanceTimersByTime(650);
+    expect(command).toHaveBeenLastCalledWith('PUT', path, { expectedVersionNo: 3, fields: [reordered] });
+
+    button('Undo question edit').click();
+    saving.next(draft(4, reordered));
+    saving.complete();
+    fixture.detectChanges();
+    vi.advanceTimersByTime(650);
+    expect(command).toHaveBeenLastCalledWith('PUT', path, { expectedVersionNo: 4, fields: [choice] });
+    fixture.detectChanges();
+
+    button('Redo question edit').click();
+    vi.advanceTimersByTime(650);
+    fixture.detectChanges();
+    expect(command).toHaveBeenLastCalledWith('PUT', path, { expectedVersionNo: 5, fields: [reordered] });
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('could not be loaded or saved');
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
+    expect(command).toHaveBeenLastCalledWith('PUT', path, { expectedVersionNo: 5, fields: [reordered] });
+
+    fixture.detectChanges();
+    button('Undo question edit').click();
+    rename(root, 'Branched edit');
+    fixture.detectChanges();
+    expect(button('Redo question edit').disabled).toBe(true);
+  });
+
   it('switches question settings language without losing unsaved constraints', () => {
     const locale = signal<'en' | 'ja'>('en');
     const command = vi.fn();
