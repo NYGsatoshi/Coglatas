@@ -185,6 +185,7 @@ public sealed class FilesController(
     }
 
     [HttpPost("api/files/{fileObjectId:guid}/download-grants")]
+    [EnableRateLimiting("file-download-grant")]
     public async Task<IActionResult> CreateDownloadGrant(
         Guid fileObjectId,
         [FromBody] FileDownloadGrantRequest? request,
