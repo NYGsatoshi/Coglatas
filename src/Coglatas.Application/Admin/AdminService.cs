@@ -1,5 +1,6 @@
 using System.Net.Mail;
 using System.Security.Cryptography;
+using Coglatas.Application.Audit;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
@@ -576,8 +577,18 @@ public sealed class AdminService(
             snapshot.OpenTaskCount,
             snapshot.OverdueTaskCount,
             snapshot.StorageUsageEstimateBytes,
-            snapshot.RecentAuditLogs,
-            snapshot.RecentSecurityEvents));
+            snapshot.RecentAuditLogs
+                .Select(log => log with
+                {
+                    MetadataJson = AuditMetadataDisclosurePolicy.ProjectJson(log.MetadataJson)
+                })
+                .ToList(),
+            snapshot.RecentSecurityEvents
+                .Select(item => item with
+                {
+                    MetadataJson = AuditMetadataDisclosurePolicy.ProjectJson(item.MetadataJson)
+                })
+                .ToList()));
     }
 
     private async Task<Result<(Invite Invite, string RawToken)>> BuildInviteAsync(Guid workspaceId, string email, WorkspaceRole role, DateTimeOffset? expiresAt, CancellationToken cancellationToken)
