@@ -264,11 +264,15 @@ function scaledSummaryDecimal(value: string): bigint | null {
   return BigInt(sign + whole + fraction) * 10n ** BigInt(scale);
 }
 
-
 function formatSummaryDecimal(value: bigint): string {
   const sign = value < 0n ? '-' : '';
   const digits = (value < 0n ? -value : value).toString().padStart(29, '0');
-  const whole = digits.slice(0, -28);
-  const fraction = digits.slice(-28).replace(/0+$/u, '');
+  const decimalPoint = digits.length - 28;
+  let fractionEnd = digits.length;
+  while (fractionEnd > decimalPoint && digits[fractionEnd - 1] === '0') {
+    fractionEnd--;
+  }
+  const whole = digits.slice(0, decimalPoint);
+  const fraction = digits.slice(decimalPoint, fractionEnd);
   return fraction ? sign + whole + '.' + fraction : sign + whole;
 }

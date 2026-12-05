@@ -239,6 +239,25 @@ describe('AqQuestionSummaryCard', () => {
     expect(partial.querySelector('details')?.textContent).toContain('度数分布');
   });
 
+  it('formats signed histogram edges without insignificant fractional zeros', () => {
+    TestBed.inject(I18nService).setLocale('en');
+    const root = render({
+      fieldKey: 'number', denominator: 4,
+      statistics: {
+        mean: '0', median: '0', lowerQuartile: '-1', upperQuartile: '1',
+        populationStandardDeviation: 1, modes: [],
+        frequencies: ['-1.500', '-0.500', '0.500', '2.500'].map(value => ({ value, responses: 1 })),
+      },
+    });
+    expect(Array.from(root.querySelectorAll('.aq-histogram th[scope="row"]'), edge => edge.textContent))
+      .toEqual([
+        '-1.5 or more, below -0.5',
+        '-0.5 or more, below 0.5',
+        '0.5 or more, below 1.5',
+        '1.5 or more, up to and including 2.5',
+      ]);
+  });
+
   it('omits the frequency panel when no values are released and omits the axis when no bars can be drawn', () => {
     const statistics = {
       mean: '1', median: '1', lowerQuartile: '1', upperQuartile: '1',
