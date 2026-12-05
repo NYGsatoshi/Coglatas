@@ -141,7 +141,7 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
     public async Task<IActionResult> RecordTargetLinkCopy(Guid campaignId, Guid targetId,
         AqTargetLinkCopyRequest request, CancellationToken ct)
     {
-        if (targetId == Guid.Empty || request.CodeGenerationRef is not Guid codeGenerationRef || codeGenerationRef == Guid.Empty)
+        if (targetId == Guid.Empty || request.CodeGenerationRef is not { } codeGenerationRef || codeGenerationRef == Guid.Empty)
             return Respond(Result<bool>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select a target and code generation.")));
 
         return Respond(await service.RecordTargetLinkCopyAsync(campaignId, targetId, codeGenerationRef, ct));
