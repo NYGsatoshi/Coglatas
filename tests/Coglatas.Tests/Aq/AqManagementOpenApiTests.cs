@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(46, operations.Length);
+        Assert.Equal(47, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -134,6 +134,16 @@ public sealed class AqManagementOpenApiTests
         Assert.True(shareData.TryGetProperty("title", out _));
         Assert.True(shareData.TryGetProperty("surveyUrl", out _));
         Assert.True(shareData.TryGetProperty("pngBase64", out _));
+        Assert.Equal("uuid", shareData.GetProperty("codeGenerationRef").GetProperty("format").GetString());
+        var copy = paths.GetProperty("/api/v1/core/survey-campaigns/{campaignId}/targets/{targetId}/link-copy")
+            .GetProperty("post");
+        var copyRequest = JsonSchema(root, copy.GetProperty("requestBody"));
+        Assert.Equal("codeGenerationRef", Assert.Single(copyRequest.EnumerateObject()).Name);
+        Assert.Equal("uuid", copyRequest.GetProperty("codeGenerationRef").GetProperty("format").GetString());
+        var copyResponses = copy.GetProperty("responses");
+        var copyEnvelope = JsonSchema(root, copyResponses.GetProperty("200"));
+        Assert.Equal("boolean", Resolve(root, copyEnvelope.GetProperty("data")).GetProperty("type").GetString());
+        Assert.True(JsonSchema(root, copyResponses.GetProperty("404")).TryGetProperty("error", out _));
         var qr = paths.GetProperty("/api/v1/core/survey-campaigns/{campaignId}/qr-export")
             .GetProperty("get").GetProperty("responses");
         var media = qr.GetProperty("200").GetProperty("content");

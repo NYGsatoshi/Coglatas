@@ -16,6 +16,7 @@ export interface AqQrShareData {
   title: string;
   surveyUrl: string;
   pngBase64: string;
+  codeGenerationRef?: string;
 }
 
 export function validAqQrShare(value: AqQrShareData, program = false): boolean {
@@ -147,12 +148,28 @@ export class AqQrShare {
     const share = this.share();
     if (!share || this.suspended()) return;
     const generation = this.generation;
+    const event = this.eventId();
+    const campaign = this.campaignId();
+    const target = this.targetId();
     this.clearMessages();
     try {
       await navigator.clipboard.writeText(share.surveyUrl);
-      if (generation === this.generation) this.notice.set(this.eventId() ? '発表一覧URLをコピーしました。' : '回答URLをコピーしました。');
     } catch {
       if (generation === this.generation) this.error.set('コピーできませんでした。URL欄から手動でコピーしてください。');
+      return;
+    }
+    if (generation !== this.generation || this.suspended() || event !== this.eventId() ||
+        campaign !== this.campaignId() || target !== this.targetId()) return;
+
+    this.notice.set(event ? '発表一覧URLをコピーしました。' : '回答URLをコピーしました。');
+    if (!event && share.codeGenerationRef) {
+      const path = 'survey-campaigns/' + aqSegment(campaign) + '/targets/' + aqSegment(target) + '/link-copy';
+      this.api.command<boolean>('POST', path, { codeGenerationRef: share.codeGenerationRef }).subscribe({
+        error: () => {
+          if (generation === this.generation && !this.suspended())
+            this.notice.set('回答URLをコピーしました。履歴には記録できませんでした。');
+        },
+      });
     }
   }
 

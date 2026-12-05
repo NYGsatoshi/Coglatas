@@ -4,8 +4,8 @@ import { AqApi, Page } from './aq-api';
 
 interface QrGeneration {
   generatedAtUtc: string;
-  format: 'preview' | 'png' | 'svg' | 'pdf' | null;
-  outcome: 'generated';
+  format: 'preview' | 'png' | 'svg' | 'pdf' | 'url' | null;
+  outcome: 'generated' | 'browser-reported-copy';
   actorRef?: string | null;
 }
 
@@ -25,7 +25,7 @@ interface QrGeneration {
           <ul>
             @for (entry of history.items; track $index) {
               <li><time [attr.datetime]="entry.generatedAtUtc">{{ entry.generatedAtUtc | date:'medium' }}</time>
-                · {{ entry.format === 'preview' ? 'プレビュー' : (entry.format?.toUpperCase() ?? '形式不明') }} · 生成済み
+                · {{ entry.format === 'preview' ? 'プレビュー' : (entry.format?.toUpperCase() ?? '形式不明') }} · {{ entry.outcome === 'browser-reported-copy' ? 'ブラウザーがコピーを報告' : '生成済み' }}
                 @if (entry.actorRef; as actor) { <span> · 操作者 {{ actor }}</span> }
               </li>
             } @empty { <li>QR資料の作成履歴はありません。</li> }

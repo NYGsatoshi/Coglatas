@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Coglatas.Application.Common;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Web.Models;
@@ -6,7 +7,10 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Coglatas.Web.Controllers;
 
-public sealed record AqQrShare(string Title, string SurveyUrl, string PngBase64);
+public sealed record AqQrShare(string Title, string SurveyUrl, string PngBase64, Guid CodeGenerationRef);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AqTargetLinkCopyRequest(Guid? CodeGenerationRef);
 public sealed record AqProgramQrShare(string Title, string ProgramUrl, string PngBase64);
 
 [AqProtectedEndpoint]
@@ -124,10 +128,23 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
             var entry = entries.Single();
             var url = SurveyUrl(origin, entry.EntryRef);
             var response = Ok(ApiEnvelope.Success(HttpContext,
-                new AqQrShare(entry.Title, url, Convert.ToBase64String(AqQrDocuments.Png(url)))));
+                new AqQrShare(entry.Title, url, Convert.ToBase64String(AqQrDocuments.Png(url)), entry.CodeGenerationRef)));
             return GeneratedQr(response, AqQrArtifactFormat.Preview);
         }, ct);
         return RespondArtifact(artifact);
+    }
+
+    [HttpPost("survey-campaigns/{campaignId:guid}/targets/{targetId:guid}/link-copy")]
+    [ProducesResponseType<ApiSuccessEnvelope<bool>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> RecordTargetLinkCopy(Guid campaignId, Guid targetId,
+        AqTargetLinkCopyRequest request, CancellationToken ct)
+    {
+        if (targetId == Guid.Empty || request.CodeGenerationRef is not { } codeGenerationRef || codeGenerationRef == Guid.Empty)
+            return Respond(Result<bool>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select a target and code generation.")));
+
+        return Respond(await service.RecordTargetLinkCopyAsync(campaignId, targetId, codeGenerationRef, ct));
     }
 
     [HttpGet("survey-campaigns/{campaignId:guid}/qr-export")]
