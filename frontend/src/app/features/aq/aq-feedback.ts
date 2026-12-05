@@ -7,6 +7,7 @@ import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createCryptographicUuid, createLocalOpaqueId } from '../../core/security/client-id';
 import { AnswerValue, AqApi, Page, aqSegment } from './aq-api';
 import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
+import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 
 type Relation = 'own' | 'assigned' | 'granted' | 'managed';
 interface ActionCapabilities {
@@ -30,7 +31,15 @@ interface Invitation {
   versionNo: number;
   expiresAt?: string;
 }
-interface FeedbackAnswer { id: string; fieldKey: string; label?: string; visibility: 'visible' | 'hidden'; value?: AnswerValue; visibilityVersionNo?: number }
+interface FeedbackAnswer {
+  id: string;
+  fieldKey: string;
+  label?: string;
+  visibility: 'visible' | 'hidden';
+  value?: AnswerValue;
+  choiceLabels?: (string | null)[];
+  visibilityVersionNo?: number;
+}
 interface FeedbackRow { id: string; presentationId: string; submittedAt: string; answers: FeedbackAnswer[] }
 interface Note { body: string }
 interface ReportQueueEntry {
@@ -54,6 +63,17 @@ interface Comparison {
       }[];
     }[];
   };
+}
+
+function displayFeedbackAnswer(answer: FeedbackAnswer): string {
+  if (answer.choiceLabels) {
+    return answer.choiceLabels.map(label => label || AQ_WORKSPACE_COPY.unavailableChoiceLabel).join('、');
+  }
+  const value = answer.value;
+  if (value === undefined || value === null) return '';
+  if (Array.isArray(value)) return AQ_WORKSPACE_COPY.unavailableChoiceLabel;
+  if (typeof value === 'boolean') return value ? 'はい' : 'いいえ';
+  return String(value);
 }
 
 const relationLabels: Record<Relation, string> = {
@@ -288,12 +308,12 @@ export class AqFeedbackHome {
               <time [attr.datetime]="response.submittedAt">{{ response.submittedAt | date:'medium' }}</time>
               @for (answer of response.answers; track answer.id) {
                 @if (answer.visibility === 'visible') {
-                  <p><strong>{{ answer.label ?? answer.fieldKey }}</strong> {{ display(answer.value) }}</p>
+                  <p><strong>{{ answer.label || copy.unavailableQuestionLabel }}</strong> {{ display(answer) }}</p>
                   @if (mayReport()) {
                     <button type="button" [disabled]="actionBusy()" (click)="reportAnswer.set(answer.id)">この回答を通報</button>
                   }
                 } @else if (answer.visibilityVersionNo) {
-                  <p>{{ answer.label ?? answer.fieldKey }} · 非表示</p>
+                  <p>{{ answer.label || copy.unavailableQuestionLabel }} · 非表示</p>
                   <button type="button" [disabled]="actionBusy()" (click)="readHidden(answer)">監査記録付きで原文を確認</button>
                 }
                 @if (answer.visibilityVersionNo) {
@@ -407,6 +427,8 @@ export class AqFeedbackHome {
 export class AqFeedbackDetail {
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly copy = AQ_WORKSPACE_COPY;
+  protected readonly display = displayFeedbackAnswer;
   protected readonly summary = signal<Summary | null>(null);
   protected readonly shared = signal<Note[]>([]);
   protected readonly rows = signal<FeedbackRow[]>([]);
@@ -447,13 +469,6 @@ export class AqFeedbackDetail {
       this.load();
     });
     bindFeedbackRefresh(() => this.load(), () => this.id);
-  }
-
-  protected display(value: AnswerValue | undefined): string {
-    if (value === undefined) return '';
-    if (Array.isArray(value)) return value.join('、');
-    if (typeof value === 'boolean') return value ? 'はい' : 'いいえ';
-    return String(value);
   }
 
   protected load(cursor?: string): void {
@@ -724,7 +739,7 @@ interface InboxPage extends Page<InboxEntry> { unreadCount: number; unresolvedRe
               <a [routerLink]="['/aq/feedback', entry.submission.presentationId]">発表のフィードバック</a>
               <p><time [attr.datetime]="entry.submission.submittedAt">{{ entry.submission.submittedAt | date:'medium' }}</time> · {{ entry.readerState.isRead ? '既読' : '未読' }}</p>
               @for (answer of entry.submission.answers; track answer.id) {
-                @if (answer.visibility === 'visible') { <p>{{ answer.value }}</p> }
+                @if (answer.visibility === 'visible') { <p>{{ display(answer) }}</p> }
               }
               <button type="button" [disabled]="busy()" (click)="toggle(entry)">{{ entry.readerState.isRead ? '未読にする' : '既読にする' }}</button>
             </li>
@@ -740,6 +755,7 @@ interface InboxPage extends Page<InboxEntry> { unreadCount: number; unresolvedRe
 export class AqFeedbackInbox {
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly display = displayFeedbackAnswer;
   protected readonly inbox = signal<InboxPage | null>(null);
   protected readonly readFilter = signal('');
   protected readonly reportFilter = signal('');
