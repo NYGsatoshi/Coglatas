@@ -237,6 +237,41 @@ public sealed class AqOperatorHostedPostgreSqlTests
             Assert.Equal(1, await db.Set<PresentationParticipant>().CountAsync(x => x.PresentationId == presentationId));
         });
 
+    [PostgreSqlFact]
+    public Task PresentationSearchUsesAnAuthorizedEventAndKeepsTheQueryAcrossPages() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var eventRoute = $"/api/v1/core/events/{activity.Id:D}";
+            var presentations = eventRoute + "/presentations";
+            await host.LoginAsync();
+            using (var denied = await host.Client.GetAsync(presentations + "?search=poster"))
+                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+
+            await GrantOperatorAsync(database, host, project);
+            var first = await CreatePresentationAsync(host.Client, eventRoute, activity, "Poster session");
+            var second = await WriteAsync(host.Client, HttpMethod.Post, presentations, new
+            {
+                schedule = new AqPresentationSchedule("Room introduction", activity.StartsAt, activity.EndsAt, "POSTER hall"),
+            }, HttpStatusCode.Created);
+            await CreatePresentationAsync(host.Client, eventRoute, activity, "Other session");
+
+            var firstPage = await GetAsync(host.Client, presentations + "?search=%20POSTER%20&pageSize=1");
+            var cursor = Uri.EscapeDataString(firstPage.GetProperty("nextCursor").GetString()!);
+            var nextPage = await GetAsync(host.Client, presentations + "?search=poster&pageSize=1&cursor=" + cursor);
+            var actual = new[] { firstPage, nextPage }.Select(page =>
+                Assert.Single(page.GetProperty("items").EnumerateArray()).GetProperty("presentation").GetProperty("id").GetGuid());
+            var expected = new[] { first, second }.Select(row => row.GetProperty("presentation").GetProperty("id").GetGuid());
+            Assert.Equal(expected.Order(), actual.Order());
+            Assert.False(nextPage.TryGetProperty("nextCursor", out var next) && next.ValueKind != JsonValueKind.Null);
+
+            using (var different = await host.Client.GetAsync(presentations + "?search=other&cursor=" + cursor))
+                Assert.Equal(HttpStatusCode.BadRequest, different.StatusCode);
+            using (var unfiltered = await host.Client.GetAsync(presentations + "?cursor=" + cursor))
+                Assert.Equal(HttpStatusCode.BadRequest, unfiltered.StatusCode);
+            using (var tooLong = await host.Client.GetAsync(presentations + "?search=" + new string('a', 101)))
+                Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+        });
+
     private static async Task<JsonElement> PreviewAsync(HttpClient client, string eventRoute, string csv)
     {
         using var multipart = new MultipartFormDataContent();
