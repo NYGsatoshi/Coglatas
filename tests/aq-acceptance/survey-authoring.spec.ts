@@ -49,7 +49,7 @@ async function readSavedWorkspaceDraft(page: Page, formId: string) {
   await expect(page.getByText('下書きを保存しました。', { exact: true })).toBeVisible();
   const response = await page.request.get(`${formPath}/${formId}/question-draft`);
   expect(response.status()).toBe(200);
-  const { data } = await response.json() as { data: { revision: number; questions: { field: { fieldKey: string; label: string } }[] } };
+  const { data } = await response.json() as { data: { revision: number; questions: { field: { fieldKey: string; label: string; options?: { optionKey: string; label: string; labelTranslations?: { ja?: string } }[] } }[] } };
   expect(data.revision).toBeGreaterThan(0);
   return data;
 }
@@ -283,11 +283,42 @@ test('authors and publishes all seven Workspace survey question types', async ({
     }
   }
 
-  const { revision } = await readSavedWorkspaceDraft(page, id);
+  const draftPath = `${formPath}/${id}/question-draft`;
+  const row = sections.last();
+  await row.locator('summary').filter({ hasText: '翻訳（任意）' }).click();
+  const translatedSave = observe(page, 'PUT', draftPath);
+  await row.locator('[data-option-translation=ja]').nth(1).fill('二番目の選択肢');
+  expect((await translatedSave).status()).toBe(200);
+  const original = await readSavedWorkspaceDraft(page, id);
+  const originalOptions = original.questions.at(-1)!.field.options!;
+  const movedSave = observe(page, 'PUT', draftPath);
+  await row.getByRole('button', { name: '設問 7 選択肢 2 上へ移動', exact: true }).press('Enter');
+  expect((await movedSave).status()).toBe(200);
+  await expect(row.getByRole('button', { name: '設問 7 選択肢 1 下へ移動', exact: true })).toBeFocused();
+  const moved = await readSavedWorkspaceDraft(page, id);
+  expect(moved.questions.at(-1)!.field.options).toEqual([originalOptions[1], originalOptions[0]]);
+
+  const stale = await csrfAwareRequest(page.request, 'PUT', `${formPath}/${id}/question-draft`, {
+    data: { expectedVersionNo: original.revision, fields: original.questions.map(question => question.field) },
+  });
+  expect(stale.status()).toBe(409);
+
+  const undoSave = observe(page, 'PUT', draftPath);
+  await page.getByRole('button', { name: '設問の編集を元に戻す', exact: true }).press('Enter');
+  expect((await undoSave).status()).toBe(200);
+  const undone = await readSavedWorkspaceDraft(page, id);
+  expect(undone.questions.at(-1)!.field.options).toEqual(originalOptions);
+  const redoSave = observe(page, 'PUT', draftPath);
+  await page.getByRole('button', { name: '設問の編集をやり直す', exact: true }).press('Enter');
+  expect((await redoSave).status()).toBe(200);
+  const { revision, questions } = await readSavedWorkspaceDraft(page, id);
+  expect(revision).toBeGreaterThan(undone.revision);
+  expect(questions.at(-1)!.field.options).toEqual([originalOptions[1], originalOptions[0]]);
   await page.getByRole('button', { name: 'アンケート一覧に戻る', exact: true }).click();
   await openEditor();
   await expect(sections).toHaveCount(types.length);
-  await expect(sections.last().getByRole('textbox', { name: '選択肢 2', exact: true })).toHaveValue('Second choice');
+  await expect(sections.last().getByRole('textbox', { name: '選択肢 2', exact: true })).toHaveValue('First choice');
+  await expect(page.getByRole('button', { name: '設問の編集を元に戻す', exact: true })).toBeDisabled();
 
   await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
   const versionsPath = `${formPath}/${id}/versions`;
@@ -306,7 +337,7 @@ test('authors and publishes all seven Workspace survey question types', async ({
     type,
     ...(type === 'scale' ? { constraints: { minimum: 1, maximum: 5, step: 1 } } : {}),
     ...(type === 'singleChoice' || type === 'multipleChoice'
-      ? { options: [{ label: 'First choice' }, { label: 'Second choice' }] } : {}),
+      ? { options: type === 'multipleChoice' ? [originalOptions[1], originalOptions[0]] : [{ label: 'First choice' }, { label: 'Second choice' }] } : {}),
   })));
 });
 
