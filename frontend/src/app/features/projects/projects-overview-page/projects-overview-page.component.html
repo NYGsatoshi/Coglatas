@@ -28,6 +28,9 @@
           {{ t('Create Project') }}
         </button>
       }
+      @if (continueWorkingWorkspaceId(); as workspaceId) {
+        <app-aq-workspace-survey-link [workspaceId]="workspaceId" />
+      }
       <a class="coglatas-button coglatas-button--secondary" routerLink="/tasks">{{ t('My tasks') }}</a>
     </div>
   </header>

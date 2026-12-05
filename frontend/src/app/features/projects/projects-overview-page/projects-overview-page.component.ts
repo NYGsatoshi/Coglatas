@@ -12,6 +12,7 @@ import { AppInlineLoadingComponent } from '../../../shared/loading/app-inline-lo
 import { AppPermissionDeniedComponent } from '../../../shared/permission/app-permission-denied/app-permission-denied.component';
 import { ContinueWorkingPanelComponent } from '../../../shared/continue-working/continue-working-panel.component';
 import { WorkspacesFacade } from '../../workspaces/workspaces.facade';
+import { AqWorkspaceSurveyLink } from '../../aq/aq-workspace-survey-link';
 import { ProjectCreateInput } from '../project-create.api';
 import { ProjectCreateDialogComponent } from '../project-create-dialog/project-create-dialog.component';
 import { ProjectCreateFacade } from '../project-create.facade';
@@ -25,6 +26,7 @@ import { FrontendFeatureFlagsService } from '../../../core/feature-flags/fronten
   standalone: true,
   imports: [
     RouterLink,
+    AqWorkspaceSurveyLink,
     AppEmptyStateComponent,
     AppErrorBannerComponent,
     AppInlineLoadingComponent,

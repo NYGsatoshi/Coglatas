@@ -67,7 +67,8 @@ public sealed record AqFormCopySource(Guid FormId, Guid VersionId);
 public sealed record AqCreateFormRequest(AqFormOwnerRequest? Owner, string Purpose, string Title, string? Description,
     AqFormCopySource? CopyFrom = null, string? StandardTemplateVersion = null);
 public sealed record AqFormCreated(Guid Id, string State, long VersionNo);
-public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string State, long VersionNo);
+public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string State, long VersionNo,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanPublishFirstVersion = null);
 public sealed record AqFormField(
     string FieldKey, string Label, string Type, bool Required,
     IReadOnlyList<SurveyOption>? Options, SurveyFieldConstraints? Constraints);
