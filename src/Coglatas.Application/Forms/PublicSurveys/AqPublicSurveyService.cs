@@ -19,8 +19,9 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
     };
 
-    public Task<AqPublicProgram?> ReadProgramAsync(string code, string? cursor, int pageSize, CancellationToken cancellationToken) =>
-        store.ReadProgramAsync(Hash(code), cursor, pageSize, cancellationToken);
+    public Task<AqPublicProgram?> ReadProgramAsync(string code, string? cursor, int pageSize,
+        CancellationToken cancellationToken, AqProgramFilters? filters = null) =>
+        store.ReadProgramAsync(Hash(code), cursor, pageSize, cancellationToken, filters);
 
     public async Task<AqPublicForm?> ReadFormAsync(string code, CancellationToken cancellationToken)
     {

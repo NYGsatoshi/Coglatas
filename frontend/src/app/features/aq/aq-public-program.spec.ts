@@ -1,11 +1,58 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { AqApi, Program } from './aq-api';
+import { AqApi, Program, ProgramFilters } from './aq-api';
 import { AqPublicProgram } from './aq-public-program';
 
-describe('AqPublicProgram language', () => {
+describe('AqPublicProgram', () => {
+  it('submits published filter fields and preserves them during cursor navigation', () => {
+    let failReplacement = false;
+    const program = vi.fn((_code: string, cursor?: string, filters?: ProgramFilters) => {
+      if (failReplacement) return throwError(() => new Error('Synthetic network failure'));
+      return of<Program>({
+        filters: ['search', 'venue'],
+        presentations: [{ surveyEntryRef: cursor ? 'second' : 'first', title: filters?.search ?? 'Published title' }],
+        nextCursor: !cursor ? 'next' : undefined,
+      });
+    });
+    TestBed.configureTestingModule({
+      imports: [AqPublicProgram],
+      providers: [
+        provideRouter([]),
+        { provide: AqApi, useValue: { program } },
+        { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ code: 'program' })) } },
+      ],
+    });
+    const fixture = TestBed.createComponent(AqPublicProgram);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const form = root.querySelector('form')!;
+    expect(form.querySelector('input[name="from"]')).toBeNull();
+    form.querySelector<HTMLInputElement>('input[name="search"]')!.value = '  Science  ';
+    form.querySelector<HTMLInputElement>('input[name="venue"]')!.value = 'Hall 1';
+    failReplacement = true;
+    form.requestSubmit();
+    fixture.detectChanges();
+    expect(program).toHaveBeenLastCalledWith('program', undefined, { search: 'Science', venue: 'Hall 1' });
+    expect(root.querySelectorAll('li')).toHaveLength(0);
+    expect(root.querySelector('.aq-more')).toBeNull();
+    expect(form.querySelector<HTMLInputElement>('input[name="venue"]')!.value).toBe('Hall 1');
+
+    failReplacement = false;
+    root.querySelector<HTMLButtonElement>('button:not([type="submit"])')!.click();
+    fixture.detectChanges();
+    expect(program).toHaveBeenLastCalledWith('program', undefined, { search: 'Science', venue: 'Hall 1' });
+
+    root.querySelector<HTMLButtonElement>('.aq-more')!.click();
+    fixture.detectChanges();
+    expect(program).toHaveBeenLastCalledWith('program', 'next', { search: 'Science', venue: 'Hall 1' });
+    expect(root.querySelectorAll('li')).toHaveLength(2);
+
+    form.querySelector<HTMLButtonElement>('button[type="button"]')!.click();
+    expect(program).toHaveBeenLastCalledWith('program', undefined, undefined);
+  });
+
   it('localizes the guest list while retaining the published URL, time zone and presenter names', () => {
     const value: Program = {
       timeZone: 'Asia/Tokyo',

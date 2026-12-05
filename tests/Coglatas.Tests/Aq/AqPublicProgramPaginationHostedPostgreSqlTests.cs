@@ -4,6 +4,7 @@ using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Tests.PostgreSql;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using AdmissionHost = Coglatas.Tests.PostgreSql.ConversationAdmissionHostedHttpTests.AdmissionHost;
 
@@ -36,6 +37,11 @@ public sealed class AqPublicProgramPaginationHostedPostgreSqlTests
             });
             Assert.Equal(targetCodes.Order(), listedCodes.Order());
 
+            var hiddenVenue = await ReadPageAsync(guest, route + "&venue=Unselected");
+            Assert.Empty(hiddenVenue.GetProperty("presentations").EnumerateArray());
+            Assert.False(hiddenVenue.TryGetProperty("nextCursor", out _));
+            Assert.Equal("search", Assert.Single(hiddenVenue.GetProperty("filters").EnumerateArray()).GetString());
+
             using var invalid = await guest.GetAsync(route + "&cursor=invalid-protected-cursor");
             Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
             using var repeatedPageSize = await guest.GetAsync(route + "&pageSize=1");
@@ -44,11 +50,61 @@ public sealed class AqPublicProgramPaginationHostedPostgreSqlTests
             Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
         });
 
+    [PostgreSqlFact]
+    public Task PublicFiltersRestrictPublishedRowsBeforePaginationAndPinCursorCriteria() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var (code, targetCodes) = await SeedProgramAsync(database, host, project, activity,
+                SurveyProgramFields.Title | SurveyProgramFields.Time | SurveyProgramFields.Venue);
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            var route = $"/api/v1/public/events/{code}/presentations?pageSize=1";
+            var both = await ReadPageAsync(guest, route + "&search=synthetic");
+            var cursor = Uri.EscapeDataString(both.GetProperty("nextCursor").GetString()!);
+            var next = await ReadPageAsync(guest, route + "&search=%20synthetic%20&cursor=" + cursor);
+            Assert.False(next.TryGetProperty("nextCursor", out _));
+            using var wrongCriteria = await guest.GetAsync(route + "&search=second&cursor=" + cursor);
+            Assert.Equal(HttpStatusCode.BadRequest, wrongCriteria.StatusCode);
+            var firstEntry = Assert.Single(both.GetProperty("presentations").EnumerateArray());
+            var startsAt = Uri.EscapeDataString(firstEntry.GetProperty("startAt").GetDateTimeOffset().UtcDateTime
+                .ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", System.Globalization.CultureInfo.InvariantCulture));
+            foreach (var query in new[]
+            {
+                "&search=first&search=second", "&venue=first&venue=second",
+                $"&from={startsAt}&from={startsAt}", $"&until={startsAt}&until={startsAt}",
+                "&from=tomorrow", "&from=", "&until=%20",
+            })
+            {
+                using var invalidFilter = await guest.GetAsync(route + query);
+                Assert.Equal(HttpStatusCode.BadRequest, invalidFilter.StatusCode);
+            }
+            var selected = await ReadPageAsync(guest, route + "&search=second&venue=Venue%20%25&from=" + startsAt);
+            var entry = Assert.Single(selected.GetProperty("presentations").EnumerateArray());
+            Assert.Equal(targetCodes[1], entry.GetProperty("surveyEntryRef").GetString());
+            Assert.False(selected.TryGetProperty("nextCursor", out _));
+            var excluded = await ReadPageAsync(guest, route + "&until=" + startsAt);
+            Assert.Empty(excluded.GetProperty("presentations").EnumerateArray());
+            var literalWildcard = await ReadPageAsync(guest, route + "&venue=%25");
+            Assert.Equal(targetCodes[1], Assert.Single(literalWildcard.GetProperty("presentations").EnumerateArray())
+                .GetProperty("surveyEntryRef").GetString());
+            Assert.False(literalWildcard.TryGetProperty("nextCursor", out _));
+
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var settings = await db.Set<EventFeedbackSettings>().SingleAsync();
+            settings.SetProgram(settings.VersionNo, true, SurveyProgramFields.Title, presenterNamesApproved: false);
+            await db.SaveChangesAsync();
+            using var priorPolicy = await guest.GetAsync(route + "&search=synthetic&cursor=" + cursor);
+            Assert.Equal(HttpStatusCode.BadRequest, priorPolicy.StatusCode);
+            var hiddenTime = await ReadPageAsync(guest, route + "&from=" + startsAt);
+            Assert.Empty(hiddenTime.GetProperty("presentations").EnumerateArray());
+            Assert.False(hiddenTime.TryGetProperty("nextCursor", out _));
+        });
+
     private static async Task<(string Code, string[] TargetCodes)> SeedProgramAsync(
-        string database, AdmissionHost host, Project project, ActivityEvent activity)
+        string database, AdmissionHost host, Project project, ActivityEvent activity,
+        SurveyProgramFields fields = SurveyProgramFields.Title)
     {
         var settings = EventFeedbackSettings.Create(activity, activity.StartsAt, activity.EndsAt, "UTC");
-        settings.SetProgram(settings.VersionNo, true, SurveyProgramFields.Title, presenterNamesApproved: false);
+        settings.SetProgram(settings.VersionNo, true, fields, presenterNamesApproved: false);
         var form = FormDefinition.Create(project.TenantId, host.Actor.Id, null, null, project.Id,
             FormPurpose.Survey, "Synthetic audience survey");
         var now = DateTimeOffset.UtcNow.AddMinutes(-5);
@@ -62,9 +118,9 @@ public sealed class AqPublicProgramPaginationHostedPostgreSqlTests
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         db.AddRange(settings, form, common, campaign, program);
         var targets = new List<(Presentation Presentation, SurveyTarget Target, PublishedSurveySchema Schema, string Code)>();
-        foreach (var title in new[] { "Synthetic first", "Synthetic second" })
+        foreach (var (title, venue) in new[] { ("Synthetic first", "Unselected venue"), ("Synthetic second", "Venue %") })
         {
-            var presentation = Presentation.Create(activity, title, "Unselected venue", activity.StartsAt, activity.EndsAt);
+            var presentation = Presentation.Create(activity, title, venue, activity.StartsAt, activity.EndsAt);
             var target = SurveyTarget.Create(campaign, presentation, Guid.NewGuid().ToString("N"));
             target.Configure(target.VersionNo, settings, null, null, enabled: true, resultsStopped: false);
             var extra = TargetQuestionSetVersion.Publish(target, 1, [], now);

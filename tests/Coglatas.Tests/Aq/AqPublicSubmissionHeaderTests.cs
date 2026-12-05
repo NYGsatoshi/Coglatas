@@ -113,7 +113,8 @@ public sealed class AqPublicSubmissionHeaderTests
     {
         public int SubmitCalls { get; private set; }
 
-        public Task<AqPublicProgram?> ReadProgramAsync(string codeDigest, string? cursor, int pageSize, CancellationToken cancellationToken) =>
+        public Task<AqPublicProgram?> ReadProgramAsync(string codeDigest, string? cursor, int pageSize, CancellationToken cancellationToken,
+            AqProgramFilters? filters = null) =>
             throw new InvalidOperationException("The submission endpoint must not read the public program.");
 
         public Task<AqPublicSurveyTarget?> ReadTargetAsync(string codeDigest, AqPublicSession? session, CancellationToken cancellationToken) =>

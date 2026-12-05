@@ -21,7 +21,13 @@ public sealed record AqPublicProgram(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Title,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TimeZone,
     IReadOnlyList<AqPublicProgramEntry> Presentations,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NextCursor);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NextCursor,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Filters = null);
+
+public sealed record AqProgramFilters(string? Search, string? Venue, DateTimeOffset? FromUtc, DateTimeOffset? UntilUtc)
+{
+    public const int MaximumTextLength = 160;
+}
 
 public sealed record AqPublicProgramEntry(
     string SurveyEntryRef,
@@ -93,7 +99,8 @@ public sealed record AqPublicWriteDecision(AqPublicCommandResult Result, AqPubli
 
 public interface IAqPublicSurveyStore
 {
-    Task<AqPublicProgram?> ReadProgramAsync(string codeDigest, string? cursor, int pageSize, CancellationToken cancellationToken);
+    Task<AqPublicProgram?> ReadProgramAsync(string codeDigest, string? cursor, int pageSize, CancellationToken cancellationToken,
+        AqProgramFilters? filters = null);
 
     Task<AqPublicSurveyTarget?> ReadTargetAsync(string codeDigest, AqPublicSession? session, CancellationToken cancellationToken);
 
@@ -111,7 +118,7 @@ public interface IAqPublicSurveyStore
 
 public sealed class AqInvalidProgramCursorException() : Exception("The public program cursor is invalid.");
 
-public sealed record AqProgramCursor(Guid EventId, Guid CodeId, DateTimeOffset StartsAtUtc, Guid PresentationId);
+public sealed record AqProgramCursor(Guid EventId, Guid CodeId, DateTimeOffset StartsAtUtc, Guid PresentationId, string? FilterScope = null);
 
 public interface IAqPublicProjectionCodec
 {

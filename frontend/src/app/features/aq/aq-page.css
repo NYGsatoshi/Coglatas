@@ -72,3 +72,21 @@
 .aq-question-order { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .75rem; }
 .aq-response-total { font-size: 1.25rem; font-weight: 650; background: var(--coglatas-color-bg-elevated); border-radius: .5rem; padding: 1rem; }
 @media (min-width: 64rem) { .aq-management { max-inline-size: 70rem; } }
+
+.aq-program-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-block: 1rem;
+  align-items: end;
+}
+
+.aq-program-filters label {
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+}
+
+.aq-program-filters input {
+  max-width: 100%;
+}
