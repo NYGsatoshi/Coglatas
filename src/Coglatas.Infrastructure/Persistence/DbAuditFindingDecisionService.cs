@@ -18,6 +18,7 @@ public sealed class DbAuditFindingDecisionService(
 {
     private const int MaxHistory = 100;
     private const int MaxRationaleLength = 1000;
+    private const string RedactedReviewerDisplayName = "Redacted reviewer";
 
     private static readonly IReadOnlyList<AuditFindingDecisionOptionResponse> DecisionOptions =
     [
@@ -67,7 +68,7 @@ public sealed class DbAuditFindingDecisionService(
         }
 
         if (findingId == Guid.Empty ||
-            !Enum.TryParse<AuditFindingReviewDecision>(request.Decision?.Trim(), ignoreCase: true, out var nextDecision) ||
+            !Enum.TryParse<AuditFindingReviewDecision>(NormalizeOptional(request.Decision), ignoreCase: true, out var nextDecision) ||
             !Enum.IsDefined(nextDecision))
         {
             return Failure<AuditFindingDecisionResponse>("ValidationFailed", "Review decision is invalid.");
@@ -192,7 +193,9 @@ public sealed class DbAuditFindingDecisionService(
         ArtifactFinding finding,
         CancellationToken cancellationToken)
     {
-        var history = await dbContext.Set<AuditFindingDecision>()
+        var capabilities = await auditAuthorization.GetCapabilitiesAsync(cancellationToken);
+        var canViewReviewerIdentity = capabilities.CanViewSensitiveMetadata;
+        var entries = await dbContext.Set<AuditFindingDecision>()
             .AsNoTracking()
             .Where(entry =>
                 entry.TenantId == finding.TenantId &&
@@ -200,16 +203,29 @@ public sealed class DbAuditFindingDecisionService(
             .OrderByDescending(entry => entry.CreatedAt)
             .ThenByDescending(entry => entry.Id)
             .Take(MaxHistory)
+            .Select(entry => new
+            {
+                entry.Id,
+                entry.Decision,
+                entry.PreviousDecision,
+                entry.Rationale,
+                entry.ReviewerUserId,
+                entry.ReviewerDisplayName,
+                entry.CreatedAt
+            })
+            .ToListAsync(cancellationToken);
+        // Reviewer identity is sensitive audit metadata; withhold it unless the caller holds
+        // the AuditSensitiveMetadataView capability, matching the audit grid and export paths.
+        var history = entries
             .Select(entry => new AuditFindingDecisionHistoryResponse(
                 entry.Id,
                 entry.Decision.ToString(),
                 entry.PreviousDecision.HasValue ? entry.PreviousDecision.Value.ToString() : null,
                 entry.Rationale,
-                entry.ReviewerUserId,
-                entry.ReviewerDisplayName,
+                canViewReviewerIdentity ? entry.ReviewerUserId : Guid.Empty,
+                canViewReviewerIdentity ? entry.ReviewerDisplayName : RedactedReviewerDisplayName,
                 entry.CreatedAt))
-            .ToListAsync(cancellationToken);
-        var capabilities = await auditAuthorization.GetCapabilitiesAsync(cancellationToken);
+            .ToList();
         var current = history.FirstOrDefault();
 
         return new AuditFindingDecisionResponse(

@@ -41,6 +41,7 @@ public sealed class AuditPackageExportService(
         : this(dbContext, artifacts, claimsEvidence, auditAuthorization, currentUser, storage, auditLogger, unitOfWork)
     {
         ArgumentNullException.ThrowIfNull(clock);
+        _clock = clock;
     }
 
     public AuditPackageExportService(
@@ -60,6 +61,14 @@ public sealed class AuditPackageExportService(
     }
 
     private const string PackageContentType = "application/zip";
+
+    // Submission bounds that cap queued/running backlog and the creation rate of durable export rows.
+    private const int MaxActiveJobsPerUser = 3;
+    private const int MaxActiveJobsPerTenant = 20;
+    private const int MaxSubmissionsPerUserPerWindow = 20;
+    private static readonly TimeSpan SubmissionWindow = TimeSpan.FromHours(1);
+
+    private readonly IClock? _clock;
 
     public async Task<Result<AuditPackageExportPreviewResponse>> PreviewAsync(
         Guid artifactVersionId,
@@ -136,6 +145,54 @@ public sealed class AuditPackageExportService(
         if (version?.Artifact is null || version.DeletedAt.HasValue || version.Artifact.DeletedAt.HasValue)
         {
             return Failure<AuditPackageExportJobResponse>("ArtifactVersionNotFound", "The artifact version is not available.");
+        }
+
+        // Bound durable work before any ExportJob or FileObject row is created.
+        var tenantId = version.TenantId;
+        var activeJobs = dbContext.ExportJobs
+            .AsNoTracking()
+            .Where(item =>
+                item.TenantId == tenantId &&
+                item.ExportType == TenantExportType.AuditPackage &&
+                (item.Status == ExportJobStatus.Queued || item.Status == ExportJobStatus.Running));
+
+        // Duplicate suppression: return the caller's own in-flight job for the same artifact version.
+        var storageKeySuffix = $"/{request.ArtifactVersionId:N}.zip";
+        var existingJob = await activeJobs
+            .Where(item =>
+                item.RequestedByUserId == userId &&
+                item.FileObject != null &&
+                item.FileObject.StorageKey.EndsWith(storageKeySuffix))
+            .Include(item => item.FileObject)
+            .OrderBy(item => item.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (existingJob?.FileObject is not null)
+        {
+            return Result<AuditPackageExportJobResponse>.Success(ToJobResponse(existingJob, existingJob.FileObject));
+        }
+
+        if (await activeJobs.CountAsync(item => item.RequestedByUserId == userId, cancellationToken) >= MaxActiveJobsPerUser ||
+            await activeJobs.CountAsync(cancellationToken) >= MaxActiveJobsPerTenant)
+        {
+            return Failure<AuditPackageExportJobResponse>(
+                "ExportQueueLimitExceeded",
+                "Too many Audit package exports are in progress. Try again after they complete.");
+        }
+
+        var windowStart = (_clock?.UtcNow ?? DateTimeOffset.UtcNow) - SubmissionWindow;
+        var recentSubmissions = await dbContext.ExportJobs
+            .AsNoTracking()
+            .CountAsync(item =>
+                item.TenantId == tenantId &&
+                item.ExportType == TenantExportType.AuditPackage &&
+                item.RequestedByUserId == userId &&
+                item.CreatedAt >= windowStart,
+                cancellationToken);
+        if (recentSubmissions >= MaxSubmissionsPerUserPerWindow)
+        {
+            return Failure<AuditPackageExportJobResponse>(
+                "ExportQueueLimitExceeded",
+                "Too many Audit package exports were requested recently. Try again later.");
         }
 
         var job = new ExportJob
