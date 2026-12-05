@@ -289,9 +289,10 @@ describe('AqManagement workspace navigation', () => {
     fixture.detectChanges();
     expect(root.querySelector('[role="status"]')).not.toBeNull();
     expect(root.textContent).not.toContain('SVG');
-    active.next({ items: [generated('pdf')] });
+    active.next({ items: [{ ...generated('pdf'), actorRef: 'operator-ref' }] });
     fixture.detectChanges();
     expect(root.textContent).toContain('PDF');
+    expect(root.textContent).toContain('operator-ref');
     expect(button('最初のページ')).toBeUndefined();
   });
 
@@ -403,6 +404,30 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('keeps keyboard focus in the moved question and choice at their new boundary', async () => {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+
+    const moveFirstToEnd = (up: string, down: string, expectedLabel: string) => {
+      const trigger = root.querySelector<HTMLButtonElement>(`[data-testid="${down}"]`)!;
+      const opposite = trigger.parentElement!.querySelector<HTMLButtonElement>(`[data-testid="${up}"]`)!;
+      trigger.focus();
+      expect(trigger.ownerDocument.activeElement).toBe(trigger);
+      // Native keyboard activation raises the same click on the focused button.
+      trigger.click();
+      harness.detectChanges();
+      expect(trigger.disabled).toBe(true);
+      expect(opposite.ownerDocument.activeElement).toBe(opposite);
+      expect(opposite.getAttribute('aria-label')).toContain(expectedLabel);
+    };
+
+    moveFirstToEnd('aq-question-move-up', 'aq-question-move-down', 'First (2/2)');
+    moveFirstToEnd('aq-option-move-up', 'aq-option-move-down', '2');
+    expect(command).not.toHaveBeenCalled();
+  });
+
   it('drops stable question and option keys within their own lists and can undo both changes', async () => {
     const harness = await RouterTestingHarness.create('/manage/event');
     const root = harness.routeNativeElement!;
@@ -455,6 +480,47 @@ describe('AqManagement workspace navigation', () => {
     expect(comparison.textContent).toContain('順序変更 First');
     expect(label.value).toBe('Edited label');
     expect(command).not.toHaveBeenCalled();
+  });
+
+  it('compares a target draft with a selected historical publication without replacing local edits', async () => {
+    const versionsPath = 'survey-targets/target/question-set-versions';
+    const historical = { ...fields[0], label: 'Original target question' };
+    read.mockImplementation(path => {
+      if (path === versionsPath) return of({ items: [
+        { id: 'newer', versionNo: 2, state: 'published' },
+        { id: 'older', versionNo: 1, state: 'published' },
+      ] });
+      if (path === versionsPath + '/newer') return of({ fields: [fields[0]] });
+      if (path === versionsPath + '/older') return of({ fields: [historical] });
+      return readDefault(path);
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-edit-target-questions"]')!.click();
+    harness.detectChanges();
+
+    const control = root.querySelector<HTMLSelectElement>('[data-testid="aq-compare-version"]')!;
+    expect(control.value).toBe('newer');
+    const label = root.querySelector<HTMLButtonElement>('[data-testid="aq-question-duplicate"]')!
+      .closest('li')!.querySelector<HTMLInputElement>('label input')!;
+    label.value = 'Unpublished target edit';
+    label.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+
+    select(harness, 'aq-compare-version', 'older');
+    expect(read).toHaveBeenLastCalledWith(versionsPath + '/older');
+    const comparison = root.querySelector('[data-testid="aq-question-differences"]')!;
+    expect(comparison.textContent).toContain('変更 Unpublished target edit');
+    expect(comparison.textContent).toContain('以前 Original target question');
+    expect(label.value).toBe('Unpublished target edit');
+    expect(control.value).toBe('older');
+    expect(command).not.toHaveBeenCalled();
+
+    select(harness, 'aq-compare-version', '');
+    expect(comparison.textContent).not.toContain('Original target question');
+    expect(label.value).toBe('Unpublished target edit');
   });
 
   it('preserves a conflicting draft until explicit archival and restores the selected publication', async () => {

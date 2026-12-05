@@ -174,6 +174,27 @@ public sealed class AqPublishedSchemaTests
     }
 
     [Fact]
+    public void SuccessorAppearanceUsesNewSchemaIdentityAndRetainsThePinnedThemeAndDescription()
+    {
+        var (_, form, target) = NewPublicationScope();
+        var common = FormVersion.Publish(form, 1, [new("comment", "Comment", SurveyFieldType.Text, false, [])], PublishedAt);
+        var initial = TargetQuestionSetVersion.Publish(target, 1, [], PublishedAt);
+        var previous = PublishedSurveyAppearance.Compose(target, common, initial, "previous", PublishedAt,
+            null, null, null, new FormDesignLayer(Radius: FormDesignRadius.Large), "Published notice");
+        var additional = TargetQuestionSetVersion.Publish(target, 2, [], PublishedAt);
+        var next = PublishedSurveySchema.Compose(target, common, additional, "next", PublishedAt.AddMinutes(1));
+
+        PublishedSurveyAppearance.CarryForward(target, previous.Schema, next);
+
+        var nextJson = Assert.IsType<string>(next.AppearanceSnapshotJson);
+        Assert.NotEqual(previous.Schema.AppearanceSnapshotJson, nextJson);
+        var restored = PublishedSurveyAppearance.ReadSnapshot(target, next, nextJson);
+        Assert.Equal(previous.Appearance.Theme, restored.Theme);
+        Assert.Equal("Published notice", restored.DescriptionMarkdown);
+        Assert.Throws<InvalidOperationException>(() => PublishedSurveyAppearance.ReadSnapshot(target, previous.Schema, nextJson));
+    }
+
+    [Fact]
     public void DescriptionAssemblyEnforcesBothCharacterAndEscapedStorageLimits()
     {
         var (_, form, target) = NewPublicationScope();

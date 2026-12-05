@@ -4,31 +4,17 @@ import type { SurveyField } from './aq-api';
 import { AqDescriptionView } from './aq-description-view';
 import { maximumAqDescriptionLength } from './aq-description';
 import { AqSurveyQuestion } from './aq-survey-question';
+import { aqBuiltInThemes, aqThemeFonts as fonts, aqThemeRadii as radii, aqThemeSpacing as spacing,
+  AqSurveyThemeStyle, type AqThemePalette } from './aq-survey-theme';
 
 type Viewport = 'desktop' | 'phone';
-type ColorRole = 'background' | 'text' | 'actionBackground' | 'actionText';
-type Palette = Readonly<Record<ColorRole, string>>;
-const light: Palette = { background: '#FFFFFF', text: '#29374C', actionBackground: '#315BD8', actionText: '#F0F4FA' };
+type ColorRole = keyof AqThemePalette;
 const presets = {
-  standard: light,
-  school: { ...light, actionBackground: '#087B65' },
-  event: { ...light, actionBackground: '#6753BD' },
-  business: { ...light, actionBackground: '#29374C' },
-  dark: { background: '#0B141D', text: '#D6E1F0', actionBackground: '#0669DF', actionText: '#F2F5FB' },
+  ...aqBuiltInThemes,
+  dark: { ...aqBuiltInThemes.standard, background: '#0B141D', text: '#D6E1F0', actionBackground: '#0669DF', actionText: '#F2F5FB' },
 } as const;
 type Preset = keyof typeof presets;
-
 const colors: readonly ColorRole[] = ['background', 'text', 'actionBackground', 'actionText'];
-const fonts = {
-  coglatas: 'var(--coglatas-font-family)', systemSans: 'system-ui, sans-serif', systemSerif: 'serif',
-} as const;
-const radii = {
-  none: 'var(--coglatas-radius-none)', small: 'var(--coglatas-radius-sm)', medium: 'var(--coglatas-radius-md)',
-  large: 'var(--coglatas-radius-lg)', extraLarge: 'var(--coglatas-radius-xl)',
-} as const;
-const spacing = {
-  compact: 'var(--coglatas-space-2)', comfortable: 'var(--coglatas-space-4)', spacious: 'var(--coglatas-space-5)',
-} as const;
 const text = {
   ja: {
     preview: 'フォームの表示をプレビュー', only: '編集中の設問を表示します。プレビューの設定は保存されません。',
@@ -76,7 +62,7 @@ function luminance(rgb: string): number {
 
 @Component({
   selector: 'app-aq-design-preview',
-  imports: [AqDescriptionView, AqSurveyQuestion],
+  imports: [AqDescriptionView, AqSurveyQuestion, AqSurveyThemeStyle],
   templateUrl: './aq-design-preview.html',
   styleUrl: './aq-design-preview.css',
   host: { '[attr.lang]': 'i18n.localeTag()' },
@@ -95,16 +81,16 @@ export class AqDesignPreview {
   protected readonly font = signal<keyof typeof fonts>('coglatas');
   protected readonly radius = signal<keyof typeof radii>('medium');
   protected readonly gap = signal<keyof typeof spacing>('comfortable');
-  private readonly customColors = signal<Partial<Palette>>({});
+  private readonly customColors = signal<Partial<AqThemePalette>>({});
   protected readonly colorRoles = colors;
   protected readonly presetOptions = Object.keys(presets) as Preset[];
   protected readonly fontOptions = Object.keys(fonts) as (keyof typeof fonts)[];
   protected readonly radiusOptions = Object.keys(radii) as (keyof typeof radii)[];
   protected readonly spacingOptions = Object.keys(spacing) as (keyof typeof spacing)[];
-  protected readonly palette = computed<Palette>(() => ({ ...presets[this.preset()], ...this.customColors() }));
-  protected readonly fontValue = computed(() => fonts[this.font()]);
-  protected readonly radiusValue = computed(() => radii[this.radius()]);
-  protected readonly gapValue = computed(() => spacing[this.gap()]);
+  protected readonly palette = computed<AqThemePalette>(() => ({ ...presets[this.preset()], ...this.customColors() }));
+  protected readonly theme = computed(() => ({
+    ...this.palette(), font: this.font(), radius: this.radius(), spacing: this.gap(),
+  }));
   protected readonly contrastFailures = computed(() => {
     const palette = this.palette();
     return ([
@@ -125,8 +111,8 @@ export class AqDesignPreview {
     this.preset.set(value as Preset);
     this.customColors.set({});
     this.font.set('coglatas');
-    this.radius.set(value === 'event' ? 'extraLarge' : value === 'business' ? 'small' : 'medium');
-    this.gap.set(value === 'school' ? 'spacious' : 'comfortable');
+    this.radius.set(presets[value as Preset].radius);
+    this.gap.set(presets[value as Preset].spacing);
   }
 
   protected setViewport(value: string): void {

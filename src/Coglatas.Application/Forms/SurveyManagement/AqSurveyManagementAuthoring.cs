@@ -8,6 +8,24 @@ namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed partial class AqSurveyManagementService
 {
+    public async Task<Result<AqManagementPage<AqFormSummary>>> ListWorkspaceFormsAsync(
+        Guid workspaceId, string? cursor, int pageSize, CancellationToken token)
+    {
+        if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
+            return Failure<AqManagementPage<AqFormSummary>>(new("AuthenticationRequired", "Sign in to continue."));
+        if (workspaceId == Guid.Empty || currentTenant is not { IsAvailable: true, IsPlatformScope: false }
+            || !await forms.CanCreateForm(actor, workspaceId, null, null, token)
+            || !await HasAsync(actor, workspaceId, EditQuestions, token))
+            return NotFound<AqManagementPage<AqFormSummary>>();
+
+        var canPublish = await HasAsync(actor, workspaceId, Manage, token);
+        return await PageAsync<FormDefinition, AqFormSummary>(
+            form => form.Purpose == FormPurpose.Survey && form.WorkspaceId == workspaceId && form.DeletedAt == null,
+            workspaceId, cursor, pageSize,
+            form => ToFormSummary(form) with { CanPublishFirstVersion = canPublish && form.VersionNo == 1 },
+            token, "workspace-surveys");
+    }
+
     public async Task<Result<AqManagementPage<AqFormSummary>>> ListFormsAsync(
         Guid eventId, string? cursor, int pageSize, CancellationToken cancellationToken)
     {
@@ -286,14 +304,42 @@ public sealed partial class AqSurveyManagementService
             if (duplicate is not null)
                 return Conflict<AqTargetSummary>("The campaign already has a target for this presentation.");
 
+            var selectedPreset = request.PublicThemePreset switch
+            {
+                "standard" => FormDesignPreset.Standard,
+                "school" => FormDesignPreset.School,
+                "event" => FormDesignPreset.Event,
+                "business" => FormDesignPreset.Business,
+                _ => (FormDesignPreset?)null
+            };
+            if (request.PublicThemePreset is not null && selectedPreset is null)
+                return Failure<AqTargetSummary>(new("ValidationFailed",
+                    "Select a supported survey theme.", Target: "publicThemePreset"));
+            var design = selectedPreset is { } preset ? FormDesignSnapshot.Preset(preset) : null;
+            var description = request.PublicDescriptionMarkdown;
+
             var target = SurveyTarget.Create(campaign, presentation, NewOpaqueToken());
             target.Configure(target.VersionNo, settings, boundaries.StartAt, boundaries.EndAt, boundaries.Enabled, boundaries.ResultsStopped,
                 receptionStopped: boundaries.ReceptionStopped, requiresConfirmation: boundaries.RequiresConfirmation);
-            store.Add(target);
-            await store.FlushAsync(token);
             var now = clock.UtcNow;
             var emptyVersion = TargetQuestionSetVersion.Publish(target, 1, [], now);
-            var composition = PublishedSurveySchema.Compose(target, common, emptyVersion, NewOpaqueToken(), now);
+            PublishedSurveySchema composition;
+            var versionRef = NewOpaqueToken();
+            try
+            {
+                composition = design is not null || description is { Length: > 0 }
+                    ? PublishedSurveyAppearance.Compose(target, common, emptyVersion, versionRef, now,
+                        null, null, null, design, description, renderTheme: design is not null).Schema
+                    : PublishedSurveySchema.Compose(target, common, emptyVersion, versionRef, now);
+            }
+            catch (ArgumentException) when (request.PublicDescriptionMarkdown is { Length: > 0 })
+            {
+                return Failure<AqTargetSummary>(new("ValidationFailed",
+                    "Shorten the public survey description or remove invalid characters.", Target: "publicDescriptionMarkdown"));
+            }
+
+            store.Add(target);
+            await store.FlushAsync(token);
             store.Add(emptyVersion);
             store.Add(composition);
             await store.FlushAsync(token);
@@ -392,8 +438,6 @@ public sealed partial class AqSurveyManagementService
             {
                 if (draft is null || request.Compatibility is not null || string.IsNullOrWhiteSpace(request.ChangeReason))
                     return Invalid<AqVersionSummary>("Review the saved draft and supply a reason to confirm a replacement without analytical compatibility.");
-                if (HasPublishedDesign(publication))
-                    return Conflict<AqVersionSummary>("The replacement must preserve or explicitly replace the current published design.");
                 changeReason = request.ChangeReason.Trim();
             }
 
@@ -417,6 +461,8 @@ public sealed partial class AqSurveyManagementService
                 ? TargetQuestionSetVersion.Publish(target, nextNumber, fields, now, changeReason)
                 : TargetQuestionSetVersion.PublishCorrection(target, previous, nextNumber, fields, now, request.ChangeReason!);
             var composition = PublishedSurveySchema.Compose(target, common, addition, NewOpaqueToken(), now);
+            if (!TryCarryPublishedDesign(target, publication, composition))
+                return Conflict<AqVersionSummary>("The current published design could not be preserved.");
             store.Add(addition);
             store.Add(composition);
             await store.FlushAsync(token);

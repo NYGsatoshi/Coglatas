@@ -48,6 +48,8 @@
 .aq-page .aq-primary { background: var(--coglatas-color-action-primary-fill); color: var(--coglatas-color-action-primary-text); font-weight: 650; }
 .aq-page .aq-primary:not(:disabled):hover { background: var(--coglatas-color-action-primary-fill-hover); }
 .aq-page .aq-primary:disabled { opacity: .65; }
+.aq-themed form, .aq-themed .aq-grid { gap: var(--aq-theme-spacing); }
+.aq-themed fieldset, .aq-themed .aq-panel, .aq-themed .aq-primary { border-radius: var(--aq-theme-radius); }
 .aq-submit, .aq-more { inline-size: 100%; }
 .aq-list { list-style: none; display: grid; gap: .75rem; padding: 0; }
 .aq-list p, .aq-panel p { margin-block: .25rem; white-space: pre-wrap; }

@@ -382,7 +382,7 @@ public sealed class EfAqPublicSurveyStore(
 
     private async Task LockResponseCapacityAsync(PublicCodeBinding code, CancellationToken token)
     {
-        await context.Database.ExecuteSqlInterpolatedAsync($"""
+        await context.Database.ExecuteSqlAsync($"""
             SELECT 1 FROM survey_campaigns AS campaign
             JOIN survey_targets AS target
                 ON target."CampaignId" = campaign."Id" AND target."TenantId" = campaign."TenantId"
@@ -390,7 +390,7 @@ public sealed class EfAqPublicSurveyStore(
             FOR NO KEY UPDATE OF campaign
             """, token);
 
-        await context.Database.ExecuteSqlInterpolatedAsync($"""
+        await context.Database.ExecuteSqlAsync($"""
             SELECT 1 FROM survey_targets AS target
             WHERE target."Id" = {code.SurveyTargetId} AND target."TenantId" = {code.TenantId}
             FOR NO KEY UPDATE OF target
