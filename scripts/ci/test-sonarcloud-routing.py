@@ -904,8 +904,19 @@ class SonarParallelCoverageTests(unittest.TestCase):
                         proof.index("Verify executed tests and production coverage before publication"))
         for filename in ("sec17-deep.yml", "sec17-file-policy.yml"):
             workflow = (ROOT / ".github/workflows" / filename).read_text()
-            self.assertIn("      - 'tests/Coglatas.Tests/PostgreSql/PostgreSqlMigrationTestDatabase.cs'",
-                          workflow.split("  pull_request:\n", 1)[1].split("  push:", 1)[0])
+            path_filter = workflow.split("  pull_request:\n", 1)[1].split("  push:", 1)[0]
+            for dependency in ("tests/Coglatas.Tests/PostgreSql/PostgreSqlMigrationTestDatabase.cs",
+                               "global.json",
+                               "tests/Coglatas.Tests/Coglatas.Tests.csproj",
+                               "tests/Coglatas.Tests/packages.lock.json",
+                               "src/Coglatas.Application/Auth/**",
+                               "src/Coglatas.Web/Program.cs",
+                               "src/Coglatas.Web/Controllers/AuthController.cs",
+                               "src/Coglatas.Web/Configuration/HttpSecurityPolicy.cs",
+                               "src/Coglatas.Web/Middleware/CsrfProtectionMiddleware.cs",
+                               "src/Coglatas.Web/Security/DbSessionCookieAuthenticationEvents.cs"):
+                with self.subTest(workflow=filename, dependency=dependency):
+                    self.assertIn(f"      - '{dependency}'", path_filter.splitlines())
         self.assertIn("Verify executed tests and production coverage before publication", proof)
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", proof)
         self.assertNotIn("secrets.", proof)
