@@ -16,4 +16,23 @@ public sealed class FileDownloadGrantRepository(AppDbContext dbContext) : IFileD
     {
         await dbContext.FileDownloadGrants.AddAsync(grant, cancellationToken);
     }
+
+    public async Task<int> DeleteExpiredAsync(
+        DateTimeOffset expiredBeforeUtc,
+        int maxCount,
+        CancellationToken cancellationToken = default)
+    {
+        if (maxCount <= 0)
+        {
+            return 0;
+        }
+
+        var expired = await dbContext.FileDownloadGrants
+            .Where(grant => grant.ExpiresAt < expiredBeforeUtc)
+            .OrderBy(grant => grant.ExpiresAt)
+            .Take(maxCount)
+            .ToListAsync(cancellationToken);
+        dbContext.FileDownloadGrants.RemoveRange(expired);
+        return expired.Count;
+    }
 }
