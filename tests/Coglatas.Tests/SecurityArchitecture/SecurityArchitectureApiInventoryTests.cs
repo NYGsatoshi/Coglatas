@@ -14,13 +14,13 @@ public sealed class SecurityArchitectureApiInventoryTests
     private static readonly (Type Controller, int EndpointCount)[] AqProtectedControllers =
     [
         (typeof(AqRosterImportController), 2),
-        (typeof(AqSurveyEntryCodesController), 7),
-        (typeof(AqSurveyManagementController), 33),
+        (typeof(AqSurveyEntryCodesController), 10),
+        (typeof(AqSurveyManagementController), 34),
         (typeof(FeedbackCsvController), 4),
         (typeof(FeedbackInvitationsController), 8),
         (typeof(FeedbackModerationController), 8),
         (typeof(FeedbackNotesController), 4),
-        (typeof(PresentationFeedbackController), 5)
+        (typeof(PresentationFeedbackController), 6)
     ];
 
     internal static int ExpectedProtectedHttpEndpointCount =>
@@ -175,6 +175,11 @@ public sealed class SecurityArchitectureApiInventoryTests
             Assert.Equal(typeof(AqSurveyEntryCodesController).FullName, qrShare.GetProperty("controller").GetString());
             Assert.False(qrShare.GetProperty("allowAnonymous").GetBoolean());
             Assert.True(qrShare.GetProperty("authenticatedUserRequired").GetBoolean());
+            var targetReportCount = Assert.Single(protectedHttp, row =>
+                row.GetProperty("normalizedPath").GetString() ==
+                    "/api/v1/core/presentations/{presentationId}/survey-targets/{targetId}/feedback-report-count" &&
+                row.GetProperty("method").GetString() == "GET");
+            Assert.Equal(typeof(PresentationFeedbackController).FullName, targetReportCount.GetProperty("controller").GetString());
             Assert.Equal(ExpectedProtectedHttpEndpointCount, protectedHttp.Length);
             Assert.Equal(28, endpoints.Count(row => row.GetProperty("authorizationRequired").GetBoolean() &&
                 !row.GetProperty("authenticatedUserRequired").GetBoolean()));

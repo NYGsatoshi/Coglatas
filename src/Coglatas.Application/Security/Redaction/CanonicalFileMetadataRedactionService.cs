@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Coglatas.Application.Search;
 
 namespace Coglatas.Application.Security.Redaction;
 
@@ -13,6 +14,7 @@ public sealed class CanonicalFileMetadataRedactionService(
     CanonicalRedactionService inner) : IRedactionService
 {
     private const string ConfidentialMarker = "[redacted:confidential]";
+    private const string FileNameMarker = "[redacted:file]";
 
     private static readonly JsonSerializerOptions ProjectionJson =
         new(JsonSerializerDefaults.Web);
@@ -26,6 +28,7 @@ public sealed class CanonicalFileMetadataRedactionService(
         "uploader",
         "uploaderuserid",
         "uploaderdisplayname",
+        "actordisplayname",
         "targetlabel",
         "ownerlabel",
         "scopelabel",
@@ -36,6 +39,35 @@ public sealed class CanonicalFileMetadataRedactionService(
         object source,
         RedactionProfile profile)
     {
+        if (profile == RedactionProfile.SearchSnippet &&
+            context.AuthorizationState == RedactionAuthorizationState.Allowed &&
+            source is SearchResponse search &&
+            search.Items.Any(item => item.Type == SearchResultType.File))
+        {
+            // File search aliases retain their original classifications.
+            var allowFileName = context.FieldAccessPolicy.Allows(
+                CanonicalDataClassification.Confidential, "originalfilename");
+            var allowUploader = context.FieldAccessPolicy.Allows(
+                CanonicalDataClassification.Confidential, "uploadedbydisplayname");
+            if (!allowFileName || !allowUploader)
+            {
+                var projectedSearch = search with
+                {
+                    Items = search.Items.Select(item => item.Type == SearchResultType.File
+                        ? item with
+                        {
+                            Title = allowFileName ? item.Title : FileNameMarker,
+                            AuthorDisplayName = allowUploader || item.AuthorDisplayName is null
+                                ? item.AuthorDisplayName
+                                : ConfidentialMarker
+                        }
+                        : item).ToArray()
+                };
+
+                return inner.Redact(context, projectedSearch, profile) with { RedactionApplied = true };
+            }
+        }
+
         var baseline = inner.Redact(context, source, profile);
         if (profile != RedactionProfile.FileMetadata || baseline.Value is RedactedPayload)
         {
@@ -112,7 +144,7 @@ public sealed class CanonicalFileMetadataRedactionService(
     {
         if (normalizedName.Contains("filename", StringComparison.Ordinal))
         {
-            return JsonValue.Create("[redacted:file]");
+            return JsonValue.Create(FileNameMarker);
         }
 
         // Identifier-shaped metadata must preserve its transport type after

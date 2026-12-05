@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Coglatas.Domain.Common;
+using Coglatas.Domain.Enums;
 
 namespace Coglatas.Domain.Entities;
 
@@ -25,6 +26,7 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
     public Guid? FormDefinitionId { get; private set; }
     public Guid? SurveyTargetId { get; private set; }
     public long Revision { get; private set; }
+    public DateTimeOffset? ArchivedAtUtc { get; private set; }
     public string QuestionsJson { get; private set; } = "[]";
 
     public static SurveyQuestionDraft Create(FormDefinition form) =>
@@ -32,6 +34,29 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
 
     public static SurveyQuestionDraft Create(SurveyTarget target) =>
         new() { TenantId = target.TenantId, SurveyTargetId = target.Id };
+
+    public static SurveyQuestionDraft CreateFromPublication(FormDefinition form, FormVersion publication)
+    {
+        if (form.Purpose != FormPurpose.Survey || publication.TenantId != form.TenantId ||
+            publication.FormDefinitionId != form.Id)
+        {
+            throw new ArgumentException("The publication must belong to the Survey form.", nameof(publication));
+        }
+
+        var draft = Create(form);
+        draft.ReplaceQuestions(SurveySchemaSnapshot.ReadPart<SurveyField[]>(publication.SnapshotJson));
+        return draft;
+    }
+
+    public static SurveyQuestionDraft CreateFromPublication(SurveyTarget target, TargetQuestionSetVersion publication)
+    {
+        if (publication.TenantId != target.TenantId || publication.SurveyTargetId != target.Id)
+            throw new ArgumentException("The publication must belong to the Survey target.", nameof(publication));
+
+        var draft = Create(target);
+        draft.ReplaceQuestions(SurveySchemaSnapshot.ReadPart<SurveyField[]>(publication.SnapshotJson));
+        return draft;
+    }
 
     public IReadOnlyList<SurveyDraftQuestion> ReadQuestions() =>
         JsonSerializer.Deserialize<SurveyDraftQuestion[]>(QuestionsJson)
@@ -82,6 +107,26 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
     }
 
     public void AdvancePublicationRevision() => Revision = checked(Revision + 1);
+
+    public void Archive(DateTimeOffset archivedAt)
+    {
+        if (ArchivedAtUtc is not null)
+            throw new InvalidOperationException("The question draft is already archived.");
+
+        ArchivedAtUtc = archivedAt.ToUniversalTime();
+    }
+
+    public void AdvanceInitialRevisionPast(long previousRevision)
+    {
+        if (Revision != 1 || ArchivedAtUtc is not null || previousRevision < 0)
+            throw new InvalidOperationException("Only a new question draft can start after an archived revision.");
+        if (previousRevision == 0)
+            return;
+
+        var revision = checked(previousRevision + 1);
+        QuestionsJson = JsonSerializer.Serialize(ReadQuestions().Select(question => question with { VersionNo = revision }));
+        Revision = revision;
+    }
 
     private void Store(SurveyDraftQuestion[] questions)
     {

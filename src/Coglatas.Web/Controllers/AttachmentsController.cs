@@ -1,6 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 using Coglatas.Application.Files;
+using Coglatas.Application.Security.Redaction;
 using Coglatas.Domain.Enums;
+using Coglatas.Web.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -9,6 +11,7 @@ namespace Coglatas.Web.Controllers;
 
 [ApiController]
 [Authorize]
+[CanonicalFileMetadataProjection]
 public sealed class AttachmentsController(IFileService files) : ApiResultControllerBase
 {
     [HttpPost("api/attachments")]
@@ -32,7 +35,18 @@ public sealed class AttachmentsController(IFileService files) : ApiResultControl
     }
 
     [HttpGet("api/attachments/{attachmentId:guid}")]
-    public async Task<IActionResult> Get(Guid attachmentId, CancellationToken cancellationToken) => ToActionResult(await files.GetAsync(attachmentId, cancellationToken));
+    public async Task<IActionResult> Get(Guid attachmentId, CancellationToken cancellationToken)
+    {
+        var result = await files.GetAsync(attachmentId, cancellationToken);
+        return result.IsSuccess
+            ? Ok(CanonicalRedactionProjection.Apply(
+                HttpContext,
+                result.Value!,
+                RedactionProfile.FileMetadata,
+                "FileRead",
+                RedactionAuthorizationState.Allowed))
+            : ToActionResult(result);
+    }
 
     [HttpGet("api/attachments/{attachmentId:guid}/download")]
     public async Task<IActionResult> Download(Guid attachmentId, CancellationToken cancellationToken)
@@ -44,6 +58,7 @@ public sealed class AttachmentsController(IFileService files) : ApiResultControl
     }
 
     [HttpPost("api/attachments/{attachmentId:guid}/download-grants")]
+    [EnableRateLimiting("file-download-grant")]
     public async Task<IActionResult> CreateDownloadGrant(
         Guid attachmentId,
         [FromBody] FileDownloadGrantRequest? request,

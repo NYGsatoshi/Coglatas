@@ -20,7 +20,11 @@ public interface IAqSurveyManagementStore
         where T : Entity, ITenantEntity;
 
     Task<FormVersion?> FindCommonVersionAsync(Guid formId, Guid versionId, CancellationToken cancellationToken);
-    Task<TargetQuestionSetVersion?> FindAdditionalVersionAsync(Guid targetId, Guid versionId, CancellationToken cancellationToken);
+    Task<TargetQuestionSetVersion?> FindPublishedAdditionalVersionAsync(Guid targetId, Guid versionId, CancellationToken cancellationToken);
+    Task<long> LatestArchivedDraftRevisionAsync(Guid ownerId, bool forTarget, CancellationToken cancellationToken);
+    Task<IReadOnlyList<TargetQuestionSetVersion>> PagePublishedAdditionalVersionsAsync(
+        Guid targetId, Guid? after, int take, CancellationToken cancellationToken);
+    Task<int?> ReadLatestAdditionalVersionNumberAsync(Guid targetId, CancellationToken cancellationToken);
     Task<IReadOnlySet<Guid>> ReadSchemasWithQuestionsAsync(Guid[] schemaIds, CancellationToken cancellationToken);
     void Add<T>(T entity) where T : Entity, ITenantEntity;
     void Remove<T>(T entity) where T : Entity, ITenantEntity;
@@ -61,16 +65,18 @@ public sealed record AqPresentationResultsSettings(bool ResultsStopped, bool Eff
 public sealed record AqFormOwnerRequest(string ScopeType, Guid ScopeId);
 public sealed record AqFormCopySource(Guid FormId, Guid VersionId);
 public sealed record AqCreateFormRequest(AqFormOwnerRequest? Owner, string Purpose, string Title, string? Description,
-    AqFormCopySource? CopyFrom = null);
+    AqFormCopySource? CopyFrom = null, string? StandardTemplateVersion = null);
 public sealed record AqFormCreated(Guid Id, string State, long VersionNo);
-public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string State, long VersionNo);
+public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string State, long VersionNo,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanPublishFirstVersion = null);
 public sealed record AqFormField(
     string FieldKey, string Label, string Type, bool Required,
     IReadOnlyList<SurveyOption>? Options, SurveyFieldConstraints? Constraints);
 public sealed record AqFieldCompatibility(string PreviousFieldKey, string FieldKey);
 public sealed record AqPublishQuestionVersionRequest(
     long ExpectedVersionNo, string Action, IReadOnlyList<AqFormField>? Fields,
-    string? ChangeReason, IReadOnlyList<AqFieldCompatibility>? Compatibility, long? ExpectedDraftRevision = null);
+    string? ChangeReason, IReadOnlyList<AqFieldCompatibility>? Compatibility, long? ExpectedDraftRevision = null,
+    bool AcceptIncompatiblePublication = false);
 public sealed record AqVersionSummary(Guid Id, string State, long VersionNo);
 public sealed record AqVersionDetail(
     Guid Id, string State, long VersionNo, IReadOnlyList<AqFormField> Fields,
@@ -89,11 +95,13 @@ public sealed record AqCampaignSummary(
     AqResponseCapacitySettings? ResponseCapacity = null);
 public sealed record AqTargetSettings(bool Enabled, bool ResultsStopped, DateTimeOffset? StartAt, DateTimeOffset? EndAt,
     bool ReceptionStopped = false, bool RequiresConfirmation = false);
-public sealed record AqCreateTargetRequest(Guid PresentationId, Guid CommonVersionId, AqTargetSettings? Settings);
+public sealed record AqCreateTargetRequest(Guid PresentationId, Guid CommonVersionId, AqTargetSettings? Settings,
+    string? PublicDescriptionMarkdown = null, string? PublicThemePreset = null);
 public sealed record AqUpdateTargetRequest(
     long ExpectedVersionNo, bool? Enabled, bool? ResultsStopped,
     System.Text.Json.JsonElement StartAt, System.Text.Json.JsonElement EndAt, Guid? CommonVersionId = null,
-    AqResponseCapacityChange? ResponseCapacity = null, bool? ReceptionStopped = null, bool? RequiresConfirmation = null);
+    AqResponseCapacityChange? ResponseCapacity = null, bool? ReceptionStopped = null, bool? RequiresConfirmation = null,
+    bool AcceptIncompatiblePublication = false);
 public sealed record AqTargetSummary(
     Guid Id, Guid CampaignId, Guid PresentationId, Guid CommonVersionId, long VersionNo,
     AqTargetSettings Settings, DateTimeOffset? EffectiveStartsAt, DateTimeOffset? EffectiveEndsAt,

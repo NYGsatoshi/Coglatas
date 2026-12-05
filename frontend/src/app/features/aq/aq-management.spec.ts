@@ -1,13 +1,15 @@
+import { signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { Observable, of, Subject, throwError } from 'rxjs';
+import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade, type RealtimeCatchUpCallback } from '../../core/realtime/realtime.facade';
 import { AqApi, SurveyField } from './aq-api';
 import { AqManagement } from './aq-management';
+import { AqQrHistory } from './aq-qr-history';
 
 describe('AqManagement workspace navigation', () => {
   const fields: SurveyField[] = [
@@ -16,8 +18,10 @@ describe('AqManagement workspace navigation', () => {
       options: [{ optionKey: 'a', label: 'Option A' }, { optionKey: 'b', label: 'Option B' }] },
   ];
   const command = vi.fn();
+  const memberReader = vi.fn(() => of([]));
   const download = vi.fn();
   let catchUp: RealtimeCatchUpCallback;
+  let clearReportCount: () => void;
   let programPublished = false;
   let shareCode = 'a';
   const surveyUrl = () => 'https://example.test/app/aq/surveys/' + shareCode.repeat(64);
@@ -58,6 +62,7 @@ describe('AqManagement workspace navigation', () => {
 
   beforeEach(() => {
     command.mockReset();
+    memberReader.mockClear();
     download.mockReset();
     programPublished = false;
     shareCode = 'a';
@@ -65,11 +70,19 @@ describe('AqManagement workspace navigation', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'manage/:eventId', component: AqManagement }]),
-        { provide: AqApi, useValue: { read, command, download, eventScope: () => of({ projectId: 'project' }) } },
-        { provide: RealtimeFacade, useValue: { registerCatchUp: (_owner: string, callback: RealtimeCatchUpCallback) => {
-          catchUp = callback;
-          return () => {};
-        } } },
+        { provide: AqApi, useValue: { read, command, download, eventScope: () => of({ projectId: 'project' }), projectWorkspaceMembers: memberReader } },
+        { provide: RealtimeFacade, useValue: {
+          registerCatchUp: (owner: string, callback: RealtimeCatchUpCallback) => {
+            if (owner.startsWith('aq-draft')) catchUp = callback;
+            return () => {};
+          },
+          registerProtectedStateClearer: (_owner: string, callback: () => void) => {
+            clearReportCount = callback;
+            return () => {};
+          },
+          initialSynchronizationSettled: signal(false),
+          durableEvents$: EMPTY,
+        } },
       ],
     });
   });
@@ -158,6 +171,31 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('opens the independent saved draft from the selected standard template version', async () => {
+    const draft = { ...fields[0], fieldKey: 'instantiated-question', label: 'Template draft question' };
+    read.mockImplementation(path => path === 'forms/instantiated/question-draft'
+      ? of({ revision: 1, questions: [{ field: draft, versionNo: 1 }] }) : readDefault(path));
+    command.mockReturnValue(of({ id: 'instantiated', state: 'draft', versionNo: 1 }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const picker = root.querySelector<HTMLSelectElement>('[data-testid="aq-standard-template"]')!;
+    expect(picker.querySelector('optgroup')?.label).toBe('標準テンプレート');
+    select(harness, 'aq-standard-template', 'presentation-feedback-v1');
+    const form = picker.closest('form')!;
+    const title = form.querySelector('input')!;
+    title.value = ' Independent survey ';
+    title.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    harness.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
+      owner: { scopeType: 'project', scopeId: 'project' }, purpose: 'survey', title: 'Independent survey',
+      standardTemplateVersion: 'presentation-feedback-v1',
+    });
+    expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-common-form"]')?.value).toBe('instantiated');
+    expect(read.mock.calls.some(([path]) => path === 'forms/instantiated/question-draft')).toBe(true);
+  });
+
   it('duplicates only the loaded published common version into a named draft in the current project', async () => {
     const copied = { ...fields[0], fieldKey: 'copied-question', label: 'Copied draft question' };
     read.mockImplementation(path => path === 'forms/copied/question-draft'
@@ -198,6 +236,66 @@ describe('AqManagement workspace navigation', () => {
     expect(confirmation()).toBeNull();
   });
 
+  it('opens history on demand and pages an unpublished program through its authorized route', async () => {
+    const path = 'events/event/program-code/qr-history';
+    read.mockImplementation((route, params) => route === path
+      ? params?.['cursor']
+        ? of({ items: [{ generatedAtUtc: '2026-11-29T00:00:00Z', format: 'svg', outcome: 'generated' }] })
+        : of({ items: [{ generatedAtUtc: '2026-11-28T00:00:00Z', format: 'png', outcome: 'generated' }], nextCursor: 'second-page' })
+      : readDefault(route));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement as HTMLElement;
+    const history = root.querySelector('app-aq-qr-history')!;
+    const button = (text: string) => Array.from(history.querySelectorAll('button')).find(item => item.textContent?.trim() === text)!;
+    expect(read.mock.calls.some(([route]) => route === path)).toBe(false);
+    button('発表一覧のQR作成履歴').click();
+    harness.detectChanges();
+    expect(read).toHaveBeenCalledWith(path, {});
+    expect(history.textContent).toContain('PNG');
+    button('次のページ').click();
+    harness.detectChanges();
+    expect(read).toHaveBeenCalledWith(path, { cursor: 'second-page' });
+    expect(history.textContent).toContain('SVG');
+    expect(history.textContent).not.toContain('PNG');
+  });
+
+  it('starts at the first page on a target change and ignores the previous target response', () => {
+    const path = 'survey-campaigns/campaign/qr-history';
+    const stale = new Subject();
+    const active = new Subject();
+    const generated = (format: string) => ({ generatedAtUtc: '2026-11-29T00:00:00Z', format, outcome: 'generated' });
+    const readHistory = vi.fn()
+      .mockReturnValueOnce(of({ items: [generated('png')], nextCursor: 'target-page' }))
+      .mockReturnValueOnce(stale)
+      .mockReturnValueOnce(active);
+    TestBed.overrideProvider(AqApi, { useValue: { read: readHistory } });
+    const fixture = TestBed.createComponent(AqQrHistory);
+    fixture.componentRef.setInput('path', path);
+    fixture.componentRef.setInput('label', 'History');
+    fixture.componentRef.setInput('targetId', 'target');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (text: string) => Array.from(root.querySelectorAll('button')).find(item => item.textContent?.trim() === text);
+    button('History')!.click();
+    fixture.detectChanges();
+    button('次のページ')!.click();
+    fixture.detectChanges();
+    expect(readHistory).toHaveBeenLastCalledWith(path, { targetId: 'target', cursor: 'target-page' });
+
+    fixture.componentRef.setInput('targetId', 'other-target');
+    fixture.detectChanges();
+    expect(readHistory).toHaveBeenLastCalledWith(path, { targetId: 'other-target' });
+    stale.next({ items: [generated('svg')] });
+    fixture.detectChanges();
+    expect(root.querySelector('[role="status"]')).not.toBeNull();
+    expect(root.textContent).not.toContain('SVG');
+    active.next({ items: [{ ...generated('pdf'), actorRef: 'operator-ref' }] });
+    fixture.detectChanges();
+    expect(root.textContent).toContain('PDF');
+    expect(root.textContent).toContain('operator-ref');
+    expect(button('最初のページ')).toBeUndefined();
+  });
+
   it('provides five keyboard-operable section shortcuts without hiding reception controls', async () => {
     const harness = await RouterTestingHarness.create('/manage/event');
     const root = harness.routeNativeElement as HTMLElement;
@@ -231,11 +329,22 @@ describe('AqManagement workspace navigation', () => {
       preview.querySelector('button')!.click();
       harness.detectChanges();
       expect(preview.querySelector('h4')?.textContent).toBe('Form');
-      expect(preview.querySelector('textarea')?.getAttribute('aria-label')).toBe('First');
+      expect(preview.querySelector('fieldset textarea')?.getAttribute('aria-label')).toBe('First');
       expect(preview.textContent).toContain('設問の翻訳');
       expect(preview.textContent).toContain('選択肢の翻訳');
       expect(Array.from(preview.querySelectorAll('fieldset'), fieldset => fieldset.disabled)).toEqual([true, true]);
       expect(preview.querySelector<HTMLButtonElement>('.preview-submit')?.disabled).toBe(true);
+      const description = preview.querySelector<HTMLTextAreaElement>('textarea[aria-describedby="aq-preview-description-hint"]')!;
+      expect(description.labels?.[0]?.textContent).toContain('説明文（プレビュー用）');
+      expect(description.maxLength).toBe(4_000);
+      description.value = 'Sample **notice**\n[Details](https://example.test)\n<iframe src="https://example.test"></iframe>';
+      description.dispatchEvent(new Event('input'));
+      harness.detectChanges();
+      const rendered = preview.querySelector('app-aq-description')!;
+      expect(rendered.querySelector('strong')?.textContent).toBe('notice');
+      expect(rendered.textContent).toContain('Details');
+      expect(rendered.textContent).toContain('<iframe');
+      expect(rendered.querySelector('a, iframe')).toBeNull();
 
       const [theme, viewport] = preview.querySelectorAll('select');
       theme.value = 'school';
@@ -252,6 +361,8 @@ describe('AqManagement workspace navigation', () => {
       expect(contrastStatus.textContent).toContain('現在 1:1、必要 4.5:1');
       i18n.setLocale('en');
       harness.detectChanges();
+      expect(description.labels?.[0]?.textContent).toContain('Sample description');
+      expect(description.value).toContain('Sample **notice**');
       expect(contrastStatus.textContent).toContain('Text color / Background color');
       expect(contrastStatus.textContent).toContain('Current 1:1, required 4.5:1');
       background.value = '#000000';
@@ -265,7 +376,7 @@ describe('AqManagement workspace navigation', () => {
       label.value = 'Updated draft label';
       label.dispatchEvent(new Event('input'));
       harness.detectChanges();
-      expect(preview.querySelector('textarea')?.getAttribute('aria-label')).toBe('Updated draft label');
+      expect(preview.querySelector('fieldset textarea')?.getAttribute('aria-label')).toBe('Updated draft label');
       expect(read).toHaveBeenCalledTimes(readCount);
       expect(command).not.toHaveBeenCalled();
     } finally {
@@ -290,6 +401,30 @@ describe('AqManagement workspace navigation', () => {
     expect(Array.from(root.querySelectorAll<HTMLInputElement>('[data-testid="aq-option-label"]'), input => input.value))
       .toEqual(['Option A', 'Option B']);
     expect(fields.map(field => field.fieldKey)).toEqual(['first', 'second']);
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it('keeps keyboard focus in the moved question and choice at their new boundary', async () => {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+
+    const moveFirstToEnd = (up: string, down: string, expectedLabel: string) => {
+      const trigger = root.querySelector<HTMLButtonElement>(`[data-testid="${down}"]`)!;
+      const opposite = trigger.parentElement!.querySelector<HTMLButtonElement>(`[data-testid="${up}"]`)!;
+      trigger.focus();
+      expect(trigger.ownerDocument.activeElement).toBe(trigger);
+      // Native keyboard activation raises the same click on the focused button.
+      trigger.click();
+      harness.detectChanges();
+      expect(trigger.disabled).toBe(true);
+      expect(opposite.ownerDocument.activeElement).toBe(opposite);
+      expect(opposite.getAttribute('aria-label')).toContain(expectedLabel);
+    };
+
+    moveFirstToEnd('aq-question-move-up', 'aq-question-move-down', 'First (2/2)');
+    moveFirstToEnd('aq-option-move-up', 'aq-option-move-down', '2');
     expect(command).not.toHaveBeenCalled();
   });
 
@@ -345,6 +480,101 @@ describe('AqManagement workspace navigation', () => {
     expect(comparison.textContent).toContain('順序変更 First');
     expect(label.value).toBe('Edited label');
     expect(command).not.toHaveBeenCalled();
+  });
+
+  it('compares a target draft with a selected historical publication without replacing local edits', async () => {
+    const versionsPath = 'survey-targets/target/question-set-versions';
+    const historical = { ...fields[0], label: 'Original target question' };
+    read.mockImplementation(path => {
+      if (path === versionsPath) return of({ items: [
+        { id: 'newer', versionNo: 2, state: 'published' },
+        { id: 'older', versionNo: 1, state: 'published' },
+      ] });
+      if (path === versionsPath + '/newer') return of({ fields: [fields[0]] });
+      if (path === versionsPath + '/older') return of({ fields: [historical] });
+      return readDefault(path);
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-edit-target-questions"]')!.click();
+    harness.detectChanges();
+
+    const control = root.querySelector<HTMLSelectElement>('[data-testid="aq-compare-version"]')!;
+    expect(control.value).toBe('newer');
+    const label = root.querySelector<HTMLButtonElement>('[data-testid="aq-question-duplicate"]')!
+      .closest('li')!.querySelector<HTMLInputElement>('label input')!;
+    label.value = 'Unpublished target edit';
+    label.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+
+    select(harness, 'aq-compare-version', 'older');
+    expect(read).toHaveBeenLastCalledWith(versionsPath + '/older');
+    const comparison = root.querySelector('[data-testid="aq-question-differences"]')!;
+    expect(comparison.textContent).toContain('変更 Unpublished target edit');
+    expect(comparison.textContent).toContain('以前 Original target question');
+    expect(label.value).toBe('Unpublished target edit');
+    expect(control.value).toBe('older');
+    expect(command).not.toHaveBeenCalled();
+
+    select(harness, 'aq-compare-version', '');
+    expect(comparison.textContent).not.toContain('Original target question');
+    expect(label.value).toBe('Unpublished target edit');
+  });
+
+  it('preserves a conflicting draft until explicit archival and restores the selected publication', async () => {
+    const restored = { ...fields[0], label: 'Restored question' };
+    command.mockReturnValueOnce(of({ revision: 1, archiveEnabled: true, questions: [{ field: restored, versionNo: 1 }] }))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })))
+      .mockReturnValueOnce(of({ revision: 0, questions: [] }))
+      .mockReturnValueOnce(of({ revision: 2, questions: [{ field: restored, versionNo: 2 }] }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-restore-version', 'version');
+    const restore = root.querySelector<HTMLButtonElement>('[data-testid="aq-restore-question-draft"]')!;
+
+    restore.click();
+    harness.detectChanges();
+
+    expect(command).toHaveBeenCalledWith('PUT', 'forms/form/question-draft', { expectedVersionNo: 0, restoreFromVersionId: 'version' });
+    const question = root.querySelector<HTMLButtonElement>('[data-testid="aq-question-duplicate"]')!
+      .closest('li')!.querySelector<HTMLInputElement>('label input')!;
+    expect(question.value).toBe('Restored question');
+
+    restore.click();
+    harness.detectChanges();
+
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('既存の下書きは変更されていません');
+    expect(question.value).toBe('Restored question');
+
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-archive-question-draft"]')!.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledTimes(2);
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-confirm-archive-question-draft"]')!.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenLastCalledWith('PUT', 'forms/form/question-draft', { expectedVersionNo: 1, archive: true });
+    expect(root.querySelector('[data-testid="aq-question-duplicate"]')).toBeNull();
+
+    restore.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenLastCalledWith('PUT', 'forms/form/question-draft', { expectedVersionNo: 0, restoreFromVersionId: 'version' });
+    expect(root.querySelectorAll('[data-testid="aq-question-duplicate"]')).toHaveLength(1);
+  });
+
+  it.each([false, undefined])('withholds archive when the server archive flag is %s', async archiveEnabled => {
+    read.mockImplementation(path => path === 'forms/form/question-draft'
+      ? of({ revision: 4, archiveEnabled, questions: [{ field: fields[0], versionNo: 4 }] })
+      : readDefault(path));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-load-question-draft"]')!.click();
+    harness.detectChanges();
+
+    expect(root.querySelector('[data-testid="aq-question-duplicate"]')).not.toBeNull();
+    expect(root.querySelector('[data-testid="aq-archive-question-draft"]')).toBeNull();
   });
 
   it('saves a revisioned server draft and retains local fields when a save conflicts', async () => {
@@ -520,6 +750,36 @@ describe('AqManagement workspace navigation', () => {
     }));
   });
 
+  it('adds a choice question with one option supported by publication', async () => {
+    command.mockReturnValue(of({ id: 'new-version' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+
+    const authoringForm = Array.from(root.querySelectorAll('form')).find(form =>
+      form.querySelector('option[value="singleChoice"]'))!;
+    const label = authoringForm.querySelector<HTMLInputElement>('input[type="text"]')!;
+    label.value = 'One option';
+    label.dispatchEvent(new Event('input'));
+    const type = authoringForm.querySelector('select')!;
+    type.value = 'singleChoice';
+    type.dispatchEvent(new Event('change'));
+    harness.detectChanges();
+    const options = authoringForm.querySelector('textarea')!;
+    options.value = 'Only option';
+    options.dispatchEvent(new Event('input'));
+    authoringForm.dispatchEvent(new Event('submit'));
+    harness.detectChanges();
+
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-publish-common"]')!.click();
+    const [, , request] = command.mock.calls[0];
+    expect(request.fields.at(-1)).toMatchObject({
+      fieldKey: expect.any(String), label: 'One option', type: 'singleChoice',
+      options: [{ optionKey: expect.any(String), label: 'Only option' }],
+    });
+  });
+
   it('duplicates a question with fresh keys and publishes edits independently of the original', async () => {
     command.mockReturnValue(of({ id: 'new-version' }));
     const harness = await RouterTestingHarness.create('/manage/event');
@@ -657,6 +917,51 @@ describe('AqManagement workspace navigation', () => {
     ]);
     expect(['a', 'b']).not.toContain(request.fields[1].options[1].optionKey);
     expect(fields[1].options?.map(option => option.optionKey)).toEqual(['a', 'b']);
+  });
+
+  it('sends target replacement confirmation only after an explicit choice for the saved draft and reason', async () => {
+    read.mockImplementation(path => path === 'survey-targets/target/question-draft'
+      ? of({ revision: 4, questions: [{ field: fields[0], versionNo: 4 }] }) : readDefault(path));
+    command.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })))
+      .mockReturnValueOnce(of({ id: 'new-version' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${name}"]`)!;
+    const confirmation = () => root.querySelector<HTMLInputElement>('[data-testid="aq-confirm-target-replacement"]');
+    const reason = () => root.querySelector<HTMLInputElement>('[data-testid="aq-version-reason"]')!;
+    const enterReason = (value: string) => {
+      reason().value = value;
+      reason().dispatchEvent(new Event('input'));
+      harness.detectChanges();
+    };
+
+    button('aq-edit-target-questions').click();
+    harness.detectChanges();
+    enterReason('Change the rating');
+    expect(confirmation()).toBeNull();
+    button('aq-load-question-draft').click();
+    harness.detectChanges();
+    expect(confirmation()?.checked).toBe(false);
+    confirmation()!.click();
+    harness.detectChanges();
+    enterReason('Update the rating');
+    expect(confirmation()?.checked).toBe(false);
+    button('aq-publish-target').click();
+    expect(command).toHaveBeenLastCalledWith('POST', 'survey-targets/target/question-set-versions', {
+      action: 'publish', expectedVersionNo: 3, expectedDraftRevision: 4, changeReason: 'Update the rating',
+    });
+
+    confirmation()!.click();
+    harness.detectChanges();
+    button('aq-publish-target').click();
+    expect(command).toHaveBeenLastCalledWith('POST', 'survey-targets/target/question-set-versions', {
+      action: 'publish', expectedVersionNo: 3, expectedDraftRevision: 4, changeReason: 'Update the rating',
+      acceptIncompatiblePublication: true,
+    });
+    harness.detectChanges();
+    expect(confirmation()).toBeNull();
   });
 
   it('requires explicit correction mode before publishing a compatibility mapping', async () => {
@@ -1005,20 +1310,45 @@ describe('AqManagement workspace navigation', () => {
     expect(harness.routeNativeElement!.querySelector('[data-testid="aq-common-form"]')).toBeNull();
     expect(harness.routeNativeElement!.querySelector('[role="alert"]')).not.toBeNull();
   });
-  it('downloads a published program QR through the Event route', async () => {
+  it.each(['png', 'svg'])('downloads the published program QR as %s through the Event route', async format => {
     download.mockReturnValue(of(new Blob(['PNG'], { type: 'image/png' })));
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     try {
       const harness = await RouterTestingHarness.create('/manage/event');
       const button = () => [...harness.routeNativeElement!.querySelectorAll('button')]
-        .find(item => item.textContent?.trim() === '発表一覧のQR画像を保存');
+        .find(item => item.textContent?.trim() === '発表一覧のQR画像を保存 ' + format.toUpperCase());
       expect(button()).toBeUndefined();
       programPublished = true;
       [...harness.routeNativeElement!.querySelectorAll('button')].find(item => item.textContent?.trim() === '更新')!.click();
       harness.detectChanges();
       button()!.click();
-      expect(download).toHaveBeenCalledExactlyOnceWith('events/event/program-code/qr-export');
+      expect(download).toHaveBeenCalledExactlyOnceWith('events/event/program-code/qr-export', { format });
       expect(click).toHaveBeenCalledOnce();
+    } finally {
+      click.mockRestore();
+    }
+  });
+
+  it('downloads a published Event program PDF in the selected A4 layout', async () => {
+    download.mockReturnValue(of(new Blob(['%PDF-1.4'], { type: 'application/pdf' })));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      const harness = await RouterTestingHarness.create('/manage/event');
+      const root = harness.routeNativeElement!;
+      expect(root.querySelector('[data-testid="aq-program-print"]')).toBeNull();
+
+      programPublished = true;
+      root.querySelector<HTMLButtonElement>('[data-testid="aq-refresh-management"]')!.click();
+      harness.detectChanges();
+      const layout = root.querySelector<HTMLSelectElement>('[data-testid="aq-program-print-layout"]')!;
+      const button = root.querySelector<HTMLButtonElement>('[data-testid="aq-program-print"]')!;
+      expect(layout.value).toBe('compact');
+      button.click();
+      expect(download).toHaveBeenLastCalledWith('events/event/program-code/qr-export', { format: 'pdf' });
+      layout.value = 'poster';
+      button.click();
+      expect(download).toHaveBeenLastCalledWith('events/event/program-code/qr-export', { format: 'pdf', layout: 'poster' });
+      expect(click).toHaveBeenCalledTimes(2);
     } finally {
       click.mockRestore();
     }
@@ -1115,7 +1445,7 @@ describe('AqManagement workspace navigation', () => {
 
   it.each([
     ['この発表の回答受付を停止', 'receptionStopped'],
-    ['この発表の結果閲覧を停止', 'resultsStopped'],
+    ['この割り当ての結果閲覧を停止', 'resultsStopped'],
   ])('saves %s independently of the other target settings', async (label, setting) => {
     command.mockReturnValue(of({}));
     const harness = await RouterTestingHarness.create('/manage/event');
@@ -1133,6 +1463,95 @@ describe('AqManagement workspace navigation', () => {
     expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'survey-targets/target', {
       expectedVersionNo: 3, [setting]: true,
     });
+  });
+
+  it('uses the current presentation result version and clears settings on scope denial', async () => {
+    read.mockImplementation(path => {
+      if (path === 'events/event/presentations') {
+        return of({ items: [
+          { presentation: { id: 'presentation', title: 'Scoped presentation' }, versionNo: 1 },
+          { presentation: { id: 'denied', title: 'Restricted presentation' }, versionNo: 1 },
+        ] });
+      }
+      if (path === 'presentations/presentation/feedback-settings') {
+        return of({ resultsStopped: false, effectiveResultsStopped: true, versionNo: 7 });
+      }
+      if (path === 'presentations/denied/feedback-settings') return throwError(() => ({ httpStatus: 404 }));
+      return readDefault(path);
+    });
+    command.mockReturnValue(of({ resultsStopped: true, effectiveResultsStopped: true, versionNo: 8 }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const panel = harness.routeNativeElement!.querySelector('[data-testid="aq-presentation-results"]')!;
+    const action = (label: string) => [...panel.querySelectorAll<HTMLButtonElement>('button')]
+      .find(button => button.textContent?.includes(label));
+
+    select(harness, 'aq-presentation-results-selection', 'presentation');
+    expect(panel.textContent).toContain('イベント全体の停止が適用されています');
+    action('発表全体の結果閲覧を停止')!.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'presentations/presentation/feedback-settings', {
+      expectedVersionNo: 7, resultsStopped: true,
+    });
+    expect(action('発表全体の結果閲覧を再開')).toBeDefined();
+
+    select(harness, 'aq-presentation-results-selection', 'denied');
+    expect(panel.querySelector('[role="alert"]')?.textContent).toContain('結果閲覧設定を確認できませんでした');
+    expect(action('発表全体の結果閲覧を再開')).toBeUndefined();
+  });
+
+  it('keeps cleared presentation result settings after an older read completes', async () => {
+    const delayed = new Subject<unknown>();
+    read.mockImplementation(path => path === 'presentations/presentation/feedback-settings' ? delayed : readDefault(path));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-presentation-results-selection', 'presentation');
+    select(harness, 'aq-presentation-results-selection', '');
+    delayed.next({ resultsStopped: true, effectiveResultsStopped: true, versionNo: 7 });
+    harness.detectChanges();
+    expect(harness.routeNativeElement!.querySelector('[data-testid="aq-presentation-results"]')!.textContent)
+      .not.toContain('発表全体の結果閲覧を再開');
+  });
+
+  it('displays only the authorized report count for the selected target and clears protected state', async () => {
+    const firstTarget = { id: 'first-target', campaignId: 'campaign', presentationId: 'presentation', versionNo: 3,
+      settings: { enabled: true, resultsStopped: false } };
+    const secondTarget = { ...firstTarget, id: 'second-target' };
+    const stoppedTarget = { ...firstTarget, id: 'stopped-target', settings: { ...firstTarget.settings, resultsStopped: true } };
+    const first = new Subject<{ unresolvedReportCount: number }>();
+    const second = new Subject<{ unresolvedReportCount: number }>();
+    const denied = { ...firstTarget, id: 'denied-target' };
+    const countPath = (id: string) => 'presentations/presentation/survey-targets/' + id + '/feedback-report-count';
+    read.mockImplementation(path => {
+      if (path === 'survey-campaigns/campaign/targets') return of({ items: [firstTarget, secondTarget, denied, stoppedTarget] });
+      if (path === countPath(firstTarget.id)) return first;
+      if (path === countPath(secondTarget.id)) return second;
+      if (path === countPath(denied.id)) return throwError(() => new HttpErrorResponse({ status: 404 }));
+      return readDefault(path);
+    });
+
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const count = () => harness.routeNativeElement!.querySelector('[data-testid="aq-target-report-count"]')?.textContent?.trim();
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', firstTarget.id);
+    first.next({ unresolvedReportCount: 2 });
+    harness.detectChanges();
+    expect(count()).toMatch(/2$/);
+    clearReportCount();
+    harness.detectChanges();
+    expect(count()).toBeUndefined();
+
+    select(harness, 'aq-target', secondTarget.id);
+    first.next({ unresolvedReportCount: 99 });
+    harness.detectChanges();
+    expect(count()).toBeUndefined();
+    second.next({ unresolvedReportCount: 0 });
+    harness.detectChanges();
+    expect(count()).toMatch(/0$/);
+
+    select(harness, 'aq-target', denied.id);
+    expect(count()).toBeUndefined();
+    select(harness, 'aq-target', stoppedTarget.id);
+    expect(count()).toBeUndefined();
+    expect(read).not.toHaveBeenCalledWith(countPath(stoppedTarget.id));
   });
 
   it('edits reception in the Event time zone and saves an inherited target boundary', async () => {
@@ -1376,7 +1795,9 @@ describe('AqManagement workspace navigation', () => {
     harness.detectChanges();
     expect(section.lang).toBe('en');
     expect(root.querySelector('section.aq-page')?.getAttribute('lang')).toBe('ja');
-    expect(root.querySelector('#aq-management-roster')?.textContent).toBe('名簿の取り込み');
+    const rosterHeading = root.querySelector<HTMLElement>('#aq-management-roster')!;
+    expect(rosterHeading.textContent).toBe('Import roster');
+    expect(rosterHeading.lang).toBe('en');
     expect(search.labels?.[0].textContent).toContain('Presentation title or venue');
     expect(title.labels?.[0].textContent).toContain('Presentation title');
     expect(startInput.labels?.[0].textContent).toContain('Start (UTC)');
@@ -1406,6 +1827,8 @@ describe('AqManagement workspace navigation', () => {
     i18n.setLocale('ja');
     harness.detectChanges();
     expect(section.querySelector('[role=status]')?.textContent).toBe('発表の変更を保存しました。');
+    expect(rosterHeading.textContent).toBe('名簿の取り込み');
+    expect(rosterHeading.lang).toBe('ja');
     i18n.setLocale(initialLocale);
   });
 
@@ -1508,5 +1931,80 @@ describe('AqManagement workspace navigation', () => {
     expect(root.textContent).toContain('Original presentation');
     expect(root.textContent).toContain('Reviewed copy');
     expect(root.querySelectorAll('[data-testid="aq-edit-presentation"]')).toHaveLength(2);
+  });
+
+  it('offers both blank roster templates under management and localizes the download labels', async () => {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const roster = harness.routeNativeElement!.querySelector('[aria-labelledby="aq-management-roster"]')!;
+    const links = [...roster.querySelectorAll<HTMLAnchorElement>('a[download]')];
+    expect(links.map(link => [link.getAttribute('href'), link.download])).toEqual([
+      ['aq-templates/presentation-roster.csv', 'presentation-roster.csv'],
+      ['aq-templates/presentation-roster-ooxml.zip', 'presentation-roster.xlsx'],
+    ]);
+    expect(roster.querySelector<HTMLInputElement>('input[type=file]')?.accept).toContain('.csv,.xlsx');
+    const i18n = TestBed.inject(I18nService);
+    const initialLocale = i18n.locale();
+    try {
+      i18n.setLocale('en');
+      harness.detectChanges();
+      expect(links.map(link => link.textContent?.trim())).toEqual(['Download CSV template', 'Download XLSX template']);
+      i18n.setLocale('ja');
+      harness.detectChanges();
+      expect(links.map(link => link.textContent?.trim())).toEqual(['CSVテンプレートをダウンロード', 'XLSXテンプレートをダウンロード']);
+      read.mockImplementation(path => path === 'events/event/presentations'
+        ? throwError(() => new HttpErrorResponse({ status: 404 })) : readDefault(path));
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('[data-testid="aq-refresh-management"]')!.click();
+      harness.detectChanges();
+      expect(harness.routeNativeElement!.querySelector('[aria-labelledby="aq-management-roster"]')).toBeNull();
+      expect(command).not.toHaveBeenCalled();
+    } finally {
+      i18n.setLocale(initialLocale);
+    }
+  });
+
+  it('opens the selected presentation’s participant editor and clears it on event navigation', async () => {
+    read.mockImplementation(path => {
+      switch (path) {
+        case 'events/event/presentations':
+          return of({ items: [{ presentation: { id: 'talk', title: 'Selected presentation' }, versionNo: 1 }] });
+        case 'presentations/talk/participants':
+          return of({ versionNo: 1, assignments: [], pendingPresenters: [] });
+        default:
+          return readDefault(path);
+      }
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    harness.routeNativeElement!.querySelector<HTMLButtonElement>('[data-testid="aq-assign-participants"]')!.click();
+    harness.detectChanges();
+    expect(harness.routeNativeElement!.querySelector('app-aq-participant-editor')?.textContent).toContain('Selected presentation');
+    expect(read).toHaveBeenCalledWith('presentations/talk/participants');
+    expect(memberReader).toHaveBeenCalledWith('project');
+
+    await harness.navigateByUrl('/manage/other');
+    expect(harness.routeNativeElement!.querySelector('app-aq-participant-editor')).toBeNull();
+  });
+
+  it('revalidates the event when participant access is denied and removes the protected workspace on event denial', async () => {
+    let revoked = false;
+    read.mockImplementation(path => {
+      switch (path) {
+        case 'events/event/presentations':
+          return revoked ? throwError(() => new HttpErrorResponse({ status: 404 }))
+            : of({ items: [{ presentation: { id: 'talk', title: 'Previously visible presentation' }, versionNo: 1 }] });
+        case 'presentations/talk/participants':
+          revoked = true;
+          return throwError(() => new HttpErrorResponse({ status: 404 }));
+        default:
+          return readDefault(path);
+      }
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    harness.routeNativeElement!.querySelector<HTMLButtonElement>('[data-testid="aq-assign-participants"]')!.click();
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect(read.mock.calls.filter(([path]) => path === 'events/event/presentations')).toHaveLength(2);
+    expect(memberReader).not.toHaveBeenCalled();
+    expect(harness.routeNativeElement!.textContent).not.toContain('Previously visible presentation');
   });
 });

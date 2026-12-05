@@ -492,7 +492,8 @@ def compare_documents(
         result["relativeDelta"] = relative_delta
 
         if gate == "hard-ceiling":
-            assert budget is not None
+            if budget is None:
+                raise AssertionError
             limit = budget.get("limit")
             if not isinstance(limit, dict) or limit.get("unit") != unit:
                 raise ComparatorError("budget-unit-mismatch", "hard-ceiling budget unit does not match measurement unit")
@@ -506,7 +507,8 @@ def compare_documents(
             else:
                 result["reasonCode"] = "hard-ceiling-satisfied"
         elif gate == "relative-regression":
-            assert budget is not None
+            if budget is None:
+                raise AssertionError
             comparison = budget.get("comparison")
             if not isinstance(comparison, dict):
                 raise ComparatorError("invalid-contract", "relative budget comparison is missing")

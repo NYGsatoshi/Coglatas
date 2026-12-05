@@ -7,16 +7,25 @@ import { AnswerValue, AqApi, PublicSurvey, ReceptionReason, Submission, SurveyFi
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqPublicLanguage } from './aq-public-language';
 import { AqSurveyQuestion } from './aq-survey-question';
+import { AqSurveyThemeStyle } from './aq-survey-theme';
+import { AqDescriptionView } from './aq-description-view';
 import { AQ_PUBLIC_COPY, RECEPTION_REASONS, localizePublicNotice } from './aq-public-copy';
 import { orderSurveyShuffleGroup } from './aq-attempt-order';
 import { createCryptographicUuid } from '../../core/security/client-id';
 
-type SubmissionState = 'ready' | 'review' | 'checking' | 'closed' | 'sending' | 'pending' | 'expired' | 'accepted' | 'rejected';
-interface Attempt { key: string; body: Submission; startedAt: number; outcomeUnknown: boolean }
+type SubmissionState = 'ready' | 'review' | 'checking' | 'closed' | 'sending' | 'pending' | 'expired' | 'accepted' | 'rejected' | 'replacementMismatch' | 'publicationChanged';
+interface Attempt {
+  key: string;
+  body: Submission;
+  startedAt: number;
+  localMarkerKey: string;
+  code: string;
+  outcomeUnknown: boolean;
+}
 const REPLAY_DURATION_MS = 24 * 60 * 60 * 1000;
 
 @Component({
-  imports: [AqPublicLanguage, AqSurveyQuestion],
+  imports: [AqDescriptionView, AqPublicLanguage, AqSurveyQuestion, AqSurveyThemeStyle],
   templateUrl: './aq-public-survey.html',
   styleUrl: './aq-page.css',
 })
@@ -35,6 +44,8 @@ export class AqPublicSurvey {
   protected readonly reviewBody = signal<Submission | null>(null);
   protected readonly confirmationUnavailable = signal(false);
   protected readonly formChanged = signal(false);
+  protected readonly checkingReplacement = signal(false);
+  protected readonly replacementUnavailable = signal(false);
   protected readonly submissionClosedReason = signal<ReceptionReason | undefined>(undefined);
   protected readonly reviewAnswers = computed(() => {
     const selected = new Map(this.reviewBody()?.answers.map(answer => [answer.fieldKey, answer.value] as const));
@@ -64,6 +75,8 @@ export class AqPublicSurvey {
     ).subscribe(code => {
       this.code = code;
       this.attempt = undefined;
+      this.checkingReplacement.set(false);
+      this.replacementUnavailable.set(false);
       this.reviewBody.set(null);
       this.confirmationUnavailable.set(false);
       this.formChanged.set(false);
@@ -87,6 +100,17 @@ export class AqPublicSurvey {
         ordered => this.finishLoad(ordered, generation), () => this.failLoad(generation)),
       error: () => this.failLoad(generation),
     });
+  }
+
+  protected reloadPublication(): void {
+    if (this.state() !== 'publicationChanged') return;
+    this.answers.set(new Map());
+    this.displayName.set('');
+    this.consent.set(false);
+    this.invalidFields.set(new Set());
+    this.formChanged.set(true);
+    this.state.set('ready');
+    this.load();
   }
 
   private applyChoiceOrder(survey: PublicSurvey, generation: number, ready: (survey: PublicSurvey) => void, failed: () => void): void {
@@ -268,28 +292,83 @@ export class AqPublicSurvey {
       this.showOutcome('rejected');
       return;
     }
-    this.attempt = { body, key, startedAt: Date.now(), outcomeUnknown: false };
+    this.attempt = {
+      body, key, startedAt: Date.now(), localMarkerKey: this.survey()?.localMarkerKey ?? '',
+      code: this.code, outcomeUnknown: false,
+    };
     this.deliver();
   }
 
   protected retry(): void {
-    if (this.state() === 'pending') this.deliver();
+    if (this.state() === 'pending' && !this.checkingReplacement()) this.deliver();
+  }
+
+  protected retryWithReplacement(event: Event, link: string): void {
+    event.preventDefault();
+    if (this.state() !== 'pending' || this.checkingReplacement()) return;
+    const attempt = this.attempt;
+    if (!attempt || this.expireAttempt(attempt)) return;
+    const code = this.replacementCode(link);
+    this.replacementUnavailable.set(!code);
+    if (!code) return;
+
+    const generation = this.generation;
+    this.checkingReplacement.set(true);
+    const current = () => generation === this.generation && this.attempt === attempt;
+    this.api.form(code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: survey => {
+        if (!current()) return;
+        this.checkingReplacement.set(false);
+        if (this.expireAttempt(attempt)) return;
+        if (!attempt.localMarkerKey || survey.localMarkerKey !== attempt.localMarkerKey) {
+          this.attempt = undefined;
+          this.answers.set(new Map());
+          this.displayName.set('');
+          this.consent.set(false);
+          this.showOutcome('replacementMismatch');
+          return;
+        }
+        attempt.code = code;
+        this.deliver();
+      },
+      error: () => {
+        if (!current()) return;
+        this.checkingReplacement.set(false);
+        if (!this.expireAttempt(attempt)) this.replacementUnavailable.set(true);
+      },
+    });
+  }
+
+  private replacementCode(link: string): string | undefined {
+    try {
+      const url = new URL(link, window.location.origin);
+      if (url.origin !== window.location.origin || url.username || url.password || url.search || url.hash) return undefined;
+      return /^\/app\/aq\/surveys\/([0-9a-f]{64})$/u.exec(url.pathname)?.[1];
+    } catch {
+      return undefined;
+    }
+  }
+
+  private expireAttempt(attempt: Attempt): boolean {
+    if (Date.now() - attempt.startedAt < REPLAY_DURATION_MS) return false;
+    this.attempt = undefined;
+    this.answers.set(new Map());
+    this.displayName.set('');
+    this.consent.set(false);
+    this.showOutcome('expired');
+    return true;
   }
 
   private deliver(): void {
     const attempt = this.attempt;
-    if (!attempt) return;
-    if (Date.now() - attempt.startedAt >= REPLAY_DURATION_MS) {
-      this.attempt = undefined;
-      this.showOutcome('expired');
-      return;
-    }
+    if (!attempt || this.expireAttempt(attempt)) return;
     const generation = this.generation;
     this.state.set('sending');
-    this.api.submit(this.code, attempt.body, attempt.key).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.replacementUnavailable.set(false);
+    this.api.submit(attempt.code, attempt.body, attempt.key).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         if (generation !== this.generation) return;
-        const marker = this.survey()?.localMarkerKey;
+        const marker = attempt.localMarkerKey;
         if (marker) this.writeMarker(marker);
         this.attempt = undefined;
         this.answers.set(new Map());
@@ -308,7 +387,9 @@ export class AqPublicSurvey {
         }
         this.attempt = undefined;
         const reason: unknown = error.error?.error?.target;
-        if (error.error?.error?.code === 'InvalidStateTransition' && typeof reason === 'string' &&
+        if (error.error?.error?.code === 'InvalidStateTransition' && reason === 'publicationChanged') {
+          this.showOutcome('publicationChanged');
+        } else if (error.error?.error?.code === 'InvalidStateTransition' && typeof reason === 'string' &&
             Object.hasOwn(RECEPTION_REASONS, reason)) {
           this.submissionClosedReason.set(reason as ReceptionReason);
           this.showOutcome('closed');

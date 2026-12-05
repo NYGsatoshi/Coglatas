@@ -1,4 +1,4 @@
-using System.Globalization;
+using Coglatas.Application.Common;
 using System.Text;
 using Net.Codecrete.QrCodeGenerator;
 
@@ -20,42 +20,16 @@ public static class AqQrDocuments
 
     public static byte[] Pdf(IReadOnlyList<(string Title, string SurveyUrl)> entries, AqQrPrintLayout layout)
     {
-        using var document = new MemoryStream();
-        var offsets = new List<long> { 0 };
-        void Write(string text) => document.Write(Encoding.ASCII.GetBytes(text));
-        void Object(string body)
-        {
-            offsets.Add(document.Position);
-            Write(FormattableString.Invariant($"{offsets.Count - 1} 0 obj\n{body}\nendobj\n"));
-        }
-
         var cardsPerPage = layout == AqQrPrintLayout.Poster ? 1 : 4;
-        var pageCount = (entries.Count + cardsPerPage - 1) / cardsPerPage;
-        Write("%PDF-1.4\n");
-        Object("<< /Type /Catalog /Pages 2 0 R >>");
-        var pages = string.Join(' ', Enumerable.Range(0, pageCount).Select(page => $"{5 + page * 2} 0 R"));
-        Object($"<< /Type /Pages /Count {pageCount} /Kids [{pages}] >>");
-        // PDF readers supply the standard Japanese CJK font mapping. Titles are
-        // hex-encoded UTF-16, so user text cannot introduce PDF drawing operators.
-        Object("<< /Type /Font /Subtype /Type0 /BaseFont /HeiseiKakuGo-W5 /Encoding /UniJIS-UTF16-H /DescendantFonts [4 0 R] >>");
-        Object("<< /Type /Font /Subtype /CIDFontType0 /BaseFont /HeiseiKakuGo-W5 /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 5 >> /DW 1000 >>");
-        for (var page = 0; page < pageCount; page++)
+        var pages = new List<string>();
+        foreach (var cards in entries.Chunk(cardsPerPage))
         {
             var contents = new StringBuilder();
-            foreach (var (entry, index) in entries.Skip(page * cardsPerPage).Take(cardsPerPage).Select((entry, index) => (entry, index)))
-                AppendCard(contents, entry.Title, entry.SurveyUrl, index, layout);
-
-            var contentObject = 6 + page * 2;
-            Object($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents {contentObject} 0 R >>");
-            Object($"<< /Length {contents.Length} >>\nstream\n{contents}endstream");
+            for (var index = 0; index < cards.Length; index++)
+                AppendCard(contents, cards[index].Title, cards[index].SurveyUrl, index, layout);
+            pages.Add(contents.ToString());
         }
-
-        var crossReference = document.Position;
-        Write($"xref\n0 {offsets.Count}\n0000000000 65535 f \n");
-        foreach (var offset in offsets.Skip(1))
-            Write(offset.ToString("D10", CultureInfo.InvariantCulture) + " 00000 n \n");
-        Write($"trailer\n<< /Size {offsets.Count} /Root 1 0 R >>\nstartxref\n{crossReference}\n%%EOF\n");
-        return document.ToArray();
+        return A4PdfDocument.Create(pages);
     }
 
     private static void AppendCard(StringBuilder drawing, string title, string url, int index, AqQrPrintLayout layout)
@@ -67,7 +41,8 @@ public static class AqQrDocuments
             ? (345, 740, 28, 12, 15)
             : (190, y + 311, 22, 10, 11);
         var qr = Encode(url);
-        var step = size / (qr.Size + 8);
+        // Retain whole-point module sizing and use PDF coordinates for offsets.
+        var step = Math.Floor((double)size / (qr.Size + 8));
         var inset = poster ? (size - step * (qr.Size + 8)) / 2d : 0;
         var left = x + inset + 4 * step;
         var bottom = y + inset + 4 * step;
@@ -85,8 +60,7 @@ public static class AqQrDocuments
         foreach (var line in title.EnumerateRunes().Chunk(titleWidth))
         {
             var text = string.Concat(line.Select(rune => Rune.IsControl(rune) ? " " : rune.ToString()));
-            var hex = Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(text));
-            drawing.Append(FormattableString.Invariant($"BT /F1 {fontSize} Tf 1 0 0 1 {x} {titleTop - lineNumber++ * lineHeight} Tm <{hex}> Tj ET\n"));
+            A4PdfDocument.AppendText(drawing, text, fontSize, x, titleTop - lineNumber++ * lineHeight);
         }
     }
 

@@ -40,8 +40,13 @@ public sealed class AqRosterImportController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
     public async Task<IActionResult> Preview(Guid eventId, [Required] IFormFile? file, CancellationToken cancellationToken)
     {
-        if (file is null || file.Length is <= 0 or > MaximumBytes || Request.Form.Files.Count != 1 || Request.Form.Count != 0)
+        if (file is null || file.Length is <= 0 or > MaximumBytes)
             return Invalid("Provide one bounded CSV or XLSX file.");
+
+        // Binding supplies the named file; the parsed form also includes parts with other names.
+        if (!IsSingleFileForm(await Request.ReadFormAsync(cancellationToken)))
+            return Invalid("Provide one bounded CSV or XLSX file.");
+
         if (string.Equals(Path.GetExtension(file.FileName), ".xlsx", StringComparison.OrdinalIgnoreCase))
             return await PreviewWorkbookAsync(eventId, file, cancellationToken);
 
@@ -74,6 +79,9 @@ public sealed class AqRosterImportController(
 
         return Respond(await management.PreviewRosterAsync(eventId, normalized.Rows, normalized.Diagnostics, _previewCodec, cancellationToken));
     }
+
+    private static bool IsSingleFileForm(IFormCollection form) =>
+        form.Files.Count == 1 && form.Count == 0;
 
     private async Task<IActionResult> PreviewWorkbookAsync(Guid eventId, IFormFile file, CancellationToken cancellationToken)
     {

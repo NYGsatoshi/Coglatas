@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Coglatas.Application.Common;
 using Coglatas.Application.Security.Redaction;
@@ -80,9 +81,52 @@ public sealed class FeedbackCsvFormatterTests
 
         Assert.True(aggregate.IsSuccess);
         Assert.True(detail.IsSuccess);
-        Assert.Contains("\"Original score\",\"2\",\"3\"\r\n", Encoding.UTF8.GetString(aggregate.Value!.Content));
+        Assert.Contains("\"Corrected score / Original score\",\"2\",\"3\"\r\n", Encoding.UTF8.GetString(aggregate.Value!.Content));
         Assert.Contains("\"Original score\",\"2\"\r\n", Encoding.UTF8.GetString(detail.Value!.Content));
         Assert.Contains("\"Corrected score\",\"4\"\r\n", Encoding.UTF8.GetString(detail.Value.Content));
+    }
+
+    [Fact]
+    public void AggregateExportUsesAllVisiblePinnedChoiceLabelsAcrossCompatibleVersions()
+    {
+        var first = Submission();
+        var second = Submission();
+        var original = new FeedbackCsvAnswer(Guid.NewGuid(), first.Id, Guid.NewGuid(), "reaction", "Reaction",
+            SurveyFieldType.SingleChoice, JsonSerializer.Serialize(new[] { new SurveyOption("like", "旧ラベル") }),
+            "\"like\"", 1, false);
+        var revised = original with
+        {
+            Id = Guid.NewGuid(), SubmissionId = second.Id, FieldId = Guid.NewGuid(),
+            CompatibilityRootFieldId = original.FieldId,
+            OptionsJson = JsonSerializer.Serialize(new[] { new SurveyOption("like", "=新ラベル") })
+        };
+        var hidden = revised with
+        {
+            Id = Guid.NewGuid(), IsHidden = true,
+            OptionsJson = JsonSerializer.Serialize(new[] { new SurveyOption("like", "Hidden label") })
+        };
+        var source = Snapshot([first, second], [revised, hidden, original]);
+        var request = new FeedbackCsvRequest("aggregate", ["choiceLabel", "choiceCount", "eligibleDenominator"]);
+
+        var csv = Format(request, source).Value!;
+        var json = Format(request, source, FeedbackExportFormat.Json).Value!;
+        var xlsx = Format(request, source, FeedbackExportFormat.Xlsx).Value!;
+
+        Assert.Contains("\"'=新ラベル / 旧ラベル\",\"2\",\"2\"\r\n", Encoding.UTF8.GetString(csv.Content));
+        Assert.Equal(csv.SourceDigest, json.SourceDigest);
+        Assert.Equal(csv.SourceDigest, xlsx.SourceDigest);
+        using var document = JsonDocument.Parse(json.Content);
+        var row = Assert.Single(document.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal("=新ラベル / 旧ラベル", row.GetProperty("choiceLabel").GetString());
+        using var workbookBytes = new MemoryStream(xlsx.Content);
+        using var workbook = new ZipArchive(workbookBytes);
+        using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        var worksheet = XDocument.Load(sheet);
+        XNamespace x = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var labelCell = Assert.Single(worksheet.Descendants(x + "c"), cell => cell.Attribute("r")?.Value == "A2");
+        Assert.Equal("inlineStr", labelCell.Attribute("t")?.Value);
+        Assert.Equal("=新ラベル / 旧ラベル", labelCell.Value);
+        Assert.Empty(worksheet.Descendants(x + "f"));
     }
 
     [Fact]
@@ -263,6 +307,58 @@ public sealed class FeedbackCsvFormatterTests
         Assert.Equal("ExportTooLarge", rejected.ErrorDetail!.Code);
         Assert.Null(rejected.Value);
     }
+
+    [Fact]
+    public void PdfWrapsLongJapaneseFeedbackAcrossPagesAndOmitsHiddenText()
+    {
+        var submission = Submission();
+        var answer = "=検証" + new string('表', 2_600) + "末尾";
+        var visible = new FeedbackCsvAnswer(Guid.NewGuid(), submission.Id, Guid.NewGuid(), "comment", "公開時の質問",
+            SurveyFieldType.Text, "[]", JsonSerializer.Serialize(answer), 1, false);
+        var hidden = visible with { Id = Guid.NewGuid(), IsHidden = true, ValueJson = "\"Hidden answer\"" };
+        var source = Snapshot([submission], [visible, hidden]);
+        var request = new FeedbackCsvRequest("detail", ["questionLabel", "answerValue"]);
+
+        var result = Format(request, source, FeedbackExportFormat.Pdf);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(Format(request, source).Value!.SourceDigest, result.Value!.SourceDigest);
+        var document = Encoding.ASCII.GetString(result.Value.Content);
+        Assert.StartsWith("%PDF-1.4", document);
+        Assert.EndsWith("%%EOF\n", document);
+        Assert.Contains("/Count 2", document);
+        var text = PdfText(document).ToArray();
+        Assert.Contains("公開時の質問", text);
+        Assert.DoesNotContain("Hidden answer", text);
+        Assert.Equal(answer, string.Concat(text.Where(line => line.Contains('表'))));
+    }
+
+    [Fact]
+    public void PdfDistinguishesEmptyDataAndMissingCellsAndRejectsRestrictedOrOversizeExports()
+    {
+        var aggregate = Format(new("aggregate", ["responseCount", "numericMean"]), Snapshot([], []), FeedbackExportFormat.Pdf);
+        Assert.True(aggregate.IsSuccess);
+        Assert.Contains("numericMean (missing)", PdfText(Encoding.ASCII.GetString(aggregate.Value!.Content)));
+        var detail = Format(new("detail", ["answerValue"]), Snapshot([], []), FeedbackExportFormat.Pdf);
+        Assert.True(detail.IsSuccess);
+        Assert.Contains("No rows", PdfText(Encoding.ASCII.GetString(detail.Value!.Content)));
+
+        var denied = Format(new("detail", ["respondentName"]), Snapshot([], []), FeedbackExportFormat.Pdf);
+        Assert.Equal("RestrictedFieldDenied", denied.ErrorDetail!.Code);
+        var submission = Submission();
+        var answer = new FeedbackCsvAnswer(Guid.NewGuid(), submission.Id, Guid.NewGuid(), "text", "Text",
+            SurveyFieldType.Text, "[]", JsonSerializer.Serialize(new string('表', 480_000)), 1, false);
+        var request = new FeedbackCsvRequest("detail", ["answerValue"]);
+        var source = Snapshot([submission], [answer]);
+        Assert.True(Format(request, source).IsSuccess);
+        var oversized = Format(request, source, FeedbackExportFormat.Pdf);
+        Assert.Equal("ExportTooLarge", oversized.ErrorDetail!.Code);
+        Assert.Null(oversized.Value);
+    }
+
+    private static IEnumerable<string> PdfText(string document) =>
+        Regex.Matches(document, "<([0-9A-F]*)> Tj")
+            .Select(match => Encoding.BigEndianUnicode.GetString(Convert.FromHexString(match.Groups[1].Value)));
 
     private static Result<FeedbackCsvFile> Format(
         FeedbackCsvRequest request, FeedbackCsvSnapshot source, FeedbackExportFormat format = FeedbackExportFormat.Csv) =>

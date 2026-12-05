@@ -86,11 +86,13 @@ public sealed class FormVersion : AuditableEntity, ITenantEntity
     public int Number { get; private init; }
     public string SnapshotJson { get; private init; } = string.Empty;
     public DateTimeOffset PublishedAtUtc { get; private init; }
+    // The existing column also records the reason for a reviewed publication without analytical lineage.
     public string? CompatibilityChangeReason { get; private set; }
     public IReadOnlyList<FormFieldDefinition> Fields => _fields.AsReadOnly();
 
     public static FormVersion Publish(
-        FormDefinition definition, int number, IReadOnlyList<SurveyField> fields, DateTimeOffset publishedAt)
+        FormDefinition definition, int number, IReadOnlyList<SurveyField> fields, DateTimeOffset publishedAt,
+        string? changeReason = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(number);
         var version = new FormVersion
@@ -99,7 +101,8 @@ public sealed class FormVersion : AuditableEntity, ITenantEntity
             FormDefinitionId = definition.Id,
             Number = number,
             SnapshotJson = SurveySchemaSnapshot.Write(fields),
-            PublishedAtUtc = publishedAt.ToUniversalTime()
+            PublishedAtUtc = publishedAt.ToUniversalTime(),
+            CompatibilityChangeReason = changeReason
         };
         version._fields.AddRange(SurveySchemaSnapshot.ReadPart<SurveyField[]>(version.SnapshotJson).Select((field, order) =>
             FormFieldDefinition.Create(version.TenantId, version.Id, null, field, order)));
@@ -151,10 +154,13 @@ public sealed class TargetQuestionSetVersion : AuditableEntity, ITenantEntity
     public IReadOnlyList<FormFieldDefinition> Fields => _fields.AsReadOnly();
 
     public static TargetQuestionSetVersion Publish(
-        SurveyTarget target, int number, IReadOnlyList<SurveyField> fields, DateTimeOffset publishedAt)
+        SurveyTarget target, int number, IReadOnlyList<SurveyField> fields, DateTimeOffset publishedAt,
+        string? changeReason = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(number);
-        return FromSnapshot(target, number, SurveySchemaSnapshot.Write(fields), publishedAt);
+        var version = FromSnapshot(target, number, SurveySchemaSnapshot.Write(fields), publishedAt);
+        version.CompatibilityChangeReason = changeReason;
+        return version;
     }
 
     internal TargetQuestionSetVersion CopyForBranchPublication(SurveyTarget target, int number, DateTimeOffset publishedAt) =>

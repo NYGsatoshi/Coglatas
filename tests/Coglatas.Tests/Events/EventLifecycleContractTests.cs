@@ -16,6 +16,48 @@ namespace Coglatas.Tests.Events;
 // This proves application contracts, not PostgreSQL translation, constraints, locking or RLS.
 public sealed partial class EventLifecycleContractTests
 {
+    [Fact]
+    public async Task CreatorCanReadAndUpdateDraftWhileStillAbleToViewParentWorkspace()
+    {
+        await using var fixture = await Fixture.CreateAsync(EventStatus.Draft);
+        fixture.Current.UserIdValue = fixture.Creator.Id;
+
+        var detail = await fixture.Service.GetAsync(fixture.Event.Id);
+        var update = await fixture.Service.UpdateAsync(fixture.Event.Id, new UpdateEventRequest(Title: "Revised draft"));
+
+        Assert.True(detail.IsSuccess, detail.Error);
+        Assert.True(update.IsSuccess, update.Error);
+        Assert.Equal("Revised draft", (await fixture.ReadEventAsync()).Title);
+    }
+
+    [Theory]
+    [InlineData(EventStatus.Draft)]
+    [InlineData(EventStatus.Published)]
+    public async Task CreatorWithoutParentWorkspaceAccessCannotReadOrManageEvent(EventStatus status)
+    {
+        await using var fixture = await Fixture.CreateAsync(status);
+        fixture.Current.UserIdValue = fixture.Creator.Id;
+        var membership = await fixture.Db.WorkspaceMembers.SingleAsync(item => item.UserId == fixture.Creator.Id);
+        fixture.Db.WorkspaceMembers.Remove(membership);
+        await fixture.Db.SaveChangesAsync();
+
+        var detail = await fixture.Service.GetAsync(fixture.Event.Id);
+        var attendance = await fixture.Service.GetAttendanceAsync(fixture.Event.Id);
+        var update = await fixture.Service.UpdateAsync(fixture.Event.Id, new UpdateEventRequest(Title: "Unauthorized update"));
+        var attendanceUpdate = await fixture.Service.UpdateAttendanceAsync(fixture.Event.Id, fixture.Member.Id,
+            new UpdateAttendanceRequest(AttendanceStatus.Attending));
+        var archive = await fixture.Service.DeleteAsync(fixture.Event.Id);
+
+        Assert.Equal("Event not found.", detail.Error);
+        Assert.Equal("You are not allowed to view attendance for this event.", attendance.Error);
+        Assert.Null(attendance.Value);
+        Assert.Equal("You are not allowed to update this event.", update.Error);
+        Assert.Equal("You are not allowed to update attendance for this event.", attendanceUpdate.Error);
+        Assert.Equal("You are not allowed to archive this event.", archive.Error);
+        await fixture.AssertNoEffectsAsync();
+        Assert.Equal(status, (await fixture.ReadEventAsync()).Status);
+    }
+
     [Theory]
     [InlineData(false, true, "You are not allowed to update this event.")]
     [InlineData(true, false, "You are not allowed to move this event to the selected scope.")]

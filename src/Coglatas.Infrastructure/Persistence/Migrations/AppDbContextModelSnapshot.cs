@@ -6035,6 +6035,9 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid>("AccountGeneration")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -6534,6 +6537,9 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("ArchivedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid?>("FormDefinitionId")
                         .HasColumnType("uuid");
 
@@ -6556,11 +6562,11 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("FormDefinitionId", "TenantId")
                         .IsUnique()
-                        .HasFilter("\"FormDefinitionId\" IS NOT NULL");
+                        .HasFilter("\"FormDefinitionId\" IS NOT NULL AND \"ArchivedAtUtc\" IS NULL");
 
                     b.HasIndex("SurveyTargetId", "TenantId")
                         .IsUnique()
-                        .HasFilter("\"SurveyTargetId\" IS NOT NULL");
+                        .HasFilter("\"SurveyTargetId\" IS NOT NULL AND \"ArchivedAtUtc\" IS NULL");
 
                     b.ToTable("survey_question_drafts", null, t =>
                         {
@@ -8110,6 +8116,10 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");
+
+                    b.Property<Guid>("SessionGeneration")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Status")
                         .IsRequired()

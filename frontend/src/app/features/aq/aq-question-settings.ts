@@ -11,6 +11,12 @@ export type AqQuestionSettingChange =
   | { key: NumericKey; value: number | undefined }
   | { key: DateKey; value: string | undefined };
 
+export function applyQuestionSetting(field: SurveyField, change: AqQuestionSettingChange): SurveyField {
+  if (change.key === 'required') return { ...field, required: change.value };
+  const constraints = { ...field.constraints, [change.key]: change.value };
+  return { ...field, constraints: Object.values(constraints).some(value => value !== undefined) ? constraints : undefined };
+}
+
 interface NumericSetting {
   key: NumericKey;
   label: keyof typeof AQ_WORKSPACE_COPY.constraintLabels;

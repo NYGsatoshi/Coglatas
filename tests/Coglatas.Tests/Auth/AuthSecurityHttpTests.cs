@@ -1,6 +1,7 @@
 ﻿using System.Net;
 using System.Text.Json;
 using Coglatas.Application;
+using Coglatas.Application.Announcements;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Notifications;
@@ -231,6 +232,74 @@ public sealed class AuthSecurityHttpTests
         await controls.SaveAsync();
     }
 
+    [Fact]
+    public async Task PasswordChangeKeepsOnlyTheSessionThatChangedIt()
+    {
+        await using var app = await AuthSecurityTestApp.CreateAsync();
+        await app.LoginAndReadAsync();
+        using var otherBrowser = app.CreateSecondaryBrowser();
+        using var csrf = await otherBrowser.GetAsync("/api/security/csrf-token");
+        var csrfPayload = await csrf.Content.ReadFromJsonAsync<CsrfTokenResponse>();
+        using var login = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login");
+        login.Content = JsonContent.Create(new LoginRequest(app.Email, "Password123"));
+        login.Headers.Add(SecurityOptions.CsrfHeaderName, csrfPayload!.Token);
+        using var loggedIn = await otherBrowser.SendAsync(login);
+        loggedIn.EnsureSuccessStatusCode();
+
+        using var change = new HttpRequestMessage(HttpMethod.Post, "/api/auth/change-password");
+        change.Content = JsonContent.Create(new ChangePasswordRequest("Password123", "NewPassword456"));
+        change.Headers.Add(SecurityOptions.CsrfHeaderName, await app.GetCsrfTokenAsync());
+        using var changed = await app.Client.SendAsync(change);
+        changed.EnsureSuccessStatusCode();
+
+        using var kept = await app.Client.GetAsync("/api/auth/me");
+        using var revoked = await otherBrowser.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, kept.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
+    }
+
+    [Fact]
+    public async Task CookieAuthorizationUsesThePersistedRole()
+    {
+        await using var app = await AuthSecurityTestApp.CreateAsync();
+        await app.UpdateUserAsync(user => user.SystemRole = SystemRole.SystemAdmin);
+        await app.LoginAndReadAsync();
+        using var allowed = await app.Client.GetAsync("/api/auth/test-system-admin");
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+
+        // Exercise the live role check independently of bulk session revocation.
+        await app.UpdateUserAsync(user => user.SystemRole = SystemRole.User);
+        using var stale = await app.Client.GetAsync("/api/auth/test-system-admin");
+        Assert.Equal(HttpStatusCode.Unauthorized, stale.StatusCode);
+
+        await app.LoginAndReadAsync();
+        using var denied = await app.Client.GetAsync("/api/auth/test-system-admin");
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+    }
+
+    [Fact]
+    public async Task PlatformAuditRejectsCookieWithStaleRoleEvenWhenSessionIsUnrevoked()
+    {
+        await using var app = await AuthSecurityTestApp.CreateAsync();
+        await app.UpdateUserAsync(user => user.SystemRole = SystemRole.PlatformAdmin);
+        await app.LoginAndReadAsync();
+
+        const string platformAuditPath = "/api/platform/audit-logs";
+        using var before = await app.Client.GetAsync(platformAuditPath);
+        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+
+        // Keep the session live to exercise role validation independently of revocation.
+        await app.UpdateUserAsync(user => user.SystemRole = SystemRole.User);
+        using var stale = await app.Client.GetAsync(platformAuditPath);
+        Assert.Equal(HttpStatusCode.Unauthorized, stale.StatusCode);
+
+        await app.LoginAndReadAsync();
+        using var current = await app.Client.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, current.StatusCode);
+        using var denied = await app.Client.GetAsync(platformAuditPath);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+    }
+
     private static async Task ObserveAuthorizedCurrentUserAsync(AuthSecurityTestApp app, SecurityArchitectureHttpControlRecorder controls)
     {
         using var response = await app.Client.GetAsync("/api/auth/me");
@@ -264,6 +333,13 @@ public sealed class AuthSecurityHttpTests
         public HttpClient Client { get; }
         private Guid UserId { get; }
         public string Email { get; }
+
+        public HttpClient CreateSecondaryBrowser()
+        {
+            var client = App.Services.GetRequiredService<IHttpClientFactory>().CreateClient("secondary-browser");
+            client.BaseAddress = Client.BaseAddress;
+            return client;
+        }
 
         public static async Task<AuthSecurityTestApp> CreateAsync(
             CookieSecurePolicy cookieSecurePolicy = CookieSecurePolicy.SameAsRequest,
@@ -304,6 +380,7 @@ public sealed class AuthSecurityHttpTests
                 "data-protection",
                 Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dataProtectionKeysPath);
+            builder.Services.AddHttpClient("secondary-browser");
             builder.Services.AddDataProtection()
                 .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
 
@@ -345,6 +422,8 @@ public sealed class AuthSecurityHttpTests
             app.UseMiddleware<CsrfProtectionMiddleware>();
             app.UseAuthorization();
             app.MapControllers();
+            app.MapGet("/api/auth/test-system-admin", () => Results.Ok())
+                .RequireAuthorization(policy => policy.RequireRole(SystemRole.SystemAdmin.ToString()));
 
             await app.StartAsync();
 
@@ -485,6 +564,7 @@ public sealed class AuthSecurityHttpTests
             services.AddScoped<IPlanningRepository, PlanningRepository>();
             services.AddScoped<IUiShellRepository, UiShellRepository>();
             services.AddScoped<IAnnouncementRepository, AnnouncementRepository>();
+            services.AddScoped<IAnnouncementDistributionStore, AnnouncementDistributionStore>();
             services.AddScoped<Coglatas.Application.Realtime.IOutboxEventRepository, OutboxEventRepository>();
             services.AddScoped<Coglatas.Application.Realtime.ITransactionalOutbox, Coglatas.Application.Realtime.TransactionalOutbox>();
             services.AddScoped<IUnitOfWork, EfUnitOfWork>();

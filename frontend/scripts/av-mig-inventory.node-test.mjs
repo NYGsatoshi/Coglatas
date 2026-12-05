@@ -78,7 +78,7 @@ void test('historical inventories retain 38 routes and current Web requires both
       'MessagesPageComponent', 'MessagingFacade', 'MessageGlobalSettingsService'
     ], `${path}: dialog identity must reuse the existing MessagingFacade owner without drifting historical screens`);
   }
-  assert.equal(aqWeb.routes.length, 7, 'the AQ Web addendum must classify every AQ screen');
+  assert.equal(aqWeb.routes.length, 8, 'the AQ Web addendum must classify every AQ screen');
   assert.deepEqual([...inventoryPaths, ...currentWeb.routes.map((route) => route.path), ...aqWeb.routes.map((route) => route.path)].sort(), declaredPaths, 'current production routes must equal the historical route set plus both explicit Web addenda');
   assert.deepEqual(legacyPaths, inventoryPaths, 'legacy source/freeze route sets must match exactly');
   assert.deepEqual(targetPaths, inventoryPaths, 'v5.8.1 target map must match the pinned source route set exactly');
@@ -90,7 +90,7 @@ void test('historical inventories retain 38 routes and current Web requires both
   assert.equal(targetMap.sourceSnapshot, pinnedSourceSha, 'v5.8.1 target map must remain pinned to the approved snapshot');
   assert.equal(targetMap.parentProgram, 764, 'target map parent program must remain #764');
   assert.equal(targetMap.executionRoadmap, 798, 'target map execution roadmap must remain #798');
-  assert.equal(SourceInventory.verify([inventory, legacyFreeze, targetMap, currentWeb, aqWeb]), 50);
+  assert.equal(SourceInventory.verify([inventory, legacyFreeze, targetMap, currentWeb, aqWeb]), 51);
 });
 
 test('every v5.8.1 target route has PNL/mode, disposition and execution owner', async () => {
