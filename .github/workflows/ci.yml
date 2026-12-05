@@ -138,6 +138,9 @@ jobs:
       backend: ${{ needs.changes.outputs.backend }}
       backend_ef: ${{ needs.changes.outputs.backend_ef }}
       backend_tests: ${{ needs.changes.outputs.backend_tests }}
+      backend_pr07b: ${{ needs.changes.outputs.backend_pr07b }}
+      backend_pr07c: ${{ needs.changes.outputs.backend_pr07c }}
+      backend_pr07d: ${{ needs.changes.outputs.backend_pr07d }}
       backend_test_scope: ${{ needs.changes.outputs.backend_test_scope }}
       backend_test_filter: ${{ needs.changes.outputs.backend_test_filter }}
       avmig_contract: ${{ needs.changes.outputs.avmig_contract }}
@@ -442,15 +445,23 @@ jobs:
           ROUTE_BACKEND: ${{ needs.dotnet-build.outputs.backend }}
           ROUTE_BACKEND_EF: ${{ needs.dotnet-build.outputs.backend_ef }}
           ROUTE_BACKEND_TESTS: ${{ needs.dotnet-build.outputs.backend_tests }}
+          ROUTE_BACKEND_PR07B: ${{ needs.dotnet-build.outputs.backend_pr07b }}
+          ROUTE_BACKEND_PR07C: ${{ needs.dotnet-build.outputs.backend_pr07c }}
+          ROUTE_BACKEND_PR07D: ${{ needs.dotnet-build.outputs.backend_pr07d }}
         run: |
           set -euo pipefail
           test "$PRODUCER_RESULT" = success
-          for route_key in ROUTE_BACKEND ROUTE_BACKEND_EF ROUTE_BACKEND_TESTS; do
+          for route_key in ROUTE_BACKEND ROUTE_BACKEND_EF ROUTE_BACKEND_TESTS \
+            ROUTE_BACKEND_PR07B ROUTE_BACKEND_PR07C ROUTE_BACKEND_PR07D; do
             case "${!route_key}" in
               true|false) ;;
               *) echo "::error::Missing or invalid boolean route output: $route_key"; exit 1 ;;
             esac
           done
+          if [[ "$ROUTE_BACKEND_PR07B" == "true" || "$ROUTE_BACKEND_PR07C" == "true" || "$ROUTE_BACKEND_PR07D" == "true" ]]; then
+            test "$ROUTE_BACKEND" = true
+            test "$ROUTE_BACKEND_TESTS" = true
+          fi
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -534,6 +545,9 @@ jobs:
         env:
           BACKEND_TEST_SCOPE: ${{ needs.dotnet-build.outputs.backend_test_scope }}
           BACKEND_TEST_FILTER: ${{ needs.dotnet-build.outputs.backend_test_filter }}
+          BACKEND_PR07B: ${{ needs.dotnet-build.outputs.backend_pr07b }}
+          BACKEND_PR07C: ${{ needs.dotnet-build.outputs.backend_pr07c }}
+          BACKEND_PR07D: ${{ needs.dotnet-build.outputs.backend_pr07d }}
         run: |
           set -euo pipefail
           common_args=(
@@ -549,9 +563,21 @@ jobs:
           mkdir -p artifacts/test-results/backend artifacts/test-results/architecture
 
           if [[ "$BACKEND_TEST_SCOPE" == "scoped" && -n "$BACKEND_TEST_FILTER" ]]; then
+            # A scoped PR07 change must also execute the PR07 suites whose
+            # required-test manifests are verified in the next step.
+            effective_filter="$BACKEND_TEST_FILTER"
+            if [[ "$BACKEND_PR07B" == "true" ]]; then
+              effective_filter+="|Scope=TaskV1PR07B"
+            fi
+            if [[ "$BACKEND_PR07C" == "true" ]]; then
+              effective_filter+="|Scope=TaskV1PR07C"
+            fi
+            if [[ "$BACKEND_PR07D" == "true" ]]; then
+              effective_filter+="|Scope=TaskV1PR07D"
+            fi
             dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj \
               "${common_args[@]}" \
-              --filter "$BACKEND_TEST_FILTER" \
+              --filter "$effective_filter" \
               --logger "trx;LogFileName=backend-tests.trx" \
               --results-directory artifacts/test-results/backend
           else
@@ -574,12 +600,38 @@ jobs:
         shell: bash
         env:
           BACKEND_TEST_SCOPE: ${{ needs.dotnet-build.outputs.backend_test_scope }}
+          BACKEND_PR07B: ${{ needs.dotnet-build.outputs.backend_pr07b }}
+          BACKEND_PR07C: ${{ needs.dotnet-build.outputs.backend_pr07c }}
+          BACKEND_PR07D: ${{ needs.dotnet-build.outputs.backend_pr07d }}
         run: |
           set -euo pipefail
           bash scripts/ci/verify-trx-results.sh \
             artifacts/test-results/backend/backend-tests.trx \
             --minimum-total 1 \
             --label "backend test suite"
+
+          # Enforce the PR07 required-test manifests for every routed PR07 slice.
+          if [[ "$BACKEND_PR07B" == "true" ]]; then
+            bash scripts/ci/verify-trx-results.sh \
+              artifacts/test-results/backend/backend-tests.trx \
+              --minimum-total 1 \
+              --required-tests scripts/ci/task-pr07b-required-tests.txt \
+              --label "backend TASK-V1-PR07-B required tests"
+          fi
+          if [[ "$BACKEND_PR07C" == "true" ]]; then
+            bash scripts/ci/verify-trx-results.sh \
+              artifacts/test-results/backend/backend-tests.trx \
+              --minimum-total 1 \
+              --required-tests scripts/ci/task-pr07c-required-tests.txt \
+              --label "backend TASK-V1-PR07-C required tests"
+          fi
+          if [[ "$BACKEND_PR07D" == "true" ]]; then
+            bash scripts/ci/verify-trx-results.sh \
+              artifacts/test-results/backend/backend-tests.trx \
+              --minimum-total 1 \
+              --required-tests scripts/ci/task-pr07d-required-tests.txt \
+              --label "backend TASK-V1-PR07-D required tests"
+          fi
 
           if [[ "$BACKEND_TEST_SCOPE" != "scoped" ]]; then
             bash scripts/ci/verify-trx-results.sh \

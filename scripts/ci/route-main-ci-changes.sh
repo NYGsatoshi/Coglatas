@@ -706,6 +706,13 @@ if [[ "$functional" == "true" ]]; then
   frontend_build=true
 fi
 
+# A selected PR07 manifest always requires an executed backend test result.
+# Manifest-only changes must not silently certify an unexecuted gate.
+if [[ "$backend_pr07b" == "true" || "$backend_pr07c" == "true" || "$backend_pr07d" == "true" ]]; then
+  backend=true
+  backend_tests=true
+fi
+
 backend_test_scope="none"
 backend_test_filter=""
 if [[ "$backend_tests" == "true" ]]; then
