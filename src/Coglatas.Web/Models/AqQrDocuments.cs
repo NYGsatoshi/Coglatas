@@ -29,7 +29,7 @@ public static class AqQrDocuments
                 AppendCard(contents, cards[index].Title, cards[index].SurveyUrl, index, layout);
             pages.Add(contents.ToString());
         }
-        return A4PdfDocument.Create(pages);
+        return A4PdfDocument.Create(pages, includeMonospaceFont: layout == AqQrPrintLayout.Compact);
     }
 
     private static void AppendCard(StringBuilder drawing, string title, string url, int index, AqQrPrintLayout layout)
@@ -61,6 +61,32 @@ public static class AqQrDocuments
         {
             var text = string.Concat(line.Select(rune => Rune.IsControl(rune) ? " " : rune.ToString()));
             A4PdfDocument.AppendText(drawing, text, fontSize, x, titleTop - lineNumber++ * lineHeight);
+        }
+
+        if (poster)
+        {
+            const int urlFontSize = 10;
+            const int urlLineHeight = 14;
+            const int urlLeft = 40;
+            const int urlWidth = 510;
+            // Place the public URL below the QR quiet zone. A glyph can occupy the full font size.
+            var urlBaseline = y - 24;
+            foreach (var line in url.EnumerateRunes().Chunk(urlWidth / urlFontSize))
+            {
+                var text = string.Concat(line.Select(rune => rune.ToString()));
+                A4PdfDocument.AppendText(drawing, text, urlFontSize, urlLeft, urlBaseline);
+                urlBaseline -= urlLineHeight;
+            }
+        }
+        else
+        {
+            // Courier advances 4.2 points at 7 pt. Sixty characters fit in each compact column.
+            var urlBaseline = y - 15;
+            foreach (var line in url.Chunk(60))
+            {
+                A4PdfDocument.AppendMonospaceAsciiText(drawing, new string(line), 7, x, urlBaseline);
+                urlBaseline -= 9;
+            }
         }
     }
 

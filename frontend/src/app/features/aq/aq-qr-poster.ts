@@ -100,11 +100,10 @@ export function aqPosterPdfBytes(compressedRgb: Uint8Array, width: number, heigh
   return output;
 }
 
-function titleLines(context: CanvasRenderingContext2D, title: string, maxWidth: number): string[] {
-  const characters = Array.from(title.replace(/\s+/gu, ' ').trim());
+function wrapLines(context: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
   const lines: string[] = [];
   let line = '';
-  for (const character of characters) {
+  for (const character of text) {
     if (line && context.measureText(line + character).width > maxWidth) {
       lines.push(line);
       line = '';
@@ -115,7 +114,7 @@ function titleLines(context: CanvasRenderingContext2D, title: string, maxWidth: 
   return lines;
 }
 
-export async function aqCreatePoster(title: string, qrSrc: string, logoSrc: string): Promise<Blob> {
+export async function aqCreatePoster(title: string, qrSrc: string, logoSrc: string, publicUrl: string): Promise<Blob> {
   const [qr, logo] = await Promise.all([aqReadImage(qrSrc), logoSrc ? aqReadImage(logoSrc) : Promise.resolve(null)]);
   if (!qr.naturalWidth || qr.naturalWidth !== qr.naturalHeight || qr.naturalWidth > 1150) throw new Error('Invalid QR image');
   const canvas = document.createElement('canvas');
@@ -137,17 +136,19 @@ export async function aqCreatePoster(title: string, qrSrc: string, logoSrc: stri
   context.textAlign = 'center';
   context.textBaseline = 'middle';
   let fontSize = 68;
+  const maxTextWidth = canvas.width - 220;
+  const displayTitle = title.replace(/\s+/gu, ' ').trim();
   context.font = 'bold ' + fontSize + 'px sans-serif';
-  let lines = titleLines(context, title, canvas.width - 220);
+  let lines = wrapLines(context, displayTitle, maxTextWidth);
   while (lines.length > 5 && fontSize > 38) {
     fontSize -= 2;
     context.font = 'bold ' + fontSize + 'px sans-serif';
-    lines = titleLines(context, title, canvas.width - 220);
+    lines = wrapLines(context, displayTitle, maxTextWidth);
   }
   if (lines.length > 5) {
     lines = lines.slice(0, 5);
     let last = lines[4];
-    while (last && context.measureText(last + '…').width > canvas.width - 220) last = Array.from(last).slice(0, -1).join('');
+    while (last && context.measureText(last + '…').width > maxTextWidth) last = Array.from(last).slice(0, -1).join('');
     lines[4] = last + '…';
   }
   lines.forEach((line, index) => context.fillText(line, center, 520 + (index - (lines.length - 1) / 2) * fontSize * 1.2));
@@ -155,9 +156,13 @@ export async function aqCreatePoster(title: string, qrSrc: string, logoSrc: stri
   context.imageSmoothingEnabled = false;
   context.drawImage(qr, Math.floor(center - qrSize / 2), 800, qrSize, qrSize);
   context.font = 'bold 58px sans-serif';
-  context.fillText('アンケートにご回答ください', center, 2110);
+  context.fillText('アンケートにご回答ください', center, 2010);
   context.font = '38px sans-serif';
-  context.fillText('QRコードを読み取って回答ページを開いてください', center, 2200);
+  context.fillText('QRコードを読み取って回答ページを開いてください', center, 2070);
+  context.font = '32px monospace';
+  const urlLines = wrapLines(context, publicUrl, maxTextWidth);
+  if (urlLines.length > 6) throw new Error('Public URL does not fit on the poster');
+  urlLines.forEach((line, index) => context.fillText(line, center, 2130 + index * 34));
 
   // Preserve the server's black/white QR modules; do not introduce JPEG artifacts.
   const rgba = context.getImageData(0, 0, canvas.width, canvas.height).data;

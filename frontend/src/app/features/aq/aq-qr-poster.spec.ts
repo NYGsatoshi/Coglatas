@@ -31,6 +31,7 @@ const jpegHeader = [255, 216, 255, 224, 0, 16, 0, 0];
 const logoUrl = 'data:image/png;base64,iVBORw0KGgo=';
 const qrUrl = 'data:image/png;base64,synthetic-qr';
 const normalizedLogo = 'data:image/png;base64,normalized-logo';
+const publicUrl = 'https://example.org/app/aq/surveys/' + 'a'.repeat(64);
 
 function blobBytes(blob: Blob): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
@@ -55,7 +56,7 @@ describe('AQ poster browser boundary and rendering', () => {
     drawImage: vi.fn(),
     fillText: vi.fn(),
     measureText: vi.fn((value: string): { width: number } => ({ width: Array.from(value).length *
-      Number(context.font.match(/(\d+)px/u)?.[1] ?? 40) })),
+      Number(context.font.match(/(\d+)px/u)?.[1] ?? 40) * (context.font.endsWith('monospace') ? 0.6 : 1) })),
     getImageData: vi.fn(),
   };
 
@@ -136,11 +137,11 @@ describe('AQ poster browser boundary and rendering', () => {
   it('rejects an empty, non-square or oversized QR and an unavailable poster canvas', async () => {
     for (const size of [[0, 0], [320, 321], [1151, 1151]] as [number, number][]) {
       dimensions.set(qrUrl, size);
-      await expect(aqCreatePoster('Title', qrUrl, '')).rejects.toThrow('Invalid QR image');
+      await expect(aqCreatePoster('Title', qrUrl, '', publicUrl)).rejects.toThrow('Invalid QR image');
     }
     dimensions.set(qrUrl, [320, 320]);
     vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(null);
-    await expect(aqCreatePoster('Title', qrUrl, '')).rejects.toThrow('Canvas unavailable');
+    await expect(aqCreatePoster('Title', qrUrl, '', publicUrl)).rejects.toThrow('Canvas unavailable');
     expect(context.drawImage).not.toHaveBeenCalled();
   });
 
@@ -153,7 +154,7 @@ describe('AQ poster browser boundary and rendering', () => {
 
   it('renders an A4 poster without a logo and losslessly compresses the RGB pixels into the PDF', async () => {
     preparePixels();
-    const pdf = await aqCreatePoster('発表  A', qrUrl, '');
+    const pdf = await aqCreatePoster('発表  A', qrUrl, '', publicUrl);
     expect(pdf.type).toBe('application/pdf');
     expect(context.fillRect).toHaveBeenCalledWith(0, 0, AQ_POSTER_WIDTH, AQ_POSTER_HEIGHT);
     expect(context.fillText).toHaveBeenCalledWith('発表 A', AQ_POSTER_WIDTH / 2, 520);
@@ -178,19 +179,26 @@ describe('AQ poster browser boundary and rendering', () => {
     expect(Array.from(rgb.slice(-3))).toEqual([31, 17, 9]);
   });
 
-  it('keeps the optional logo and long wrapped title outside the integer-scaled QR area', async () => {
+  it('keeps the logo, long wrapped title and full public URL outside the integer-scaled QR area', async () => {
     preparePixels();
-    const pdf = await aqCreatePoster('発表'.repeat(100), qrUrl, normalizedLogo);
+    const longHost = Array(4).fill('a'.repeat(60)).join('.') + '.example';
+    const longUrl = 'https://' + longHost + ':8443/app/aq/surveys/' + 'b'.repeat(64);
+    const pdf = await aqCreatePoster('発表'.repeat(100), qrUrl, normalizedLogo, longUrl);
     expect(pdf.type).toBe('application/pdf');
     expect(context.drawImage).toHaveBeenCalledTimes(2);
     expect(context.drawImage.mock.calls[0].slice(1)).toEqual([607, 90, 440, 220]);
     expect(context.drawImage.mock.calls[1].slice(1)).toEqual([347, 800, 960, 960]);
-    const titles = context.fillText.mock.calls.slice(0, -2);
+    const titles = context.fillText.mock.calls.filter(call => call[2] < 800);
     expect(titles).toHaveLength(5);
     expect(titles.at(-1)?.[0]).toMatch(/…$/u);
     expect(titles.every((call) => call[2] > 310 && call[2] < 800)).toBe(true);
-    expect(context.fillText.mock.calls.slice(-2).map(call => call[0])).toEqual([
+    const footer = context.fillText.mock.calls.filter(call => call[2] > 1950 && call[2] < 2100);
+    expect(footer.map(call => call[0])).toEqual([
       'アンケートにご回答ください', 'QRコードを読み取って回答ページを開いてください',
     ]);
+    const urlLines = context.fillText.mock.calls.filter(call => call[2] >= 2100);
+    expect(urlLines.length).toBeGreaterThan(1);
+    expect(urlLines.map(call => call[0]).join('')).toBe(longUrl);
+    expect(urlLines.every(call => call[1] === AQ_POSTER_WIDTH / 2 && call[2] < AQ_POSTER_HEIGHT - 16)).toBe(true);
   });
 });
