@@ -46,6 +46,10 @@ if (browserSmokeResponseGateEnabled)
 {
     builder.Services.AddSingleton<BrowserSmokeResponseGateRegistry>();
 }
+if (browserSmokeSeedEnabled && builder.Configuration.GetValue<bool>("AQ:SyntheticSubmissionQueue"))
+{
+    builder.Services.AddSingleton<IAqSyntheticSubmissionQueue, AqSyntheticSubmissionQueue>();
+}
 
 var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"];
 if (!string.IsNullOrWhiteSpace(dataProtectionKeysPath))
