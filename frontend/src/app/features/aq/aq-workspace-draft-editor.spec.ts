@@ -1,6 +1,8 @@
+import { CdkDrag, CdkDropList } from '@angular/cdk/drag-drop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { Subject, of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqApi, SurveyField } from './aq-api';
@@ -182,6 +184,29 @@ describe('Workspace survey draft editor', () => {
     const rows = (reopened.nativeElement as HTMLElement).querySelectorAll<HTMLInputElement>(
       'app-aq-common-question-row input[type=text]');
     expect(Array.from(rows, input => input.value)).toEqual([second.label, field.label]);
+  });
+
+  it('uses stable question keys to apply a drop and autosave the new order', () => {
+    vi.useFakeTimers();
+    const second = { ...field, fieldKey: 'second', label: 'Second question' };
+    const command = vi.fn().mockReturnValue(of(draft(4, second, field)));
+    const fixture = render(vi.fn().mockReturnValue(of(draft(3, field, second))), command);
+    const dropList = fixture.debugElement.query(By.directive(CdkDropList)).injector.get(CdkDropList);
+    const drag = fixture.debugElement.queryAll(By.directive(CdkDrag))[1].injector.get(CdkDrag);
+    dropList.dropped.emit({
+      container: dropList,
+      previousContainer: dropList,
+      previousIndex: 1,
+      currentIndex: 0,
+      item: drag,
+      distance: { x: 0, y: -100 },
+      dropPoint: { x: 10, y: 10 },
+      isPointerOverContainer: true,
+      event: new MouseEvent('mouseup'),
+    });
+    vi.advanceTimersByTime(650);
+    expect(drag.data).toBe(second.fieldKey);
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, { expectedVersionNo: 3, fields: [second, field] });
   });
 
   it('retains a reordered draft when another editor has already advanced the revision', () => {

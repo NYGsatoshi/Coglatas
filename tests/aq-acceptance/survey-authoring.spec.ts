@@ -140,11 +140,25 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(workspaceRow.nth(0).getByRole('textbox', { name: '設問 1', exact: true })).toHaveValue('First after reorder');
   await expect(workspaceRow.nth(1).getByRole('textbox', { name: '設問 2', exact: true })).toHaveValue('Workspace common review');
   await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
-  await readPublication(page, workspaceForm.id, reorderedFields, workspaceDraft.revision, () =>
+  await readPublication(page, workspaceForm.id, [
+    { fieldKey: reorderedFields[0].fieldKey, label: 'First after reorder' },
+    { fieldKey: reorderedFields[1].fieldKey, label: 'Workspace common review', constraints: { minLength: 3 } },
+  ], workspaceDraft.revision, () =>
     page.getByRole('button', { name: '保存した設問を公開', exact: true }).click());
 
   await page.goto(`/app/aq/manage/${eventId}`);
-  await page.getByRole('textbox', { name: '新しいフォーム名', exact: true }).fill(eventTitle);
+  const eventFormTitle = page.getByRole('textbox', { name: '新しいフォーム名', exact: true });
+  const setReception = page.getByRole('button', { name: '受付を設定', exact: true });
+  await expect(eventFormTitle.or(setReception)).toBeVisible();
+  if (await setReception.isVisible()) {
+    await page.getByRole('textbox', { name: '受付開始', exact: true }).fill(new Date(Date.now() - 120_000).toISOString());
+    await page.getByRole('textbox', { name: '受付終了', exact: true }).fill(new Date(Date.now() + 600_000).toISOString());
+    await page.getByRole('textbox', { name: '公開プログラムの時間帯', exact: true }).fill('UTC');
+    const configuring = observe(page, 'PATCH', `${core}/events/${eventId}/feedback-settings`);
+    await setReception.click();
+    expect((await configuring).status()).toBe(200);
+  }
+  await eventFormTitle.fill(eventTitle);
   const eventCreate = observe(page, 'POST', formPath);
   await page.getByRole('button', { name: '共通フォームを追加', exact: true }).click();
   const eventCreated = await eventCreate;
