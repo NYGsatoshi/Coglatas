@@ -10,6 +10,7 @@ public sealed class ProjectKanbanService(
     IProjectRepository projects,
     IProjectKanbanRepository kanban,
     IProjectAuthorizationService projectAuthorization,
+    ITaskAuthorizationService taskAuthorization,
     ICurrentUser currentUser,
     IClock clock,
     ITaskWorkspaceTimeZoneResolver timeZones,
@@ -154,7 +155,11 @@ public sealed class ProjectKanbanService(
             return Fail<ProjectKanbanCommandResponse>("KANBAN_PROJECT_READ_ONLY", "Archived or deleted Projects cannot be changed.");
 
         var canManage = await projectAuthorization.CanManageProject(actor, task.ProjectId, cancellationToken);
-        var canMove = canManage || task.CreatedByUserId == actor || task.PrimaryAssigneeUserId == actor;
+        // Creator/assignee identity alone is not sufficient: the canonical Task
+        // update policy also excludes Project Viewers.
+        var canMove = canManage ||
+            ((task.CreatedByUserId == actor || task.PrimaryAssigneeUserId == actor) &&
+                await taskAuthorization.CanUpdateTask(actor, task.Id, cancellationToken));
         if (!canMove)
             return Fail<ProjectKanbanCommandResponse>("KANBAN_FORBIDDEN", "Moving this Task is not authorized.");
         if (request.ExpectedTaskVersion <= 0 || request.ExpectedBoardVersion <= 0)
@@ -356,9 +361,19 @@ public sealed class ProjectKanbanService(
                 new(canManage));
         }).ToList();
 
+        var movableOwnTaskIds = new HashSet<Guid>();
+        if (!canManage)
+        {
+            foreach (var own in read.Tasks.Where(item => item.CreatedByUserId == actor || item.PrimaryAssigneeUserId == actor))
+            {
+                if (await taskAuthorization.CanUpdateTask(actor, own.Id, cancellationToken))
+                    movableOwnTaskIds.Add(own.Id);
+            }
+        }
+
         var cards = read.Tasks.Select(item =>
         {
-            var canMove = canManage || item.CreatedByUserId == actor || item.PrimaryAssigneeUserId == actor;
+            var canMove = canManage || movableOwnTaskIds.Contains(item.Id);
             var allowed = canMove
                 ? AllowedTargetStages(item, read.Definition, read.Stages)
                 : [];

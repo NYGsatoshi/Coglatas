@@ -28,6 +28,7 @@ public sealed class CanonicalFileMetadataRedactionService(
         "uploader",
         "uploaderuserid",
         "uploaderdisplayname",
+        "actordisplayname",
         "targetlabel",
         "ownerlabel",
         "scopelabel",
