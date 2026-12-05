@@ -46,9 +46,8 @@ public sealed class TaskV1Pr06GanttHostedHttpTests(ITestOutputHelper output)
         var controls = SecurityArchitectureHttpControlRecorder.Create(GetType(), "KESTREL_CURRENT_HTTP_POSTGRESQL_COMPOSITION");
         const string route = "/api/projects/{projectId}/gantt";
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
-        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
         {
-            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             await using var app = await GanttHostedTestApp.CreateAsync(database);
 
             using (var anonymous = await app.SendAnonymousGetAsync(
@@ -166,9 +165,8 @@ public sealed class TaskV1Pr06GanttHostedHttpTests(ITestOutputHelper output)
     public async Task Snapshot_RealPipelineHonorsExactCombinedItemBoundariesWithoutPartialDto()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
-        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
         {
-            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             await using var app = await GanttHostedTestApp.CreateAsync(database);
             var manager = await app.LoginAsync(app.Graph.Manager, app.Graph.TenantA);
 
@@ -200,9 +198,8 @@ public sealed class TaskV1Pr06GanttHostedHttpTests(ITestOutputHelper output)
     public async Task Snapshot_RealPipelineHonorsExactActiveDependencyBoundariesWithoutPartialDto()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
-        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
         {
-            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             await using var app = await GanttHostedTestApp.CreateAsync(database);
             var manager = await app.LoginAsync(app.Graph.Manager, app.Graph.TenantA);
 
@@ -238,9 +235,8 @@ public sealed class TaskV1Pr06GanttHostedHttpTests(ITestOutputHelper output)
         const string scheduleRoute = "/api/tasks/{taskItemId}/schedule";
         const string dependencyRoute = "/api/tasks/{taskItemId}/dependencies";
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
-        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
         {
-            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             await using var app = await GanttHostedTestApp.CreateAsync(database);
             var manager = await app.LoginAsync(app.Graph.Manager, app.Graph.TenantA);
             var contributor = await app.LoginAsync(app.Graph.Contributor, app.Graph.TenantA);

@@ -41,9 +41,8 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
         var controls = SecurityArchitectureHttpControlRecorder.Create(GetType(), "KESTREL_CURRENT_HTTP_POSTGRESQL_COMPOSITION");
         const string route = "/api/projects/{projectId}/kanban";
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
-        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
         {
-            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             await using var app = await KanbanHostedTestApp.CreateAsync(database);
 
             using (var unauthenticated = await app.SendAnonymousGetAsync(
@@ -145,9 +144,8 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
         var controls = SecurityArchitectureHttpControlRecorder.Create(GetType(), "KESTREL_CURRENT_HTTP_POSTGRESQL_COMPOSITION");
         const string route = "/api/projects/{projectId}/kanban/config";
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
-        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
         {
-            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             await using var app = await KanbanHostedTestApp.CreateAsync(database);
             var manager = await app.LoginAsync(app.Graph.Manager, app.Graph.TenantA);
             var member = await app.LoginAsync(app.Graph.Member, app.Graph.TenantA);
@@ -309,9 +307,8 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
         var controls = SecurityArchitectureHttpControlRecorder.Create(GetType(), "KESTREL_CURRENT_HTTP_POSTGRESQL_COMPOSITION");
         const string route = "/api/tasks/{taskId}/kanban-move";
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
-        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
         {
-            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             await using var app = await KanbanHostedTestApp.CreateAsync(database);
             var manager = await app.LoginAsync(app.Graph.Manager, app.Graph.TenantA);
             var member = await app.LoginAsync(app.Graph.Member, app.Graph.TenantA);

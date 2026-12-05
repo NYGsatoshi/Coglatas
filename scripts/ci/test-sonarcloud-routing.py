@@ -865,6 +865,10 @@ class SonarParallelCoverageTests(unittest.TestCase):
         proof = (ROOT / ".github/workflows/sonar-dotnet-shard-proof.yml").read_text()
         production = WORKFLOW.read_text()
         self.assertIn('branches: ["ci/sonar-coverage-*"]', proof)
+        path_filter = proof.split("  pull_request:\n", 1)[1].split("\npermissions:", 1)[0]
+        for path in (".config/dotnet-tools.json", "src/**", "tools/Coglatas.SecurityArchitecture/**", "tests/Coglatas.Tests/**"):
+            with self.subTest(path=path):
+                self.assertIn(f'      - "{path}"', path_filter.splitlines())
         self.assertIn("lane: [baseline, files-db, other-db, security-aq, remaining]", proof)
         self.assertIn("fail-fast: false", proof)
         self.assertIn("needs: collect", proof)
@@ -878,6 +882,19 @@ class SonarParallelCoverageTests(unittest.TestCase):
         self.assertLess(proof.index("Retain actual physical test rebuild compiler input inventory"),
                         proof.index("Generate native baseline or shard coverage"))
         self.assertIn('shard-run --lane "$PROOF_LANE"', proof)
+        for workflow in (proof, (ROOT / ".github/workflows/sec17-deep.yml").read_text(),
+                         (ROOT / ".github/workflows/sec17-file-policy.yml").read_text()):
+            self.assertIn("Require no migrated templates after test host exits", workflow)
+            self.assertIn("starts_with(datname, 'coglatas_test_template_')", workflow)
+            self.assertIn('if [[ "$remaining" != "0" ]]', workflow)
+        self.assertLess(proof.index("Generate native baseline or shard coverage"),
+                        proof.index("Require no migrated templates after test host exits"))
+        self.assertLess(proof.index("Require no migrated templates after test host exits"),
+                        proof.index("Verify executed tests and production coverage before publication"))
+        for filename in ("sec17-deep.yml", "sec17-file-policy.yml"):
+            workflow = (ROOT / ".github/workflows" / filename).read_text()
+            self.assertIn("      - 'tests/Coglatas.Tests/PostgreSql/PostgreSqlMigrationTestDatabase.cs'",
+                          workflow.split("  pull_request:\n", 1)[1].split("  push:", 1)[0])
         self.assertIn("Verify executed tests and production coverage before publication", proof)
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", proof)
         self.assertNotIn("secrets.", proof)
